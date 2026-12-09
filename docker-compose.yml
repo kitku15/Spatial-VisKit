@@ -1,3 +1,8 @@
+# Usage:
+#   Production (fast standalone build): docker compose up --build
+#   Development (Next.js dev server):   FRONTEND_TARGET=dev docker compose up --build
+#   Backend only (for local npm dev):   docker compose up -d backend
+
 services:
   backend:
     build: ./backend
@@ -6,12 +11,16 @@ services:
     environment:
       - MODULE_10_DIR=/data
     volumes:
-      # THIS IS THE MAGIC LINE: It reads the folder name from your .env file!
+      # Mounts the active local dataset folder from .env (optional for R2 BYOD)
       - ./public/${ACTIVE_DATASET_FOLDER}:/data
 
   frontend:
-    build: .
+    build:
+      context: .
+      target: ${FRONTEND_TARGET:-prod}
     ports:
       - "5173:5173"
+    environment:
+      - BACKEND_INTERNAL_URL=http://backend:8000
     depends_on:
       - backend

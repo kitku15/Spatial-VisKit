@@ -18,7 +18,6 @@ export default function ExportImageModal({
   // Reset states when opened with a new target
   useEffect(() => {
     if (isOpen) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setFilename(defaultFilename);
 
       setBgColor(defaultBg);

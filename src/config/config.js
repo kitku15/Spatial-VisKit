@@ -8,17 +8,20 @@ const urlParams = new URLSearchParams(window.location.search);
 export const APP_MODE =
   urlParams.get("mode") ||
   sessionStorage.getItem("byod_mode") ||
-  import.meta.env.VITE_APP_MODE ||
+  process.env.NEXT_PUBLIC_APP_MODE ||
   "full";
 
 export const PROJECT_TITLE =
   urlParams.get("title") ||
   sessionStorage.getItem("byod_title") ||
-  import.meta.env.VITE_PROJECT_TITLE ||
+  process.env.NEXT_PUBLIC_PROJECT_TITLE ||
   "Spatial Transcriptomics Explorer";
 
-export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+// Default to "" (same-origin /api/* proxied via next.config.mjs rewrites).
+// Set NEXT_PUBLIC_API_BASE_URL only if deploying the frontend & backend on separate origins.
+export const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_BASE_URL || ""
+).replace(/\/$/, "");
 
 // =========================================================
 // PIPELINE CONVENTIONS (Do not change)

@@ -2,48 +2,42 @@
   "name": "spatial-viskit",
   "private": true,
   "version": "0.0.0",
-  "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "vite build",
+    "dev": "next dev -H 0.0.0.0 -p 5173",
+    "build": "next build",
+    "start": "next start",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "preview": "vite preview",
     "prepare": "husky"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
     "d3": "^7.9.0",
-    "plotly.js": "^3.6.0",
+    "next": "~14.2.0",
     "plotly.js-dist-min": "^3.6.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-force-graph-2d": "^1.29.2",
     "react-plotly.js": "^2.6.0",
-    "react-router-dom": "^7.17.0",
     "vitessce": "^3.9.11"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^6.0.1",
     "autoprefixer": "^10.5.0",
     "eslint": "^10.3.0",
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.6.0",
     "husky": "^9.1.7",
     "lint-staged": "^15.2.11",
     "postcss": "^8.5.15",
     "prettier": "^3.8.4",
-    "tailwindcss": "^3.4.19",
-    "vite": "^8.0.12"
+    "tailwindcss": "^3.4.19"
   },
   "lint-staged": {
-    "*.{js,jsx}": [
+    "*.{js,jsx,mjs}": [
       "eslint --fix",
       "prettier --write"
     ],

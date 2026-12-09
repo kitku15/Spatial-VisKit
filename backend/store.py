@@ -1,11 +1,14 @@
 import logging
+import threading
+import time
 import traceback
-import requests
+from concurrent.futures import ThreadPoolExecutor
 
-import pandas as pd
-import zarr
 import fsspec
+import pandas as pd
+import requests
 import urllib3
+import zarr
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -16,11 +19,7 @@ logging.basicConfig(level=logging.INFO)
 class DataStore:
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url.rstrip("/")
-
-        import time
-
-        # Append timestamp to bust Cloudflare Edge Caches
-        self.config_url = f"{self.base_url}/dataset_config.json?t={int(time.time())}"
+        self.config_url = f"{self.base_url}/dataset_config.json"
 
         # Zarr & Data State
         self.zarr_url: str | None = None
@@ -54,15 +53,26 @@ class DataStore:
         logger.info(f"Connecting to remote Zarr store at {self.zarr_url}...")
 
         try:
+            t0 = time.perf_counter()
             # Create an HTTP mapper so Zarr can stream chunks from Cloudflare
             mapper = fsspec.get_mapper(self.zarr_url)
-            self.zarr_store = zarr.open(mapper, mode="r")
+            try:
+                self.zarr_store = zarr.open_consolidated(mapper, mode="r")
+                logger.info(
+                    "Opened Zarr store using consolidated metadata (.zmetadata)"
+                )
+            except Exception:
+                self.zarr_store = zarr.open(mapper, mode="r")
 
             self._load_dataframes()
             self._auto_detect_config()
             self._populate_metadata()
 
             self.has_segmentations = False
+            logger.info(
+                f"Dataset ready ({len(self.obs_df) if self.obs_df is not None else 0} cells) "
+                f"in {time.perf_counter() - t0:.2f}s"
+            )
         except Exception as e:
             logger.error(f"FATAL ERROR ON STARTUP: {e}")
             traceback.print_exc()
@@ -125,25 +135,37 @@ class DataStore:
                     )
                     cols = []
 
-            for col in cols:
-                if col.startswith("_"):
-                    continue
+            valid_cols = [col for col in cols if not col.startswith("_")]
+
+            def _fetch_obs_column(col: str):
                 try:
                     item = obs_group[col]
                     if isinstance(item, zarr.Array):
-                        obs_dict[col] = item[:]
-                    elif isinstance(item, zarr.Group):
+                        return col, item[:]
+                    if isinstance(item, zarr.Group):
                         if "codes" in item and "categories" in item:
                             codes = item["codes"][:]
                             cats = [
                                 c.decode("utf-8") if isinstance(c, bytes) else str(c)
                                 for c in item["categories"][:]
                             ]
-                            obs_dict[col] = [
+                            return col, [
                                 cats[c] if c >= 0 else "Unknown" for c in codes
                             ]
                 except Exception as col_err:
                     logger.warning(f"Failed to parse column '{col}': {col_err}")
+                return col, None
+
+            t_obs = time.perf_counter()
+            max_workers = min(12, max(1, len(valid_cols)))
+            with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                for col, values in pool.map(_fetch_obs_column, valid_cols):
+                    if values is not None:
+                        obs_dict[col] = values
+            logger.info(
+                f"Loaded {len(obs_dict)}/{len(valid_cols)} /obs columns "
+                f"in {time.perf_counter() - t_obs:.2f}s (workers={max_workers})"
+            )
 
             self.obs_df = pd.DataFrame(obs_dict)
             obs_index_name = obs_group.attrs.get("_index", "_index")
@@ -221,14 +243,31 @@ class DataStore:
 # Store Manager for BYOD Multi-tenant architecture
 class StoreManager:
     def __init__(self):
-        self.stores = {}
+        self.stores: dict[str, DataStore] = {}
+        self._locks_guard = threading.Lock()
+        self._url_locks: dict[str, threading.Lock] = {}
 
     def get_store(self, data_url: str) -> DataStore:
         if not data_url:
             raise ValueError("No data_url provided.")
 
         data_url = data_url.rstrip("/")
-        if data_url not in self.stores:
+
+        # Fast path: already cached
+        existing = self.stores.get(data_url)
+        if existing is not None:
+            return existing
+
+        # Per-data_url singleflight lock prevents cold-cache stampedes when
+        # multiple endpoints hit the same dataset concurrently.
+        with self._locks_guard:
+            url_lock = self._url_locks.setdefault(data_url, threading.Lock())
+
+        with url_lock:
+            existing = self.stores.get(data_url)
+            if existing is not None:
+                return existing
+
             logger.info(f"Initializing new dataset from {data_url}")
             new_store = DataStore(data_url)
             new_store.load_data()
@@ -240,7 +279,7 @@ class StoreManager:
                 logger.error("Dataset failed to load properly. Skipping cache.")
                 return new_store
 
-        return self.stores[data_url]
+            return new_store
 
 
 store_manager = StoreManager()

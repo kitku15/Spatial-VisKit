@@ -1,3 +1,6 @@
 node_modules
+.next
+.git
+backend
 public/data_*
 public/unused

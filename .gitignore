@@ -26,3 +26,12 @@ dist-ssr
 data*/
 10_*
 public/unused
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Next.js
+.next
+out
+next-env.d.ts

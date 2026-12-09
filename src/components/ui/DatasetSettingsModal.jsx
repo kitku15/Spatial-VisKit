@@ -10,7 +10,6 @@ export default function DatasetSettingsModal({
 
   useEffect(() => {
     if (datasetConfig && isOpen) {
-      // eslint-disable-next-line
       setFormData({
         slide_col: datasetConfig.slide_col || "",
         sample_col: datasetConfig.sample_col || "",

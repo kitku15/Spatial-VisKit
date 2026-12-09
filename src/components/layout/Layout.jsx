@@ -1,48 +1,62 @@
+"use client";
+
 import { useEffect } from "react";
-import { NavLink } from "react-router-dom";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { APP_MODE, PROJECT_TITLE } from "../../config/config";
 
 const exploreLinks = [
   {
-    to: `/interactive${window.location.search}`,
+    to: "/interactive",
     label: "Interactive Explorer",
   },
-  { to: `/annotation${window.location.search}`, label: "Cell Type Annotation" },
+  { to: "/annotation", label: "Cell Type Annotation" },
   {
-    to: `/composition${window.location.search}`,
+    to: "/composition",
     label: "Composition Analysis",
   },
-  { to: `/multiplex${window.location.search}`, label: "Multiplex Overlay" },
-  { to: `/export${window.location.search}`, label: "Data Export & Filtering" },
+  { to: "/multiplex", label: "Multiplex Overlay" },
+  { to: "/export", label: "Data Export & Filtering" },
 ];
 
 const analysisLinks = [
-  { to: `/qc${window.location.search}`, label: "Quality Control" },
-  { to: `/stats${window.location.search}`, label: "Spatial Statistics" },
+  { to: "/qc", label: "Quality Control" },
+  { to: "/stats", label: "Spatial Statistics" },
   {
-    to: `/tf${window.location.search}`,
+    to: "/tf",
     label: "Transcription Factor Enrichment",
   },
   {
-    to: `/signatures${window.location.search}`,
+    to: "/signatures",
     label: "Gene Signature Scoring",
   },
-  { to: `/ccc${window.location.search}`, label: "Cell-Cell Communication" },
-  { to: `/spatial-ccc${window.location.search}`, label: "Spatial CCC" },
+  { to: "/ccc", label: "Cell-Cell Communication" },
+  { to: "/spatial-ccc", label: "Spatial CCC" },
   {
-    to: `/de-analysis${window.location.search}`,
+    to: "/de-analysis",
     label: "Cell Type DE Analysis",
   },
   {
-    to: `/conditions-de${window.location.search}`,
+    to: "/conditions-de",
     label: "Conditions DE Analysis",
   },
-  { to: `/gsea${window.location.search}`, label: "GSEA" },
+  { to: "/gsea", label: "GSEA" },
   {
-    to: `/conditions-causal${window.location.search}`,
+    to: "/conditions-causal",
     label: "Conditions CCC",
   },
 ];
+
+// Drop-in replacement for react-router's NavLink (className receives isActive).
+function NavLink({ to, className, children }) {
+  const pathname = usePathname();
+  const isActive = pathname === to.split("?")[0];
+  return (
+    <Link href={to} className={className({ isActive })}>
+      {children}
+    </Link>
+  );
+}
 
 export default function Layout({
   children,
@@ -61,6 +75,8 @@ export default function Layout({
   needsUpdate,
 }) {
   const isFullMode = APP_MODE === "full";
+  // Keep the ?data=&config=... query on every internal link.
+  const search = window.location.search;
 
   const navItemBase =
     "block w-full text-left px-4 py-2 text-sm transition-colors border-l-4 ";
@@ -121,7 +137,7 @@ export default function Layout({
                 {exploreLinks.map((link) => (
                   <NavLink
                     key={link.to}
-                    to={link.to}
+                    to={`${link.to}${search}`}
                     className={({ isActive }) =>
                       isActive ? activeNav : inactiveNav
                     }
@@ -155,7 +171,7 @@ export default function Layout({
                   return (
                     <NavLink
                       key={link.to}
-                      to={link.to}
+                      to={`${link.to}${search}`}
                       className={({ isActive }) =>
                         isActive ? activeNav : inactiveNav
                       }
@@ -179,7 +195,7 @@ export default function Layout({
                     Colors
                   </label>
                   <NavLink
-                    to="/colors"
+                    to={`/colors${search}`}
                     className={({ isActive }) =>
                       isActive
                         ? "bg-primary-light text-primary-dark border border-primary px-3 py-2 rounded text-sm font-bold text-center shadow-sm"

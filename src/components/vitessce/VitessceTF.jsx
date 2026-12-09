@@ -1,3 +1,5 @@
+"use client";
+
 import { useState, useEffect, useMemo } from "react";
 import { Vitessce } from "vitessce";
 import { API_BASE_URL, largeColorPalette } from "../../config/config";

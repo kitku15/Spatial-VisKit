@@ -1,3 +1,5 @@
+"use client";
+
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Vitessce } from "vitessce";
 import Plotly from "plotly.js-dist-min";
@@ -7,11 +9,9 @@ import { downloadVitessceView } from "../../utils/exportUtils";
 import ExportImageModal, { CameraIcon } from "../ui/ExportImageModal";
 import InfoModal from "../ui/InfoModal";
 import { tabInfo } from "../../constants/infoHelper";
-import {
-  API_BASE_URL,
-  largeColorPalette,
-  themeColors,
-} from "../../config/config";
+import { largeColorPalette, themeColors } from "../../config/config";
+import { useDataset } from "../../providers/viewerContext";
+import { useCompositionQuery } from "../../hooks/useDatasetQueries";
 
 const createPlotlyComponent =
   typeof factory === "function" ? factory : factory.default;
@@ -47,9 +47,7 @@ export default function VitessceViewer({
   const spatialKey = datasetConfig?.spatial_key || "global";
   const dotSize = datasetConfig?.vitessce_dot_size || 2;
 
-  const dataUrl = new URLSearchParams(window.location.search)
-    .get("data")
-    ?.replace(/\/$/, "");
+  const { dataUrl, configB64 } = useDataset();
   const zarrUrl = `${dataUrl}/${datasetConfig?.zarr_filename}`;
 
   const [selectedSlide, setSelectedSlide] = useState("");
@@ -67,7 +65,10 @@ export default function VitessceViewer({
   const [hierarchy, setHierarchy] = useState({});
   const [availableSlides, setAvailableSlides] = useState(["All"]);
 
-  const [compositionData, setCompositionData] = useState(null);
+  const { data: compositionData = null } = useCompositionQuery(
+    dataUrl,
+    configB64,
+  );
   const [hoveredSlice, setHoveredSlice] = useState(null);
   const [clickedSlice, setClickedSlice] = useState(null);
 
@@ -128,56 +129,35 @@ export default function VitessceViewer({
     }
   }, [globalUpdateSignal, handleApplyFilters]);
 
+  // Reuse hierarchy already fetched by useMetadata() instead of firing a
+  // duplicate /api/metadata request on mount.
   useEffect(() => {
-    if (!dataUrl) return;
+    const metaHierarchy = datasetConfig?.hierarchy;
+    if (!metaHierarchy || typeof metaHierarchy !== "object") return;
 
-    async function fetchData() {
-      try {
-        const res = await fetch(
-          `${API_BASE_URL}/api/metadata?data_url=${encodeURIComponent(dataUrl)}`,
-        );
-        if (res.ok) {
-          const data = await res.json();
-          setHierarchy(data.hierarchy);
-          const slides = Object.keys(data.hierarchy);
-          setAvailableSlides(
-            slides.includes("All") ? slides : ["All", ...slides],
-          );
+    setHierarchy(metaHierarchy);
+    const slides = Object.keys(metaHierarchy);
+    setAvailableSlides(slides.includes("All") ? slides : ["All", ...slides]);
 
-          if (slides.length > 0) {
-            const randomSlide =
-              slides[Math.floor(Math.random() * slides.length)];
-            const samplesInSlide = data.hierarchy[randomSlide] || [];
-            const randomSample =
-              samplesInSlide.length > 0
-                ? samplesInSlide[
-                    Math.floor(Math.random() * samplesInSlide.length)
-                  ]
-                : "All";
-            setSelectedSlide(randomSlide);
-            setSelectedSample(randomSample);
-            const initialCategory =
-              dynamicAnnotations[0]?.name || extraObsSets[0]?.name || "Unknown";
-            setActiveCategory(initialCategory);
-            setAppliedFilters({
-              slide: randomSlide,
-              sample: randomSample,
-              category: initialCategory,
-            });
-          }
-        }
-        const params = new URLSearchParams(window.location.search);
-        const configB64 = params.get("config") || "";
-        const compRes = await fetch(
-          `${API_BASE_URL}/api/composition?data_url=${encodeURIComponent(dataUrl)}&config_b64=${configB64}`,
-        );
-        if (compRes.ok) setCompositionData(await compRes.json());
-      } catch (err) {
-        console.warn("Could not load spatial metadata", err);
-      }
+    if (slides.length > 0) {
+      const randomSlide = slides[Math.floor(Math.random() * slides.length)];
+      const samplesInSlide = metaHierarchy[randomSlide] || [];
+      const randomSample =
+        samplesInSlide.length > 0
+          ? samplesInSlide[Math.floor(Math.random() * samplesInSlide.length)]
+          : "All";
+      setSelectedSlide(randomSlide);
+      setSelectedSample(randomSample);
+      const initialCategory =
+        dynamicAnnotations[0]?.name || extraObsSets[0]?.name || "Unknown";
+      setActiveCategory(initialCategory);
+      setAppliedFilters({
+        slide: randomSlide,
+        sample: randomSample,
+        category: initialCategory,
+      });
     }
-    fetchData();
-  }, [dynamicAnnotations, extraObsSets, dataUrl]);
+  }, [datasetConfig, dynamicAnnotations, extraObsSets]);
 
   const handleSlideChange = (e) => {
     setSelectedSlide(e.target.value);

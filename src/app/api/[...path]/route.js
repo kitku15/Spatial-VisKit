@@ -1,0 +1,48 @@
+export const dynamic = "force-dynamic";
+
+// Runtime same-origin API proxy to the FastAPI backend.
+// Reading BACKEND_INTERNAL_URL at request time (instead of build-time rewrites)
+// lets the same Docker image target http://127.0.0.1:8000 locally and
+// http://backend:8000 inside Docker Compose without rebuilding.
+async function proxyToBackend(request, { params }) {
+  const backendBase = (
+    process.env.BACKEND_INTERNAL_URL || "http://127.0.0.1:8000"
+  ).replace(/\/$/, "");
+
+  const subPath = (params?.path || []).join("/");
+  const search = request.nextUrl.search || "";
+  const targetUrl = `${backendBase}/api/${subPath}${search}`;
+
+  const headers = new Headers();
+  const contentType = request.headers.get("content-type");
+  if (contentType) headers.set("content-type", contentType);
+  const accept = request.headers.get("accept");
+  if (accept) headers.set("accept", accept);
+
+  const init = {
+    method: request.method,
+    headers,
+    cache: "no-store",
+  };
+
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    init.body = await request.arrayBuffer();
+  }
+
+  const upstream = await fetch(targetUrl, init);
+
+  const resHeaders = new Headers();
+  for (const key of ["content-type", "content-disposition", "cache-control"]) {
+    const val = upstream.headers.get(key);
+    if (val) resHeaders.set(key, val);
+  }
+
+  return new Response(upstream.body, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers: resHeaders,
+  });
+}
+
+export const GET = proxyToBackend;
+export const POST = proxyToBackend;
