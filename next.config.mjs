@@ -1,8 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Produce a minimal standalone server bundle (.next/standalone/server.js)
-  // for lightweight production Docker images.
-  output: "standalone",
+  // for Docker builds; Vercel uses its native Next.js output pipeline.
+  ...(process.env.DOCKER_BUILD === "1" ? { output: "standalone" } : {}),
 
   // Disabled because React 18 StrictMode double-invokes componentWillUnmount()
   // on Vitessce's class components (deleting this.contourLayers / cellSetsLayers)

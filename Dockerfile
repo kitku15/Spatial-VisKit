@@ -18,7 +18,8 @@ CMD ["npm", "run", "dev"]
 
 # Production build stage
 FROM deps AS builder
-ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    DOCKER_BUILD=1
 COPY . .
 RUN npm run build
 

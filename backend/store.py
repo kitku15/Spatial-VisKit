@@ -1,4 +1,5 @@
 import logging
+import os
 import threading
 import time
 import traceback
@@ -157,7 +158,8 @@ class DataStore:
                 return col, None
 
             t_obs = time.perf_counter()
-            max_workers = min(12, max(1, len(valid_cols)))
+            configured_workers = max(1, int(os.getenv("OBS_LOAD_WORKERS", "12")))
+            max_workers = min(configured_workers, max(1, len(valid_cols)))
             with ThreadPoolExecutor(max_workers=max_workers) as pool:
                 for col, values in pool.map(_fetch_obs_column, valid_cols):
                     if values is not None:

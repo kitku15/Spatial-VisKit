@@ -16,5 +16,5 @@ COPY . .
 # Expose the port FastAPI runs on
 EXPOSE 8000
 
-# Command to start the server
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Command to start the server (respects Render's $PORT, defaults to 8000 locally)
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]
