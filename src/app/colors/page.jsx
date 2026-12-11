@@ -8,11 +8,12 @@ const ColorSettings = dynamic(() => import("../../views/ColorSettings"), {
 });
 
 export default function Page() {
-  const { customColors, setCustomColors } = useViewer();
+  const { meta, customColors, setCustomColors } = useViewer();
   return (
     <ColorSettings
       customColors={customColors}
       setCustomColors={setCustomColors}
+      datasetConfig={meta?.datasetConfig}
     />
   );
 }

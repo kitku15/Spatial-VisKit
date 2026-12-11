@@ -95,21 +95,25 @@ export const defaultCategoryPalette = [
 ];
 
 export const channelColorMap = {
+  Cyan: [0, 255, 255],
+  Magenta: [255, 0, 255],
+  Yellow: [255, 255, 0],
+  Orange: [255, 140, 0],
+  White: [255, 255, 255],
+  Blue: [0, 150, 255],
   Red: [255, 0, 0],
   Green: [0, 255, 0],
-  Blue: [0, 150, 255],
-  Magenta: [255, 0, 255],
-  Cyan: [0, 255, 255],
-  Yellow: [255, 255, 0],
 };
 
 export const defaultChannelColorNames = [
+  "Cyan",
+  "Magenta",
+  "Yellow",
+  "Orange",
+  "White",
+  "Blue",
   "Red",
   "Green",
-  "Blue",
-  "Magenta",
-  "Cyan",
-  "Yellow",
 ];
 
 export const largeColorPalette = [
