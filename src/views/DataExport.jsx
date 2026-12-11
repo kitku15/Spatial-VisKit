@@ -1,68 +1,444 @@
-import { useState, useEffect, useMemo } from "react";
+"use client";
+
+import { useState, useEffect, useMemo, useRef } from "react";
+import createPlotlyComponent from "react-plotly.js/factory";
+import Plotly from "plotly.js-dist-min";
 import { API_BASE_URL } from "../config/config";
 import SearchableStringSelect from "../components/ui/SearchableStringSelect";
+import InfoTooltip from "../components/ui/InfoTooltip";
+import { EXPORT_TOOLTIPS } from "../constants/exportTooltips";
 import { parseVitessceCsv } from "../utils/exportUtils";
 import { useDataset } from "../providers/viewerContext";
-import { useObsQuery, useGenesQuery } from "../hooks/useDatasetQueries";
+import { useSelections } from "../providers/selectionContext";
+import {
+  useExportSchemaQuery,
+  useGenesQuery,
+} from "../hooks/useDatasetQueries";
+
+const Plot = createPlotlyComponent(Plotly);
+
+function buildPythonSnippet({
+  filters,
+  logic,
+  lassoSourceLabel,
+  lassoCount,
+  selectedColumns,
+  includeSpatial,
+  includeUmap,
+  embedding,
+  selectedGenes,
+  pseudobulkEnabled,
+  pseudobulkCol,
+  pseudobulkAgg,
+  exportFormat,
+}) {
+  const lines = [
+    "import numpy as np",
+    "import pandas as pd",
+    "import anndata as ad",
+    "",
+    "# Load your dataset (.zarr or .h5ad)",
+    'adata = ad.read_zarr("adata.zarr")  # or ad.read_h5ad("adata.h5ad")',
+    "obs = adata.obs",
+    "",
+  ];
+
+  if (filters.length === 0) {
+    lines.push("mask = np.ones(len(obs), dtype=bool)");
+  } else {
+    lines.push("rule_masks = []");
+    for (const f of filters) {
+      const col = JSON.stringify(f.column);
+      const op = f.op || "==";
+      if (op === "between") {
+        const lo = Number(f.value);
+        const hi = Number(f.value_max);
+        lines.push(
+          `rule_masks.append(pd.to_numeric(obs[${col}], errors="coerce").between(${lo}, ${hi}))`,
+        );
+      } else if ([">=", "<=", ">", "<"].includes(op)) {
+        const num = Number(f.value);
+        lines.push(
+          `rule_masks.append(pd.to_numeric(obs[${col}], errors="coerce") ${op} ${num})`,
+        );
+      } else if (op === "in") {
+        const vals = String(f.value || "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        lines.push(
+          `rule_masks.append(obs[${col}].astype(str).isin(${JSON.stringify(vals)}))`,
+        );
+      } else if (op === "!=") {
+        lines.push(
+          `rule_masks.append(obs[${col}].astype(str) != ${JSON.stringify(String(f.value))})`,
+        );
+      } else {
+        lines.push(
+          `rule_masks.append(obs[${col}].astype(str) == ${JSON.stringify(String(f.value))})`,
+        );
+      }
+    }
+    if (logic === "OR") {
+      lines.push("mask = np.logical_or.reduce(rule_masks)");
+    } else {
+      lines.push("mask = np.logical_and.reduce(rule_masks)");
+    }
+  }
+
+  if (lassoCount > 0) {
+    lines.push(
+      `# Intersect with spatial lasso ROI (${lassoSourceLabel}, ${lassoCount} cells)`,
+    );
+    lines.push(
+      '# lasso_ids = pd.read_csv("lasso_cells.csv")["cell_id"].astype(str)',
+    );
+    lines.push("# mask &= obs.index.astype(str).isin(set(lasso_ids))");
+  }
+
+  lines.push("", "sub = adata[mask].copy()");
+
+  if (pseudobulkEnabled && pseudobulkCol) {
+    lines.push(
+      `# Pseudobulk (${pseudobulkAgg}) grouped by ${pseudobulkCol}`,
+      `group_col = ${JSON.stringify(pseudobulkCol)}`,
+      `genes = ${JSON.stringify(selectedGenes)}`,
+      "df = pd.DataFrame(sub[:, genes].X.toarray() if hasattr(sub.X, 'toarray') else sub[:, genes].X, columns=[f'Expr_{g}' for g in genes], index=sub.obs_names)",
+      "df[group_col] = sub.obs[group_col].astype(str).values",
+      `agg_df = df.groupby(group_col).agg(${JSON.stringify(pseudobulkAgg)})`,
+      'agg_df.insert(0, "n_cells", df.groupby(group_col).size())',
+    );
+    const outName = `spatial_pseudobulk.${exportFormat}`;
+    if (exportFormat === "parquet") {
+      lines.push(`agg_df.to_parquet(${JSON.stringify(outName)})`);
+    } else if (exportFormat === "tsv") {
+      lines.push(`agg_df.to_csv(${JSON.stringify(outName)}, sep="\\t")`);
+    } else {
+      lines.push(`agg_df.to_csv(${JSON.stringify(outName)})`);
+    }
+  } else {
+    const colsPreview =
+      selectedColumns.length > 10
+        ? `[${selectedColumns
+            .slice(0, 8)
+            .map((c) => JSON.stringify(c))
+            .join(", ")}, ...]  # ${selectedColumns.length} columns`
+        : JSON.stringify(selectedColumns);
+    lines.push(`cols = ${colsPreview}`, "out = sub.obs[cols].copy()");
+    if (includeSpatial) {
+      lines.push(
+        'out["spatial_x"] = sub.obsm["global"][:, 0]',
+        'out["spatial_y"] = sub.obsm["global"][:, 1]',
+      );
+    }
+    if (includeUmap) {
+      lines.push(
+        `out["UMAP_1"] = sub.obsm[${JSON.stringify(embedding || "X_umap")}][:, 0]`,
+        `out["UMAP_2"] = sub.obsm[${JSON.stringify(embedding || "X_umap")}][:, 1]`,
+      );
+    }
+    if (selectedGenes.length > 0) {
+      lines.push(
+        `genes = ${JSON.stringify(selectedGenes)}`,
+        "expr = sub[:, genes].X",
+        "expr = expr.toarray() if hasattr(expr, 'toarray') else np.asarray(expr)",
+        "for i, g in enumerate(genes):",
+        '    out[f"Expr_{g}"] = expr[:, i]',
+      );
+    }
+    const outName = `spatial_export.${exportFormat}`;
+    if (exportFormat === "parquet") {
+      lines.push(`out.to_parquet(${JSON.stringify(outName)})`);
+    } else if (exportFormat === "tsv") {
+      lines.push(`out.to_csv(${JSON.stringify(outName)}, sep="\\t")`);
+    } else {
+      lines.push(`out.to_csv(${JSON.stringify(outName)})`);
+    }
+  }
+
+  return lines.join("\n");
+}
 
 export default function DataExport() {
   const { dataUrl, configB64 } = useDataset();
-  const { data: obsData } = useObsQuery(dataUrl, configB64);
+  const { selections: savedSelections } = useSelections();
+
+  const { data: schema, isLoading: isSchemaLoading } = useExportSchemaQuery(
+    dataUrl,
+    configB64,
+  );
   const { data: genesData } = useGenesQuery(dataUrl);
 
-  const metadataMap = useMemo(() => obsData || {}, [obsData]);
+  const categoricalCols = useMemo(
+    () => schema?.categorical_cols || {},
+    [schema],
+  );
+  const numericCols = useMemo(() => schema?.numeric_cols || {}, [schema]);
+  const allObsCols = useMemo(() => schema?.all_obs_cols || [], [schema]);
+  const availableEmbeddings = useMemo(
+    () => schema?.available_embeddings || [],
+    [schema],
+  );
   const availableGenes = useMemo(
     () => (genesData ? genesData.map((g) => g.original) : []),
     [genesData],
   );
 
-  const [filters, setFilters] = useState([]);
-  const [selectedGenes, setSelectedGenes] = useState([]);
-  const [selectedColumns, setSelectedColumns] = useState([]);
-  const [bulkGeneInput, setBulkGeneInput] = useState("");
-  const [lassoCells, setLassoCells] = useState([]);
+  const categoricalNames = useMemo(
+    () => Object.keys(categoricalCols).sort(),
+    [categoricalCols],
+  );
+  const numericNames = useMemo(
+    () => Object.keys(numericCols).sort(),
+    [numericCols],
+  );
 
+  // Step 1: Lasso ROI
+  const [selectedSavedId, setSelectedSavedId] = useState("");
+  const [lassoCells, setLassoCells] = useState([]);
+  const [lassoSourceLabel, setLassoSourceLabel] = useState("");
+
+  // Step 2: Filters + AND/OR logic
+  const [filterLogic, setFilterLogic] = useState("AND");
+  const [filters, setFilters] = useState([]);
+
+  // Step 3: Columns & Coordinates
+  const [selectedColumns, setSelectedColumns] = useState([]);
+  const [colSearch, setColSearch] = useState("");
+  const [includeSpatial, setIncludeSpatial] = useState(true);
+  const [includeUmap, setIncludeUmap] = useState(false);
+  const [selectedEmbedding, setSelectedEmbedding] = useState("X_umap");
+
+  // Step 4: Genes
+  const [selectedGenes, setSelectedGenes] = useState([]);
+  const [bulkGeneInput, setBulkGeneInput] = useState("");
+
+  // Step 5: Format, Pseudobulk, Snippet
+  const [exportFormat, setExportFormat] = useState("csv");
+  const [pseudobulkEnabled, setPseudobulkEnabled] = useState(false);
+  const [pseudobulkCol, setPseudobulkCol] = useState("");
+  const [pseudobulkAgg, setPseudobulkAgg] = useState("mean");
+  const [showSnippet, setShowSnippet] = useState(false);
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
+
+  // Live preview state
+  const [previewSlide, setPreviewSlide] = useState("");
+  const [previewData, setPreviewData] = useState(null);
+  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+
+  // Download state
   const [isExporting, setIsExporting] = useState(false);
 
+  // Initialize default columns & embedding once schema arrives
+  const initializedColsRef = useRef(false);
   useEffect(() => {
-    if (obsData && selectedColumns.length === 0) {
-      setSelectedColumns(Object.keys(obsData).sort());
+    if (!schema || initializedColsRef.current) return;
+    initializedColsRef.current = true;
+    const defaultCols = Object.keys(schema.categorical_cols || {}).sort();
+    setSelectedColumns(defaultCols);
+    if (defaultCols.length > 0 && !pseudobulkCol) {
+      setPseudobulkCol(defaultCols[0]);
     }
-  }, [obsData, selectedColumns.length]);
+    if (schema.available_embeddings?.length > 0) {
+      setSelectedEmbedding(schema.available_embeddings[0]);
+    }
+  }, [schema, pseudobulkCol]);
 
-  const columns = Object.keys(metadataMap).sort();
+  // Debounced live preview fetch
+  useEffect(() => {
+    if (!dataUrl || !schema) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setIsPreviewLoading(true);
+      try {
+        const res = await fetch(
+          `${API_BASE_URL}/api/export/preview?data_url=${encodeURIComponent(dataUrl)}&config_b64=${configB64 || ""}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              filters,
+              logic: filterLogic,
+              lasso_cells: lassoCells,
+              slide: previewSlide || "",
+            }),
+          },
+        );
+        if (res.ok) {
+          const json = await res.json();
+          setPreviewData(json);
+        }
+      } catch (err) {
+        if (err.name !== "AbortError") {
+          console.error("Preview fetch error:", err);
+        }
+      } finally {
+        setIsPreviewLoading(false);
+      }
+    }, 220);
 
-  const addFilter = () => {
-    if (columns.length === 0) return;
-    setFilters([
-      ...filters,
-      { column: columns[0], value: metadataMap[columns[0]]?.[0] || "" },
-    ]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    dataUrl,
+    configB64,
+    schema,
+    filters,
+    filterLogic,
+    lassoCells,
+    previewSlide,
+  ]);
+
+  // Step 1 handlers
+  const handleSelectSavedLasso = (id) => {
+    setSelectedSavedId(id);
+    if (!id) {
+      setLassoCells([]);
+      setLassoSourceLabel("");
+      return;
+    }
+    const found = savedSelections.find((s) => s.id === id);
+    if (found) {
+      setLassoCells(found.cellIds);
+      setLassoSourceLabel(found.name);
+    }
+  };
+
+  const handleFileUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith(".csv")) {
+      alert("Please upload a .csv file.");
+      e.target.value = null;
+      return;
+    }
+
+    try {
+      const uniqueCells = await parseVitessceCsv(file);
+      setSelectedSavedId("");
+      setLassoCells(uniqueCells);
+      setLassoSourceLabel(file.name);
+    } catch (err) {
+      alert(err.message);
+      console.error(err);
+    } finally {
+      e.target.value = null;
+    }
+  };
+
+  const clearLasso = () => {
+    setSelectedSavedId("");
+    setLassoCells([]);
+    setLassoSourceLabel("");
+  };
+
+  // Step 2 handlers
+  const isNumericCol = (col) => Boolean(numericCols[col]);
+
+  const addFilter = (preferNumeric = false) => {
+    if (preferNumeric && numericNames.length > 0) {
+      const col = numericNames[0];
+      const stats = numericCols[col];
+      setFilters((prev) => [
+        ...prev,
+        {
+          column: col,
+          op: ">=",
+          value: String(stats.median),
+          value_max: stats.max,
+        },
+      ]);
+      return;
+    }
+    if (categoricalNames.length > 0) {
+      const col = categoricalNames[0];
+      setFilters((prev) => [
+        ...prev,
+        {
+          column: col,
+          op: "==",
+          value: categoricalCols[col]?.[0] || "",
+          value_max: null,
+        },
+      ]);
+    } else if (numericNames.length > 0) {
+      const col = numericNames[0];
+      const stats = numericCols[col];
+      setFilters((prev) => [
+        ...prev,
+        {
+          column: col,
+          op: ">=",
+          value: String(stats.median),
+          value_max: stats.max,
+        },
+      ]);
+    }
   };
 
   const updateFilter = (index, field, val) => {
-    const newFilters = [...filters];
-    newFilters[index][field] = val;
-    // Auto-update value if column changes to prevent invalid states
-    if (field === "column")
-      newFilters[index].value = metadataMap[val]?.[0] || "";
-    setFilters(newFilters);
+    setFilters((prev) => {
+      const next = prev.map((item) => ({ ...item }));
+      const row = next[index];
+      row[field] = val;
+
+      if (field === "column") {
+        if (numericCols[val]) {
+          const stats = numericCols[val];
+          row.op = ">=";
+          row.value = String(stats.median);
+          row.value_max = stats.max;
+        } else {
+          row.op = "==";
+          row.value = categoricalCols[val]?.[0] || "";
+          row.value_max = null;
+        }
+      } else if (field === "op") {
+        if (val === "between" && numericCols[row.column]) {
+          const stats = numericCols[row.column];
+          if (row.value === "" || row.value == null)
+            row.value = String(stats.min);
+          if (row.value_max == null) row.value_max = stats.max;
+        } else if (val === "in") {
+          row.value = row.value || categoricalCols[row.column]?.[0] || "";
+        }
+      }
+      return next;
+    });
   };
 
   const removeFilter = (index) =>
-    setFilters(filters.filter((_, i) => i !== index));
+    setFilters((prev) => prev.filter((_, i) => i !== index));
 
+  // Step 3 handlers
+  const filteredObsCols = useMemo(() => {
+    const q = colSearch.trim().toLowerCase();
+    if (!q) return allObsCols;
+    return allObsCols.filter((c) => c.toLowerCase().includes(q));
+  }, [allObsCols, colSearch]);
+
+  const toggleColumn = (col) => {
+    setSelectedColumns((prev) =>
+      prev.includes(col) ? prev.filter((c) => c !== col) : [...prev, col],
+    );
+  };
+
+  // Step 4 handlers
   const addGene = (gene) => {
-    if (!selectedGenes.includes(gene))
-      setSelectedGenes([...selectedGenes, gene]);
+    if (!selectedGenes.includes(gene)) {
+      setSelectedGenes((prev) => [...prev, gene]);
+    }
   };
   const removeGene = (gene) =>
-    setSelectedGenes(selectedGenes.filter((g) => g !== gene));
+    setSelectedGenes((prev) => prev.filter((g) => g !== gene));
 
   const handleBulkGenes = () => {
-    // Split by comma, newline, or tab
     const parsed = bulkGeneInput
-      .split(/[\n,\t]+/)
+      .split(/[\n,\t\s]+/)
       .map((g) => g.trim())
       .filter(Boolean);
     const validGenes = parsed.filter(
@@ -82,64 +458,110 @@ export default function DataExport() {
     setBulkGeneInput("");
   };
 
-  const toggleColumn = (col) => {
-    if (selectedColumns.includes(col)) {
-      setSelectedColumns(selectedColumns.filter((c) => c !== col));
-    } else {
-      setSelectedColumns([...selectedColumns, col]);
-    }
-  };
+  // Step 5: Python snippet
+  const pythonSnippet = useMemo(
+    () =>
+      buildPythonSnippet({
+        filters,
+        logic: filterLogic,
+        lassoSourceLabel,
+        lassoCount: lassoCells.length,
+        selectedColumns,
+        includeSpatial,
+        includeUmap,
+        embedding: selectedEmbedding,
+        selectedGenes,
+        pseudobulkEnabled,
+        pseudobulkCol,
+        pseudobulkAgg,
+        exportFormat,
+      }),
+    [
+      filters,
+      filterLogic,
+      lassoSourceLabel,
+      lassoCells.length,
+      selectedColumns,
+      includeSpatial,
+      includeUmap,
+      selectedEmbedding,
+      selectedGenes,
+      pseudobulkEnabled,
+      pseudobulkCol,
+      pseudobulkAgg,
+      exportFormat,
+    ],
+  );
 
-  const handleFileUpload = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-
-    if (!file.name.toLowerCase().endsWith(".csv")) {
-      alert("Please upload a .csv file.");
-      e.target.value = null;
-      return;
-    }
-
+  const handleCopySnippet = async () => {
     try {
-      const uniqueCells = await parseVitessceCsv(file);
-      setLassoCells(uniqueCells);
-    } catch (err) {
-      alert(err.message);
-      console.error(err);
-    } finally {
-      e.target.value = null; // Reset input
+      await navigator.clipboard.writeText(pythonSnippet);
+      setCopiedSnippet(true);
+      setTimeout(() => setCopiedSnippet(false), 1800);
+    } catch {
+      alert("Could not access clipboard.");
     }
   };
 
+  // Download handler
   const handleExport = async () => {
     if (!dataUrl) return;
+    if (previewData && previewData.matched_cells === 0) {
+      alert("No cells match your current filter rules.");
+      return;
+    }
 
     setIsExporting(true);
     try {
       const response = await fetch(
-        `${API_BASE_URL}/api/export?data_url=${encodeURIComponent(dataUrl)}&config_b64=${configB64}`,
+        `${API_BASE_URL}/api/export?data_url=${encodeURIComponent(dataUrl)}&config_b64=${configB64 || ""}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            filters,
+            filters: filters.map((f) => ({
+              column: f.column,
+              op: f.op || "==",
+              value: f.value,
+              value_max:
+                f.op === "between" && f.value_max !== "" && f.value_max != null
+                  ? Number(f.value_max)
+                  : null,
+            })),
+            logic: filterLogic,
             obs_columns: selectedColumns,
             genes: selectedGenes,
             lasso_cells: lassoCells,
+            include_spatial: includeSpatial,
+            include_umap: includeUmap,
+            embedding: selectedEmbedding || "X_umap",
+            format: exportFormat,
+            pseudobulk_col: pseudobulkEnabled ? pseudobulkCol || null : null,
+            pseudobulk_agg: pseudobulkAgg,
           }),
         },
       );
 
       if (!response.ok) {
-        const err = await response.json();
-        throw new Error(err.detail || "Export failed");
+        let msg = "Export failed";
+        try {
+          const err = await response.json();
+          msg = err.detail || msg;
+        } catch {
+          // ignore
+        }
+        throw new Error(msg);
       }
 
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "spatial_export.csv";
+      const prefix =
+        pseudobulkEnabled && pseudobulkCol
+          ? `spatial_pseudobulk_${pseudobulkCol}`
+          : "spatial_export";
+      a.download = `${prefix}.${exportFormat}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -151,167 +573,419 @@ export default function DataExport() {
     }
   };
 
-  return (
-    <div className="p-6 flex gap-6 h-full bg-app overflow-y-auto">
-      {/* LEFT COLUMN: Query Builder */}
-      <div className="flex-1 flex flex-col gap-6">
-        {/* LASSO FILTER */}
-        <div className="bg-panel border border-borderLight shadow-sm rounded p-5">
-          <h2 className="text-xl font-bold text-textMain mb-2">
-            1. Spatial Lasso Filter (Optional)
-          </h2>
+  // Plotly traces for compact WebGL spatial preview
+  const previewTraces = useMemo(() => {
+    if (!previewData) return [];
+    const traces = [];
+    if (previewData.bg_x?.length > 0) {
+      traces.push({
+        type: "scattergl",
+        mode: "markers",
+        name: "Excluded",
+        x: previewData.bg_x,
+        y: previewData.bg_y,
+        marker: { size: 2, color: "#cbd5e1", opacity: 0.55 },
+        hoverinfo: "skip",
+      });
+    }
+    if (previewData.fg_x?.length > 0) {
+      traces.push({
+        type: "scattergl",
+        mode: "markers",
+        name: "Matched",
+        x: previewData.fg_x,
+        y: previewData.fg_y,
+        marker: { size: 2.5, color: "#2563eb", opacity: 0.85 },
+        hoverinfo: "skip",
+      });
+    }
+    return traces;
+  }, [previewData]);
 
-          <div className="text-sm text-textMuted mb-4">
-            <p className="mb-2">To export a specific spatial region:</p>
-            <ol className="list-decimal pl-5 space-y-1">
-              <li>
-                Go to the <b>Interactive Explorer</b> and use the Lasso tool
-                (dashed box).
-              </li>
-              <li>
-                Click the <b>+</b> button in the <i>Cell Sets</i> panel to save
-                your selection.
-              </li>
-              <li>
-                Click the download icon (Cloud/Arrow) in the <i>Cell Sets</i>{" "}
-                panel to export it.
-              </li>
-              <li>Upload that file here.</li>
-            </ol>
+  const totalCells = previewData?.total_cells ?? schema?.total_cells ?? 0;
+  const matchedCells = previewData?.matched_cells ?? totalCells;
+  const pctMatched = previewData?.pct_matched ?? (totalCells > 0 ? 100 : 0);
+
+  return (
+    <div className="p-6 pb-20 flex flex-col lg:flex-row gap-6 h-full bg-app overflow-y-auto">
+      {/* LEFT COLUMN: Query Builder */}
+      <div className="flex-1 min-w-0 flex flex-col gap-5">
+        {/* STEP 1: SPATIAL LASSO ROI */}
+        <div className="bg-panel border border-borderLight shadow-sm rounded-lg p-5">
+          <div className="flex items-center gap-1.5 mb-2">
+            <h2 className="text-lg font-bold text-textMain">
+              1. Spatial Lasso ROI (Optional)
+            </h2>
+            <InfoTooltip {...EXPORT_TOOLTIPS.lassoRoi} />
           </div>
 
-          {lassoCells.length > 0 ? (
-            <div className="flex items-center gap-4 bg-primary-light border border-primary p-3 rounded">
-              <span className="text-primary-dark font-bold text-sm">
-                ✅ {lassoCells.length.toLocaleString()} cells imported
-                successfully!
-              </span>
-              <button
-                onClick={() => setLassoCells([])}
-                className="ml-auto text-xs font-bold bg-panel text-danger border border-danger px-3 py-1 rounded hover:bg-danger hover:text-textInverse shadow-sm transition"
-              >
-                ✕ Clear Cells
-              </button>
-            </div>
-          ) : (
-            <div>
-              <label className="cursor-pointer inline-flex items-center justify-center px-4 h-9 bg-primary-light text-primary-dark border border-primary rounded text-sm font-bold hover:bg-primary hover:text-textInverse transition shadow-sm">
-                Upload Vitessce Export (.csv)
-                <input
-                  type="file"
-                  accept=".csv"
-                  className="hidden"
-                  onChange={handleFileUpload}
-                />
-              </label>
-            </div>
-          )}
-        </div>
-
-        {/* METADATA FILTERS */}
-        <div className="bg-panel border border-borderLight shadow-sm rounded p-5">
-          <h2 className="text-xl font-bold text-textMain mb-2">
-            2. Filter Cells (Metadata)
-          </h2>
-          <p className="text-sm text-textMuted mb-4">
-            Add logical rules to isolate a specific niche of cells.
+          <p className="text-xs text-textMuted mb-3">
+            Select a lasso ROI saved in <b>Interactive Explorer → Cell Sets</b>{" "}
+            (auto-synced across tabs), or upload a Vitessce Cell Sets{" "}
+            <code>.csv</code> file.
           </p>
 
-          <div className="flex flex-col gap-3 mb-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              aria-label="Saved Spatial Lasso Selections"
+              value={selectedSavedId}
+              onChange={(e) => handleSelectSavedLasso(e.target.value)}
+              className="border border-borderMain bg-app text-textMain px-3 h-9 rounded text-sm min-w-[260px] outline-none focus:border-primary"
+            >
+              <option value="">
+                {savedSelections.length > 0
+                  ? `-- Choose Saved Lasso (${savedSelections.length} available) --`
+                  : "-- No Saved Lasso Selections Yet --"}
+              </option>
+              {savedSelections.map((sel) => (
+                <option key={sel.id} value={sel.id}>
+                  {sel.name} ({sel.count.toLocaleString()} cells)
+                </option>
+              ))}
+            </select>
+
+            <span className="text-xs font-bold text-textMuted uppercase">
+              or
+            </span>
+
+            <label className="cursor-pointer inline-flex items-center justify-center px-3.5 h-9 bg-primary-light text-primary-dark border border-primary rounded text-xs font-bold hover:bg-primary hover:text-textInverse transition shadow-sm">
+              Upload Vitessce .csv
+              <input
+                type="file"
+                accept=".csv"
+                className="hidden"
+                onChange={handleFileUpload}
+              />
+            </label>
+
+            {lassoCells.length > 0 && (
+              <div className="flex items-center gap-2 bg-primary-light border border-primary px-3 py-1.5 rounded text-xs">
+                <span className="text-primary-dark font-bold">
+                  ROI: {lassoSourceLabel} ({lassoCells.length.toLocaleString()}{" "}
+                  cells)
+                </span>
+                <button
+                  type="button"
+                  onClick={clearLasso}
+                  className="text-danger font-bold hover:underline ml-1"
+                >
+                  ✕ Clear
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* STEP 2: NUMERIC & CATEGORICAL FILTERS */}
+        <div className="bg-panel border border-borderLight shadow-sm rounded-lg p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-lg font-bold text-textMain">
+                2. Filter Cells (Categorical & Numeric QC)
+              </h2>
+              <InfoTooltip {...EXPORT_TOOLTIPS.filterOperators} />
+            </div>
+
+            {/* AND / OR logic toggle */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-textMuted">
+                Combine rules:
+              </span>
+              <div className="inline-flex rounded border border-borderMain overflow-hidden text-xs font-bold">
+                {["AND", "OR"].map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setFilterLogic(mode)}
+                    className={`px-2.5 py-1 transition ${
+                      filterLogic === mode
+                        ? "bg-primary text-textInverse"
+                        : "bg-app text-textMuted hover:bg-borderLight"
+                    }`}
+                  >
+                    {mode}
+                  </button>
+                ))}
+              </div>
+              <InfoTooltip {...EXPORT_TOOLTIPS.filterLogic} />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2.5 mb-4">
             {filters.length === 0 && (
-              <div className="text-sm italic text-textMuted p-2 bg-borderLight rounded">
-                No filters applied. Exporting all cells.
+              <div className="text-xs italic text-textMuted p-2.5 bg-app border border-borderLight rounded">
+                No filters applied — matching all {totalCells.toLocaleString()}{" "}
+                cells
+                {lassoCells.length > 0 ? " inside the active Lasso ROI" : ""}.
               </div>
             )}
 
-            {filters.map((f, i) => (
-              <div
-                key={i}
-                className="flex gap-3 items-center bg-app p-2 border border-borderMain rounded"
-              >
-                <select
-                  className="border border-borderMain px-3 h-9 rounded text-sm w-1/3 outline-none"
-                  value={f.column}
-                  onChange={(e) => updateFilter(i, "column", e.target.value)}
+            {filters.map((f, i) => {
+              const numeric = isNumericCol(f.column);
+              const stats = numeric ? numericCols[f.column] : null;
+              return (
+                <div
+                  key={i}
+                  className="flex flex-wrap gap-2 items-center bg-app p-2.5 border border-borderMain rounded"
                 >
-                  {columns.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-                <span className="font-bold text-textMuted text-sm">==</span>
-                <select
-                  className="border border-borderMain px-3 h-9 rounded text-sm w-1/3 outline-none"
-                  value={f.value}
-                  onChange={(e) => updateFilter(i, "value", e.target.value)}
-                >
-                  {Array.from(new Set(metadataMap[f.column] || []))
-                    .sort()
-                    .map((v) => (
-                      <option key={v} value={v}>
-                        {v}
-                      </option>
-                    ))}
-                </select>
-                <button
-                  onClick={() => removeFilter(i)}
-                  className="ml-auto text-danger hover:text-danger-dark font-bold px-2"
-                >
-                  ✕
-                </button>
-              </div>
-            ))}
+                  {i > 0 && (
+                    <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-primary-light text-primary-dark">
+                      {filterLogic}
+                    </span>
+                  )}
+
+                  {/* Column select */}
+                  <select
+                    aria-label={`Filter ${i + 1} column`}
+                    className="border border-borderMain bg-panel px-2.5 h-8 rounded text-xs font-medium min-w-[180px] outline-none focus:border-primary"
+                    value={f.column}
+                    onChange={(e) => updateFilter(i, "column", e.target.value)}
+                  >
+                    {categoricalNames.length > 0 && (
+                      <optgroup label="Categorical / Metadata">
+                        {categoricalNames.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {numericNames.length > 0 && (
+                      <optgroup label="Numeric / QC Metrics">
+                        {numericNames.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+
+                  {/* Operator select */}
+                  <select
+                    aria-label={`Filter ${i + 1} operator`}
+                    className="border border-borderMain bg-panel px-2 h-8 rounded text-xs font-bold outline-none focus:border-primary"
+                    value={f.op || (numeric ? ">=" : "==")}
+                    onChange={(e) => updateFilter(i, "op", e.target.value)}
+                  >
+                    {numeric ? (
+                      <>
+                        <option value=">=">&gt;=</option>
+                        <option value="<=">&lt;=</option>
+                        <option value="between">between</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="==">is (==)</option>
+                        <option value="!=">is not (!=)</option>
+                        <option value="in">in (comma-sep)</option>
+                      </>
+                    )}
+                  </select>
+
+                  {/* Value input(s) */}
+                  {numeric ? (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <input
+                        type="number"
+                        step="any"
+                        aria-label={`Filter ${i + 1} value`}
+                        value={f.value ?? ""}
+                        onChange={(e) =>
+                          updateFilter(i, "value", e.target.value)
+                        }
+                        className="border border-borderMain bg-panel px-2 h-8 w-24 rounded text-xs outline-none focus:border-primary"
+                      />
+                      {f.op === "between" && (
+                        <>
+                          <span className="text-xs text-textMuted font-bold">
+                            to
+                          </span>
+                          <input
+                            type="number"
+                            step="any"
+                            aria-label={`Filter ${i + 1} max value`}
+                            value={f.value_max ?? ""}
+                            onChange={(e) =>
+                              updateFilter(i, "value_max", e.target.value)
+                            }
+                            className="border border-borderMain bg-panel px-2 h-8 w-24 rounded text-xs outline-none focus:border-primary"
+                          />
+                        </>
+                      )}
+                      {stats && (
+                        <span className="text-[11px] text-textMuted">
+                          (range {stats.min}–{stats.max}, med {stats.median})
+                        </span>
+                      )}
+                    </div>
+                  ) : f.op === "in" ? (
+                    <input
+                      type="text"
+                      aria-label={`Filter ${i + 1} comma-separated values`}
+                      value={f.value ?? ""}
+                      onChange={(e) => updateFilter(i, "value", e.target.value)}
+                      placeholder="e.g. 0, 1, 2"
+                      className="border border-borderMain bg-panel px-2.5 h-8 rounded text-xs flex-1 min-w-[160px] outline-none focus:border-primary"
+                    />
+                  ) : (
+                    <select
+                      aria-label={`Filter ${i + 1} value`}
+                      className="border border-borderMain bg-panel px-2.5 h-8 rounded text-xs min-w-[160px] outline-none focus:border-primary"
+                      value={f.value ?? ""}
+                      onChange={(e) => updateFilter(i, "value", e.target.value)}
+                    >
+                      {(categoricalCols[f.column] || []).map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => removeFilter(i)}
+                    className="ml-auto text-danger hover:text-danger-dark font-bold px-2 text-sm"
+                    title="Remove rule"
+                  >
+                    ✕
+                  </button>
+                </div>
+              );
+            })}
           </div>
 
-          <button
-            onClick={addFilter}
-            disabled={columns.length === 0}
-            className="px-4 h-9 flex items-center justify-center w-max bg-borderLight border border-borderMain rounded text-sm font-bold text-textMain hover:bg-borderMain transition disabled:opacity-50"
-          >
-            + Add Filter Rule
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => addFilter(false)}
+              disabled={isSchemaLoading || allObsCols.length === 0}
+              className="px-3.5 h-8 bg-borderLight border border-borderMain rounded text-xs font-bold text-textMain hover:bg-borderMain transition disabled:opacity-50"
+            >
+              + Add Categorical Rule
+            </button>
+            <button
+              type="button"
+              onClick={() => addFilter(true)}
+              disabled={isSchemaLoading || numericNames.length === 0}
+              className="px-3.5 h-8 bg-primary-light border border-primary/40 rounded text-xs font-bold text-primary-dark hover:bg-primary hover:text-textInverse transition disabled:opacity-50"
+            >
+              + Add Numeric QC Rule
+            </button>
+            {filters.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setFilters([])}
+                className="px-3 h-8 text-xs font-bold text-danger hover:underline ml-auto"
+              >
+                Clear All Rules
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* METADATA COLUMNS SELECTOR */}
-        <div className="bg-panel border border-borderLight shadow-sm rounded p-5">
-          <div className="flex justify-between items-end mb-4">
+        {/* STEP 3: METADATA COLUMNS & COORDINATES */}
+        <div className="bg-panel border border-borderLight shadow-sm rounded-lg p-5">
+          <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
             <div>
-              <h2 className="text-xl font-bold text-textMain mb-1">
-                3. Select Metadata Columns
+              <h2 className="text-lg font-bold text-textMain">
+                3. Select Metadata Columns & Coordinates
               </h2>
-              <p className="text-sm text-textMuted">
-                Choose which properties (e.g. Clusters, CCC Scores, Sample ID)
-                to include in the CSV.
+              <p className="text-xs text-textMuted">
+                Choose cell metadata columns ({selectedColumns.length}/
+                {allObsCols.length} selected) and optional coordinates.
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={colSearch}
+                onChange={(e) => setColSearch(e.target.value)}
+                placeholder="Search columns..."
+                className="border border-borderMain bg-app px-2.5 h-7 rounded text-xs w-40 outline-none focus:border-primary"
+              />
               <button
-                onClick={() => setSelectedColumns(columns)}
+                type="button"
+                onClick={() => setSelectedColumns(allObsCols)}
                 className="text-xs font-bold text-primary hover:underline"
               >
-                Select All
+                All
               </button>
               <button
+                type="button"
+                onClick={() => setSelectedColumns(categoricalNames)}
+                className="text-xs font-bold text-textMain hover:underline"
+              >
+                Categoricals
+              </button>
+              <button
+                type="button"
                 onClick={() => setSelectedColumns([])}
                 className="text-xs font-bold text-danger hover:underline"
               >
-                Clear All
+                None
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 max-h-48 overflow-y-auto p-2 border border-borderLight bg-app rounded">
-            {columns.map((col) => (
+          {/* Spatial & UMAP Coordinate toggles */}
+          <div className="flex flex-wrap items-center gap-4 mb-3 p-2.5 bg-app border border-borderLight rounded">
+            <div className="flex items-center gap-1">
+              <span className="text-xs font-bold text-textMain">
+                Coordinates:
+              </span>
+              <InfoTooltip {...EXPORT_TOOLTIPS.coordinates} />
+            </div>
+
+            <label className="flex items-center gap-1.5 text-xs font-medium text-textMain cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeSpatial}
+                disabled={!schema?.has_spatial || pseudobulkEnabled}
+                onChange={(e) => setIncludeSpatial(e.target.checked)}
+                className="accent-primary w-3.5 h-3.5"
+              />
+              Spatial (spatial_x, spatial_y)
+            </label>
+
+            <label className="flex items-center gap-1.5 text-xs font-medium text-textMain cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeUmap}
+                disabled={availableEmbeddings.length === 0 || pseudobulkEnabled}
+                onChange={(e) => setIncludeUmap(e.target.checked)}
+                className="accent-primary w-3.5 h-3.5"
+              />
+              UMAP (UMAP_1, UMAP_2)
+            </label>
+
+            {includeUmap && availableEmbeddings.length > 1 && (
+              <select
+                value={selectedEmbedding}
+                onChange={(e) => setSelectedEmbedding(e.target.value)}
+                className="border border-borderMain bg-panel px-2 h-7 rounded text-xs outline-none"
+              >
+                {availableEmbeddings.map((emb) => (
+                  <option key={emb} value={emb}>
+                    {emb}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-1.5 max-h-48 overflow-y-auto p-2 border border-borderLight bg-app rounded">
+            {filteredObsCols.map((col) => (
               <label
                 key={col}
-                className="flex items-center gap-2 cursor-pointer hover:bg-borderLight p-1 rounded transition"
+                className="flex items-center gap-1.5 cursor-pointer hover:bg-borderLight px-1.5 py-1 rounded transition"
               >
                 <input
                   type="checkbox"
                   checked={selectedColumns.includes(col)}
                   onChange={() => toggleColumn(col)}
-                  className="accent-primary cursor-pointer w-4 h-4"
+                  className="accent-primary cursor-pointer w-3.5 h-3.5 shrink-0"
                 />
                 <span className="text-xs text-textMain truncate" title={col}>
                   {col}
@@ -321,62 +995,61 @@ export default function DataExport() {
           </div>
         </div>
 
-        {/* GENE EXPRESSION */}
-        <div className="bg-panel border border-borderLight shadow-sm rounded p-5 flex-1 min-h-[300px]">
-          <div className="flex justify-between items-center mb-4">
+        {/* STEP 4: GENE EXPRESSION */}
+        <div className="bg-panel border border-borderLight shadow-sm rounded-lg p-5">
+          <div className="flex justify-between items-center mb-3">
             <div>
-              <h2 className="text-xl font-bold text-textMain mb-1">
+              <h2 className="text-lg font-bold text-textMain">
                 4. Append Gene Expression (Optional)
               </h2>
-              <p className="text-sm text-textMuted">
-                Include raw transcript counts as new columns in the CSV.
+              <p className="text-xs text-textMuted">
+                Stream gene expression columns as <code>float32</code> directly
+                from the sparse Zarr matrix.
               </p>
             </div>
             {selectedGenes.length > 0 && (
               <button
+                type="button"
                 onClick={() => setSelectedGenes([])}
-                className="text-xs font-bold bg-danger-light text-danger-dark border border-danger-light px-3 h-8 flex items-center justify-center rounded hover:bg-danger hover:text-textInverse transition"
+                className="text-xs font-bold bg-danger-light text-danger-dark border border-danger-light px-3 h-7 rounded hover:bg-danger hover:text-textInverse transition"
               >
-                Clear All Genes
+                Clear Genes ({selectedGenes.length})
               </button>
             )}
           </div>
 
-          <div className="flex gap-6 items-start">
-            <div className="flex-1 flex flex-col gap-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+            <div className="flex flex-col gap-2">
               <SearchableStringSelect
                 options={availableGenes}
                 onSelect={addGene}
                 placeholder="Search for a single gene..."
               />
-
-              <div className="text-center text-xs font-bold text-textMuted uppercase my-1">
-                - OR -
-              </div>
-
               <textarea
-                className="border border-borderMain rounded p-2 text-sm bg-app text-textMain outline-none focus:border-primary resize-y h-24"
-                placeholder="Bulk Paste: Paste multiple genes separated by commas, spaces, or new lines..."
+                className="border border-borderMain rounded p-2 text-xs bg-app text-textMain outline-none focus:border-primary resize-y h-20"
+                placeholder="Bulk paste genes separated by commas, spaces, or newlines..."
                 value={bulkGeneInput}
                 onChange={(e) => setBulkGeneInput(e.target.value)}
-              ></textarea>
+              />
               <button
+                type="button"
                 onClick={handleBulkGenes}
                 disabled={!bulkGeneInput.trim()}
-                className="bg-borderDark text-textInverse font-bold text-sm h-9 flex items-center justify-center rounded hover:bg-textMain transition disabled:opacity-50"
+                className="bg-borderDark text-textInverse font-bold text-xs h-8 rounded hover:bg-textMain transition disabled:opacity-50"
               >
                 Add Parsed Genes
               </button>
             </div>
 
-            <div className="flex-1 flex flex-wrap gap-2 mt-4">
+            <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto p-2 bg-app border border-borderLight rounded min-h-[116px] content-start">
               {selectedGenes.map((g) => (
                 <div
                   key={g}
-                  className="flex items-center gap-2 bg-primary-light border border-primary text-primary-dark px-3 py-1 rounded-full text-sm font-semibold shadow-sm"
+                  className="flex items-center gap-1.5 bg-primary-light border border-primary text-primary-dark px-2.5 py-0.5 rounded-full text-xs font-semibold"
                 >
                   {g}
                   <button
+                    type="button"
                     onClick={() => removeGene(g)}
                     className="hover:text-danger"
                   >
@@ -385,77 +1058,292 @@ export default function DataExport() {
                 </div>
               ))}
               {selectedGenes.length === 0 && (
-                <span className="text-sm text-textMuted italic">
+                <span className="text-xs text-textMuted italic">
                   No genes selected.
                 </span>
               )}
             </div>
           </div>
         </div>
-      </div>
 
-      {/* RIGHT COLUMN: Summary & Download */}
-      <div className="w-80 flex flex-col gap-4">
-        <div className="bg-panel border border-borderLight shadow-lg rounded p-5 flex flex-col sticky top-6">
-          <h2 className="text-lg font-bold text-textMain border-b border-borderLight pb-2 mb-4">
-            Export Summary
+        {/* STEP 5: FORMAT, PSEUDOBULK & PYTHON SNIPPET */}
+        <div className="bg-panel border border-borderLight shadow-sm rounded-lg p-5">
+          <h2 className="text-lg font-bold text-textMain mb-3">
+            5. Output Format, Pseudobulk & Reproducibility
           </h2>
 
-          {lassoCells.length > 0 && (
-            <div className="flex justify-between items-center mb-2">
-              <span className="text-sm font-bold text-textMuted uppercase tracking-wide">
-                Lasso Filter:
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+            {/* Format selector */}
+            <div className="p-3 bg-app border border-borderLight rounded">
+              <div className="flex items-center gap-1 mb-2">
+                <span className="text-xs font-bold text-textMain uppercase">
+                  File Format
+                </span>
+                <InfoTooltip {...EXPORT_TOOLTIPS.exportFormat} />
+              </div>
+              <div className="flex gap-2">
+                {[
+                  { id: "csv", label: "CSV (.csv)" },
+                  { id: "tsv", label: "TSV (.tsv)" },
+                  { id: "parquet", label: "Parquet (.parquet)" },
+                ].map((fmt) => (
+                  <button
+                    key={fmt.id}
+                    type="button"
+                    onClick={() => setExportFormat(fmt.id)}
+                    className={`flex-1 py-1.5 px-2 rounded text-xs font-bold border transition ${
+                      exportFormat === fmt.id
+                        ? "bg-primary text-textInverse border-primary"
+                        : "bg-panel text-textMain border-borderMain hover:bg-borderLight"
+                    }`}
+                  >
+                    {fmt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Pseudobulk toggle */}
+            <div className="p-3 bg-app border border-borderLight rounded">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-1">
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-textMain uppercase cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pseudobulkEnabled}
+                      onChange={(e) => setPseudobulkEnabled(e.target.checked)}
+                      className="accent-primary w-3.5 h-3.5"
+                    />
+                    Pseudobulk Aggregation
+                  </label>
+                  <InfoTooltip {...EXPORT_TOOLTIPS.pseudobulk} />
+                </div>
+              </div>
+
+              {pseudobulkEnabled ? (
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="Pseudobulk group column"
+                    value={pseudobulkCol}
+                    onChange={(e) => setPseudobulkCol(e.target.value)}
+                    className="flex-1 border border-borderMain bg-panel px-2 h-8 rounded text-xs outline-none"
+                  >
+                    {categoricalNames.map((c) => (
+                      <option key={c} value={c}>
+                        Group by: {c}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Pseudobulk aggregation function"
+                    value={pseudobulkAgg}
+                    onChange={(e) => setPseudobulkAgg(e.target.value)}
+                    className="border border-borderMain bg-panel px-2 h-8 rounded text-xs font-bold outline-none"
+                  >
+                    <option value="mean">Mean</option>
+                    <option value="sum">Sum</option>
+                  </select>
+                </div>
+              ) : (
+                <p className="text-[11px] text-textMuted">
+                  Exporting individual cell rows. Enable to aggregate per
+                  cluster or sample.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Reproducible Python / Scanpy Snippet */}
+          <div className="border border-borderLight rounded bg-app p-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setShowSnippet((v) => !v)}
+                  className="text-xs font-bold text-primary hover:underline"
+                >
+                  {showSnippet
+                    ? "▼ Hide Python / Scanpy Snippet"
+                    : "▶ Show Reproducible Python / Scanpy Snippet"}
+                </button>
+                <InfoTooltip {...EXPORT_TOOLTIPS.pythonSnippet} />
+              </div>
+              {showSnippet && (
+                <button
+                  type="button"
+                  onClick={handleCopySnippet}
+                  className="text-xs font-bold px-2.5 py-1 rounded border border-borderMain bg-panel hover:bg-borderLight text-textMain"
+                >
+                  {copiedSnippet ? "Copied!" : "Copy Code"}
+                </button>
+              )}
+            </div>
+            {showSnippet && (
+              <pre className="mt-2.5 p-3 rounded bg-slate-900 text-slate-100 text-[11px] leading-relaxed overflow-x-auto max-h-64">
+                <code>{pythonSnippet}</code>
+              </pre>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* RIGHT COLUMN: Live Match Preview & Download */}
+      <div className="w-full lg:w-96 shrink-0 flex flex-col gap-4">
+        <div className="bg-panel border border-borderLight shadow-lg rounded-lg p-5 flex flex-col sticky top-4">
+          <div className="flex items-center justify-between border-b border-borderLight pb-2 mb-3">
+            <div className="flex items-center gap-1">
+              <h2 className="text-base font-bold text-textMain">
+                Live Match & Export
+              </h2>
+              <InfoTooltip {...EXPORT_TOOLTIPS.livePreview} />
+            </div>
+            {isPreviewLoading && (
+              <span className="text-[11px] text-primary font-semibold animate-pulse">
+                Updating...
               </span>
-              <span className="text-sm font-bold text-success text-right">
-                Active
-                <br />({lassoCells.length} cells)
+            )}
+          </div>
+
+          {/* Matched KPI Banner */}
+          <div className="bg-app border border-borderLight rounded-lg p-3 mb-3">
+            <div className="flex items-baseline justify-between">
+              <span className="text-xs font-bold text-textMuted uppercase">
+                Matched Cells
               </span>
+              <span className="text-xs font-bold text-primary">
+                {pctMatched.toFixed(1)}%
+              </span>
+            </div>
+            <div className="text-2xl font-extrabold text-textMain mt-0.5">
+              {matchedCells.toLocaleString()}
+              <span className="text-xs font-normal text-textMuted ml-1.5">
+                / {totalCells.toLocaleString()}
+              </span>
+            </div>
+            <div className="w-full h-1.5 bg-borderLight rounded-full overflow-hidden mt-2">
+              <div
+                className="h-full bg-primary transition-all duration-300"
+                style={{ width: `${Math.min(100, Math.max(0, pctMatched))}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Compact WebGL Spatial Preview */}
+          {schema?.has_spatial && (
+            <div className="mb-4">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[11px] font-bold text-textMuted uppercase">
+                  Spatial Preview
+                </span>
+                {previewData?.available_slides?.length > 1 && (
+                  <select
+                    aria-label="Preview slide selector"
+                    value={previewSlide || previewData.active_slide || ""}
+                    onChange={(e) => setPreviewSlide(e.target.value)}
+                    className="border border-borderMain bg-app px-2 py-0.5 rounded text-[11px] text-textMain outline-none"
+                  >
+                    {previewData.available_slides.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <div className="w-full h-48 bg-white border border-borderLight rounded overflow-hidden">
+                {previewTraces.length > 0 ? (
+                  <Plot
+                    data={previewTraces}
+                    layout={{
+                      autosize: true,
+                      margin: { l: 4, r: 4, t: 4, b: 4 },
+                      showlegend: false,
+                      paper_bgcolor: "#ffffff",
+                      plot_bgcolor: "#ffffff",
+                      xaxis: {
+                        visible: false,
+                        scaleanchor: "y",
+                        scaleratio: 1,
+                        constrain: "domain",
+                      },
+                      yaxis: {
+                        visible: false,
+                        constrain: "domain",
+                      },
+                      dragmode: false,
+                    }}
+                    config={{ displayModeBar: false, responsive: true }}
+                    useResizeHandler
+                    style={{ width: "100%", height: "100%" }}
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-xs text-textMuted">
+                    {isPreviewLoading
+                      ? "Loading spatial preview..."
+                      : "No coordinates to preview"}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
-          <div className="flex justify-between items-center mb-2">
-            <span className="text-sm font-bold text-textMuted uppercase tracking-wide">
-              Metadata Filters:
-            </span>
-            <span className="text-sm font-bold text-primary">
-              {filters.length}
-            </span>
+          {/* Compact Summary List */}
+          <div className="space-y-1.5 text-xs border-t border-b border-borderLight py-3 mb-4">
+            <div className="flex justify-between">
+              <span className="text-textMuted font-semibold">Lasso ROI:</span>
+              <span className="font-bold text-textMain">
+                {lassoCells.length > 0
+                  ? `${lassoSourceLabel} (${lassoCells.length.toLocaleString()})`
+                  : "None"}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-textMuted font-semibold">
+                Filter Rules:
+              </span>
+              <span className="font-bold text-primary">
+                {filters.length} ({filterLogic})
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-textMuted font-semibold">
+                Metadata Cols:
+              </span>
+              <span className="font-bold text-textMain">
+                {selectedColumns.length}
+                {includeSpatial && !pseudobulkEnabled ? " + XY" : ""}
+                {includeUmap && !pseudobulkEnabled ? " + UMAP" : ""}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-textMuted font-semibold">Genes:</span>
+              <span className="font-bold text-success">
+                {selectedGenes.length}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-textMuted font-semibold">Output Mode:</span>
+              <span className="font-bold text-textMain uppercase">
+                {pseudobulkEnabled && pseudobulkCol
+                  ? `Pseudobulk (${pseudobulkAgg}) • ${exportFormat}`
+                  : `Cell-Level • ${exportFormat}`}
+              </span>
+            </div>
           </div>
-
-          <div className="flex justify-between items-center mb-2">
-            <span className="text-sm font-bold text-textMuted uppercase tracking-wide">
-              Columns:
-            </span>
-            <span className="text-sm font-bold text-info">
-              {selectedColumns.length}
-            </span>
-          </div>
-
-          <div className="flex justify-between items-center mb-6 border-b border-borderLight pb-4">
-            <span className="text-sm font-bold text-textMuted uppercase tracking-wide">
-              Genes Attached:
-            </span>
-            <span className="text-sm font-bold text-success">
-              {selectedGenes.length}
-            </span>
-          </div>
-
-          <p className="text-xs text-textMuted mb-6 leading-relaxed">
-            Clicking download will query the Zarr matrix and generate a CSV
-            containing all spatial metadata for the filtered cells, alongside
-            the requested gene expression counts.
-          </p>
 
           <button
+            type="button"
             onClick={handleExport}
-            disabled={isExporting}
-            className={`w-full py-3 rounded text-base font-bold text-textInverse shadow-md transition-colors ${
-              isExporting
-                ? "bg-borderDark cursor-not-allowed animate-pulse"
+            disabled={isExporting || matchedCells === 0}
+            className={`w-full py-2.5 rounded text-sm font-bold text-textInverse shadow-md transition-colors ${
+              isExporting || matchedCells === 0
+                ? "bg-borderDark cursor-not-allowed"
                 : "bg-primary hover:bg-primary-dark"
             }`}
           >
-            {isExporting ? "Compiling CSV..." : "Download CSV"}
+            {isExporting
+              ? `Compiling ${exportFormat.toUpperCase()}...`
+              : `Download ${exportFormat.toUpperCase()}`}
           </button>
         </div>
       </div>

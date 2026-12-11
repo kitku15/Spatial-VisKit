@@ -1,4 +1,5 @@
 // ./exportUtils.js
+import { renderHighDpiCanvas2DFigure } from "./highDpiFigureRenderer";
 
 // Utility to convert D3 SVGs to High-Res PNGs with Backgrounds & Legends
 export function downloadSvgAsPng({
@@ -346,6 +347,429 @@ export function downloadVitessceView({
     }
   } catch (error) {
     alert("An error occurred while generating the image:\n" + error.message);
+  }
+}
+
+function findVitesscePanelByTitle(container, viewTitle) {
+  if (!container || !viewTitle) return null;
+  const allTextElements = Array.from(
+    container.querySelectorAll("span, div, h1, h2, h3"),
+  );
+  const titleEl = allTextElements.find(
+    (el) =>
+      el.textContent.trim().toLowerCase() === viewTitle.toLowerCase() &&
+      el.children.length === 0,
+  );
+  if (!titleEl) return null;
+  let panel = titleEl.parentElement;
+  while (
+    panel &&
+    panel !== container &&
+    panel.querySelectorAll("canvas").length === 0
+  ) {
+    panel = panel.parentElement;
+  }
+  return panel && panel.querySelectorAll("canvas").length > 0 ? panel : null;
+}
+
+function scrapeContinuousLegend(panel) {
+  if (!panel) return null;
+  const colormapImg = panel.querySelector('img[alt="Colormap gradient"]');
+  if (!colormapImg) return null;
+  const titleText = panel.querySelector(
+    'svg text[dominant-baseline="hanging"]',
+  );
+  const minInput = panel.querySelector('input[aria-label="Colormap minimum"]');
+  const maxInput = panel.querySelector('input[aria-label="Colormap maximum"]');
+  return {
+    title: titleText ? titleText.textContent : "Expression",
+    base64: colormapImg.src,
+    min: minInput ? minInput.getAttribute("aria-valuetext") : "0.0",
+    max: maxInput ? maxInput.getAttribute("aria-valuetext") : "1.0",
+  };
+}
+
+function getCanvasUnionRect(panelEl) {
+  const canvases = Array.from(panelEl.querySelectorAll("canvas")).filter(
+    (c) => {
+      const r = c.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    },
+  );
+  if (canvases.length === 0) return panelEl.getBoundingClientRect();
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const c of canvases) {
+    const r = c.getBoundingClientRect();
+    if (r.left < left) left = r.left;
+    if (r.top < top) top = r.top;
+    if (r.right > right) right = r.right;
+    if (r.bottom > bottom) bottom = r.bottom;
+  }
+  return {
+    left,
+    top,
+    right,
+    bottom,
+    width: Math.max(1, right - left),
+    height: Math.max(1, bottom - top),
+  };
+}
+
+/**
+ * Publication-ready figure exporter supporting:
+ * - Dedicated High-DPI Canvas2D vector/polygon/scatter rendering at 1x/2x/3x
+ *   native resolution (when highDpiConfig is provided), with automatic fallback
+ *   to the WebGL canvas compositor
+ * - Side-by-Side (UMAP + Spatial), Spatial Only, or UMAP Only
+ * - Tight canvas framing (crops out Vitessce's title-bar chrome)
+ * - White (Paper), Dark (Screen), or Transparent background
+ * - Crisp vector Title + Subtitle header, Categorical Legend or Gene Colorbar
+ * - Optional Physical Scale Bar on the Spatial panel
+ */
+export async function downloadVitessceFigure({
+  containerRef,
+  layoutMode = "side-by-side", // "side-by-side" | "spatial" | "umap"
+  umapTitle = "UMAP",
+  spatialTitle = "Spatial (Segmentations)",
+  filename = "spatial_figure.png",
+  bgColor = "#ffffff",
+  scaleMultiplier = 2,
+  includeHeader = true,
+  figureTitle = "",
+  figureSubtitle = "",
+  includeLegend = true,
+  legends = [],
+  includeScaleBar = false,
+  scaleBarMicrons = 200,
+  micronsPerUnit = 0.12028,
+  spatialZoom = null,
+  highDpiConfig = null,
+}) {
+  const origDpr = window.devicePixelRatio || 1;
+  const targetScale = Math.max(
+    origDpr,
+    Math.min(3, Number(scaleMultiplier) || 1),
+  );
+
+  try {
+    const container = containerRef?.current;
+    if (!container) return;
+
+    const umapPanel =
+      layoutMode === "umap" || layoutMode === "side-by-side"
+        ? findVitesscePanelByTitle(container, umapTitle)
+        : null;
+    const spatialPanel =
+      layoutMode === "spatial" || layoutMode === "side-by-side"
+        ? findVitesscePanelByTitle(container, spatialTitle) ||
+          findVitesscePanelByTitle(container, "Spatial (Coordinates)")
+        : null;
+
+    const panels = [];
+    if (umapPanel) panels.push({ kind: "umap", label: "UMAP", el: umapPanel });
+    if (spatialPanel)
+      panels.push({ kind: "spatial", label: "Spatial", el: spatialPanel });
+
+    if (panels.length === 0) {
+      alert("Could not find rendered UMAP or Spatial canvases to export.");
+      return;
+    }
+
+    // Tightly frame the actual rendered <canvas> bounds (excluding Vitessce's title bar)
+    const rects = panels.map((p) => getCanvasUnionRect(p.el));
+
+    // Scrape continuous colormap from whichever panel has one active
+    // (used both as belt-and-suspenders gene detection for High-DPI Canvas2D
+    // and as the colorbar source for the WebGL fallback path)
+    let scrapedLegend = null;
+    for (const p of panels) {
+      const found = scrapeContinuousLegend(p.el);
+      if (found) {
+        scrapedLegend = found;
+        break;
+      }
+    }
+    if (!scrapedLegend) {
+      scrapedLegend = scrapeContinuousLegend(container);
+    }
+
+    // Try Dedicated High-DPI Canvas2D Renderer first for razor-sharp native 2x/3x cells & polygons
+    if (highDpiConfig) {
+      const panelRects = {};
+      panels.forEach((p, idx) => {
+        panelRects[p.kind] = {
+          width: rects[idx].width,
+          height: rects[idx].height,
+        };
+      });
+      const mergedLiveState = { ...(highDpiConfig.liveState || {}) };
+      if (scrapedLegend && scrapedLegend.title) {
+        mergedLiveState.obsColorEncoding = "geneSelection";
+        mergedLiveState.activeGene =
+          mergedLiveState.activeGene || scrapedLegend.title.trim();
+      }
+      try {
+        const rendered = await renderHighDpiCanvas2DFigure({
+          ...highDpiConfig,
+          liveState: mergedLiveState,
+          layoutMode,
+          panelRects,
+          filename,
+          bgColor,
+          scaleMultiplier: targetScale,
+          includeHeader,
+          figureTitle,
+          figureSubtitle,
+          includeLegend,
+          includeScaleBar,
+          scaleBarMicrons,
+          micronsPerUnit,
+        });
+        if (rendered) return;
+      } catch (err) {
+        console.warn(
+          "High-DPI Canvas2D export failed; falling back to WebGL capture:",
+          err,
+        );
+      }
+    }
+
+    const scale = targetScale;
+    const isDark = bgColor === "#0f172a" || bgColor === "#000000";
+    const textColor = isDark ? "#f8fafc" : "#0f172a";
+    const mutedColor = isDark ? "#94a3b8" : "#475569";
+    const borderColor = isDark ? "#334155" : "#cbd5e1";
+
+    if (!includeLegend) {
+      scrapedLegend = null;
+    }
+
+    const useContinuous = includeLegend && scrapedLegend !== null;
+    const useCategorical =
+      includeLegend && !useContinuous && legends && legends.length > 0;
+
+    const pad = 24 * scale;
+    const gap = 20 * scale;
+    const headerH =
+      includeHeader && (figureTitle || figureSubtitle) ? 68 * scale : 0;
+    const panelTitleH = panels.length > 1 ? 26 * scale : 0;
+
+    const maxPanelH = Math.max(...rects.map((r) => r.height)) * scale;
+    const totalPanelsW =
+      rects.reduce((sum, r) => sum + r.width * scale, 0) +
+      Math.max(0, panels.length - 1) * gap;
+
+    const lineSpacing = 24 * scale;
+    const legendW = useCategorical || useContinuous ? 270 * scale : 0;
+    let requiredLegendH = 40 * scale;
+    if (useCategorical) {
+      legends.forEach((leg) => {
+        requiredLegendH += lineSpacing * 1.6;
+        requiredLegendH += Object.keys(leg.map || {}).length * lineSpacing;
+      });
+    }
+
+    const contentH = Math.max(maxPanelH + panelTitleH, requiredLegendH);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(
+      pad * 2 + totalPanelsW + (legendW ? gap + legendW : 0),
+    );
+    canvas.height = Math.round(pad * 2 + headerH + contentH);
+
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+
+    if (bgColor === "transparent") {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    } else {
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    // 1. Crisp Vector Header
+    if (headerH > 0) {
+      ctx.textBaseline = "top";
+      ctx.fillStyle = textColor;
+      ctx.font = `bold ${20 * scale}px sans-serif`;
+      if (figureTitle) {
+        ctx.fillText(figureTitle, pad, pad);
+      }
+      if (figureSubtitle) {
+        ctx.fillStyle = mutedColor;
+        ctx.font = `normal ${13 * scale}px sans-serif`;
+        ctx.fillText(figureSubtitle, pad, pad + 28 * scale);
+      }
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 1 * scale;
+      ctx.beginPath();
+      ctx.moveTo(pad, pad + headerH - 10 * scale);
+      ctx.lineTo(canvas.width - pad, pad + headerH - 10 * scale);
+      ctx.stroke();
+    }
+
+    // 2. Draw Each Panel's High-DPI WebGL Canvases + Optional Scale Bar
+    let xCursor = pad;
+    const panelsTopY = pad + headerH;
+
+    panels.forEach((p, idx) => {
+      const pRect = rects[idx];
+      const pw = pRect.width * scale;
+      const ph = pRect.height * scale;
+
+      if (panelTitleH > 0) {
+        ctx.textBaseline = "top";
+        ctx.fillStyle = textColor;
+        ctx.font = `bold ${14 * scale}px sans-serif`;
+        ctx.fillText(
+          `${String.fromCharCode(65 + idx)}. ${p.label}`,
+          xCursor,
+          panelsTopY,
+        );
+      }
+
+      const drawY = panelsTopY + panelTitleH;
+      const canvases = Array.from(p.el.querySelectorAll("canvas"));
+      canvases.forEach((c) => {
+        const cr = c.getBoundingClientRect();
+        if (cr.width === 0 || cr.height === 0) return;
+        const cx = xCursor + (cr.left - pRect.left) * scale;
+        const cy = drawY + (cr.top - pRect.top) * scale;
+        try {
+          ctx.drawImage(c, cx, cy, cr.width * scale, cr.height * scale);
+        } catch (err) {
+          console.warn("Skipped unrendered canvas layer:", err);
+        }
+      });
+
+      // Subtle frame around each panel in paper/dark mode
+      if (bgColor !== "transparent") {
+        ctx.strokeStyle = borderColor;
+        ctx.lineWidth = 1 * scale;
+        ctx.strokeRect(xCursor, drawY, pw, ph);
+      }
+
+      // Optional Physical Scale Bar on Spatial panel
+      if (
+        p.kind === "spatial" &&
+        includeScaleBar &&
+        scaleBarMicrons > 0 &&
+        micronsPerUnit > 0
+      ) {
+        const pxPerWorldUnit =
+          typeof spatialZoom === "number" && Number.isFinite(spatialZoom)
+            ? Math.pow(2, spatialZoom)
+            : 0.04;
+        const worldUnits = scaleBarMicrons / micronsPerUnit;
+        const rawBarPx = worldUnits * pxPerWorldUnit * scale;
+        const barPx = Math.max(40 * scale, Math.min(pw * 0.45, rawBarPx));
+
+        const sbPad = 14 * scale;
+        const boxW = barPx + 24 * scale;
+        const boxH = 34 * scale;
+        const bx = xCursor + pw - boxW - sbPad;
+        const by = drawY + ph - boxH - sbPad;
+
+        ctx.fillStyle = isDark
+          ? "rgba(15, 23, 42, 0.82)"
+          : "rgba(255, 255, 255, 0.88)";
+        ctx.fillRect(bx, by, boxW, boxH);
+        ctx.strokeStyle = borderColor;
+        ctx.lineWidth = 1 * scale;
+        ctx.strokeRect(bx, by, boxW, boxH);
+
+        ctx.fillStyle = textColor;
+        ctx.fillRect(bx + 12 * scale, by + 22 * scale, barPx, 4 * scale);
+        ctx.font = `bold ${11 * scale}px sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(`${scaleBarMicrons} µm`, bx + boxW / 2, by + 19 * scale);
+        ctx.textAlign = "left";
+      }
+
+      xCursor += pw + gap;
+    });
+
+    // 3. Draw Vector Legend or Continuous Colorbar
+    const finalize = (gradientImg) => {
+      if (legendW > 0) {
+        const legX = pad + totalPanelsW + gap;
+        let legY = panelsTopY + 12 * scale;
+        const boxSize = 14 * scale;
+        const fontSize = 13 * scale;
+
+        if (useCategorical) {
+          legends.forEach((leg) => {
+            ctx.font = `bold ${14 * scale}px sans-serif`;
+            ctx.textBaseline = "middle";
+            ctx.fillStyle = textColor;
+            ctx.fillText(leg.title || "Legend", legX, legY);
+            legY += lineSpacing * 1.3;
+
+            ctx.font = `normal ${fontSize}px sans-serif`;
+            Object.entries(leg.map || {}).forEach(([lbl, col]) => {
+              ctx.fillStyle = col;
+              ctx.fillRect(legX, legY - boxSize / 2, boxSize, boxSize);
+              ctx.strokeStyle = borderColor;
+              ctx.lineWidth = 1 * scale;
+              ctx.strokeRect(legX, legY - boxSize / 2, boxSize, boxSize);
+              ctx.fillStyle = textColor;
+              ctx.fillText(lbl, legX + boxSize + 10 * scale, legY);
+              legY += lineSpacing;
+            });
+          });
+        } else if (useContinuous && scrapedLegend && gradientImg) {
+          ctx.font = `bold ${14 * scale}px sans-serif`;
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = textColor;
+          ctx.fillText(scrapedLegend.title, legX, legY);
+          legY += 26 * scale;
+
+          const barW = 210 * scale;
+          const barH = 20 * scale;
+          ctx.drawImage(gradientImg, legX, legY, barW, barH);
+          ctx.strokeStyle = borderColor;
+          ctx.lineWidth = 1 * scale;
+          ctx.strokeRect(legX, legY, barW, barH);
+
+          legY += barH + 14 * scale;
+          ctx.font = `bold ${12 * scale}px sans-serif`;
+          ctx.fillStyle = textColor;
+          ctx.fillText(scrapedLegend.min, legX, legY);
+          const maxW = ctx.measureText(scrapedLegend.max).width;
+          ctx.fillText(scrapedLegend.max, legX + barW - maxW, legY);
+        }
+      }
+
+      const link = document.createElement("a");
+      link.download = filename.endsWith(".png") ? filename : `${filename}.png`;
+      link.href = canvas.toDataURL("image/png", 1.0);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    };
+
+    if (useContinuous && scrapedLegend?.base64) {
+      await new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          finalize(img);
+          resolve();
+        };
+        img.onerror = () => {
+          finalize(null);
+          resolve();
+        };
+        img.src = scrapedLegend.base64;
+      });
+    } else {
+      finalize(null);
+    }
+  } catch (err) {
+    alert("Figure export failed:\n" + err.message);
   }
 }
 
