@@ -5,24 +5,19 @@ import { Vitessce } from "vitessce";
 import Plotly from "plotly.js-dist-min";
 import factory from "react-plotly.js/factory";
 
-import { downloadVitessceView } from "../../utils/exportUtils";
+import { downloadVitessceFigure } from "../../utils/exportUtils";
 import ExportImageModal, { CameraIcon } from "../ui/ExportImageModal";
 import InfoModal from "../ui/InfoModal";
 import { tabInfo } from "../../constants/infoHelper";
-import { largeColorPalette, themeColors } from "../../config/config";
+import { API_BASE_URL, themeColors } from "../../config/config";
+import { resolveCategoryColor, hexToRgb } from "../../utils/colorUtils";
 import { useDataset } from "../../providers/viewerContext";
+import { useSelections } from "../../providers/selectionContext";
 import { useCompositionQuery } from "../../hooks/useDatasetQueries";
 
 const createPlotlyComponent =
   typeof factory === "function" ? factory : factory.default;
 const Plot = createPlotlyComponent(Plotly);
-
-const hexToRgb = (hex) => {
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  return [r, g, b];
-};
 
 export default function VitessceViewer({
   n,
@@ -48,7 +43,10 @@ export default function VitessceViewer({
   const dotSize = datasetConfig?.vitessce_dot_size || 2;
 
   const { dataUrl, configB64 } = useDataset();
+  const { syncVitessceSelections } = useSelections();
   const zarrUrl = `${dataUrl}/${datasetConfig?.zarr_filename}`;
+  const liveVitessceStateRef = useRef({});
+  const [showClusterLabels, setShowClusterLabels] = useState(false);
 
   const [selectedSlide, setSelectedSlide] = useState("");
   const [selectedSample, setSelectedSample] = useState("");
@@ -61,6 +59,17 @@ export default function VitessceViewer({
     sample: "",
     category: dynamicAnnotations[0]?.name || extraObsSets[0]?.name || "Unknown",
   });
+
+  // Reset captured Vitessce camera/selection state whenever Vitessce remounts
+  useEffect(() => {
+    liveVitessceStateRef.current = {};
+  }, [
+    n,
+    r,
+    appliedFilters.category,
+    appliedFilters.slide,
+    appliedFilters.sample,
+  ]);
 
   const [hierarchy, setHierarchy] = useState({});
   const [availableSlides, setAvailableSlides] = useState(["All"]);
@@ -76,7 +85,7 @@ export default function VitessceViewer({
 
   const [exportModalState, setExportModalState] = useState({
     isOpen: false,
-    viewTitle: "",
+    layoutMode: "side-by-side",
     defaultFilename: "",
     defaultBg: "#ffffff",
   });
@@ -190,11 +199,15 @@ export default function VitessceViewer({
     const labels = Object.keys(currentDataCounts).sort();
     const map = {};
     labels.forEach((label, i) => {
-      map[label] =
-        customColors[label] || largeColorPalette[i % largeColorPalette.length];
+      map[label] = resolveCategoryColor(
+        internalColName,
+        label,
+        customColors,
+        i,
+      );
     });
     return map;
-  }, [currentDataCounts, customColors]);
+  }, [currentDataCounts, customColors, internalColName]);
 
   const pieChartData = useMemo(() => {
     if (!currentDataCounts) return null;
@@ -228,16 +241,35 @@ export default function VitessceViewer({
   }, [currentDataCounts, colorMap, hoveredSlice, clickedSlice]);
 
   const config = useMemo(() => {
-    if (!dataUrl) return null;
+    if (!dataUrl || !appliedFilters.slide || !appliedFilters.sample)
+      return null;
 
     // Bypass the backend's "false" flag and forcefully render the Polygon layout
     const hasSegmentations = true;
     const spatialEmbeddingKey = `obsm/${spatialKey}`;
+    const isFiltered =
+      appliedFilters.slide !== "All" || appliedFilters.sample !== "All";
+
+    // Vitessce loaders pass file URLs through `new URL(...)`, so always use an absolute URL.
+    const apiOrigin =
+      API_BASE_URL ||
+      (typeof window !== "undefined" ? window.location.origin : "");
+
+    const filterParams = new URLSearchParams({
+      data_url: dataUrl,
+      slide: appliedFilters.slide,
+      sample: appliedFilters.sample,
+    });
+    if (configB64) filterParams.set("config_b64", configB64);
+
+    const embParams = new URLSearchParams(filterParams);
+    embParams.set("embedding", embedding);
+
     const segmentationsFile =
       appliedFilters.sample !== "All"
         ? `${dataUrl}/aux_data/segmentations/segmentations_${appliedFilters.sample}.json`
         : appliedFilters.slide !== "All"
-          ? `${dataUrl}/aux_data/segmentations/segmentations_Slide_${appliedFilters.slide}.json`
+          ? `${apiOrigin}/api/vitessce/obs_segmentations.json?${filterParams.toString()}`
           : `${dataUrl}/aux_data/segmentations/segmentations.json`;
 
     const obsSetColor = Object.keys(colorMap).map((label) => ({
@@ -256,29 +288,11 @@ export default function VitessceViewer({
       ...extraObsSets,
     ];
 
-    // STRICTLY use appliedFilters.category so the map waits for your "Update Plot" button!
+    // STRICTLY use appliedFilters.category so Cell Sets stays synced with Color By (+ My Selections)
     const activeObsSet = allObsSets.find(
       (set) => set.name === appliedFilters.category,
     );
     const sortedObsSets = activeObsSet ? [activeObsSet] : [];
-
-    // 2. Get the EXACT column paths from your dataset config
-    const sampleCol = datasetConfig?.sample_col || "sample_id";
-    const slideCol = datasetConfig?.slide_col || "slide_id";
-
-    // 3. Resolve exactly what Vitessce will name these sets
-    const sampleSet = extraObsSets.find(
-      (e) => e.path === `obs/${sampleCol}`,
-    ) || { name: sampleCol, path: `obs/${sampleCol}` };
-    const slideSet = extraObsSets.find((e) => e.path === `obs/${slideCol}`) || {
-      name: slideCol,
-      path: `obs/${slideCol}`,
-    };
-
-    // 4. We MUST push them into Vitessce so it can filter by them
-    if (sampleSet.name !== appliedFilters.category)
-      sortedObsSets.push(sampleSet);
-    if (slideSet.name !== appliedFilters.category) sortedObsSets.push(slideSet);
 
     // Explicitly define the default selection. Fallback to [] instead of null so it NEVER "selects all"
     const allLabelsForCategory = Object.keys(colorMap);
@@ -294,31 +308,23 @@ export default function VitessceViewer({
       embeddingTargetY: { EY_UMAP: 0, EY_SPATIAL: 0 },
       embeddingObsRadiusMode: { RM1: "manual", RM_SPATIAL: "manual" },
       embeddingObsRadius: { R1: dotSize, R_SPATIAL: dotSize },
+      embeddingObsSetLabelsVisible: { LBL1: showClusterLabels },
       obsSetColor: { OSC1: obsSetColor },
+      featureSelection: { FS1: null },
       featureValueColormap: { CVM1: "viridis" },
 
-      spatialPointLayer: { SPL1: { visible: true, opacity: 0, radius: 0 } },
       spatialSegmentationLayer: {
         SSL1: {
           visible: true,
-          opacity: 0.5,
+          opacity: 0.9,
           radius: 1,
-          stroked: true,
-          strokedColor: [100, 100, 100],
+          stroked: false,
         },
       },
       obsSetSelection: {
         OSS1: clickedSlice
           ? [[appliedFilters.category, clickedSlice]]
           : defaultSelection,
-      },
-      obsSetFilter: {
-        OSF1:
-          appliedFilters.sample !== "All"
-            ? [[sampleSet.name, appliedFilters.sample]]
-            : appliedFilters.slide !== "All"
-              ? [[slideSet.name, appliedFilters.slide]]
-              : null,
       },
       obsColorEncoding: { OCE1: "cellSetSelection" },
       obsSelection: { OBS_SEL: [] },
@@ -328,9 +334,9 @@ export default function VitessceViewer({
       embeddingType: "ET_UMAP",
       embeddingObsRadiusMode: "RM1",
       embeddingObsRadius: "R1",
+      embeddingObsSetLabelsVisible: "LBL1",
       obsSetColor: "OSC1",
       obsSetSelection: "OSS1",
-      obsSetFilter: "OSF1",
       obsColorEncoding: "OCE1",
       featureSelection: "FS1",
       featureValueColormap: "CVM1",
@@ -346,7 +352,6 @@ export default function VitessceViewer({
       embeddingObsRadius: "R_SPATIAL",
       obsSetColor: "OSC1",
       obsSetSelection: "OSS1",
-      obsSetFilter: "OSF1",
       obsColorEncoding: "OCE1",
       featureSelection: "FS1",
       featureValueColormap: "CVM1",
@@ -354,11 +359,9 @@ export default function VitessceViewer({
     };
 
     const spatialScopes = {
-      spatialPointLayer: "SPL1",
       spatialSegmentationLayer: "SSL1",
       obsSetColor: "OSC1",
       obsSetSelection: "OSS1",
-      obsSetFilter: "OSF1",
       obsColorEncoding: "OCE1",
       featureSelection: "FS1",
       featureValueColormap: "CVM1",
@@ -368,22 +371,31 @@ export default function VitessceViewer({
     const obsSetsScopes = {
       obsSetColor: "OSC1",
       obsSetSelection: "OSS1",
-      obsSetFilter: "OSF1",
       obsColorEncoding: "OCE1",
     };
 
     const files = [
-      {
-        fileType: "anndata-cells.zarr",
-        url: `${zarrUrl}/`,
-        options: {
-          mappings: {
-            UMAP: { key: `obsm/${embedding}`, dims: [0, 1] },
-            SPATIAL_VIEW: { key: spatialEmbeddingKey, dims: [0, 1] },
+      isFiltered
+        ? {
+            fileType: "obsEmbedding.csv",
+            url: `${apiOrigin}/api/vitessce/obs_embedding.csv?${embParams.toString()}`,
+            options: {
+              obsIndex: "obs_id",
+              obsEmbedding: ["umap_x", "umap_y"],
+            },
+            coordinationValues: { obsType: "cell", embeddingType: "UMAP" },
+          }
+        : {
+            fileType: "anndata-cells.zarr",
+            url: `${zarrUrl}/`,
+            options: {
+              mappings: {
+                UMAP: { key: `obsm/${embedding}`, dims: [0, 1] },
+                SPATIAL_VIEW: { key: spatialEmbeddingKey, dims: [0, 1] },
+              },
+            },
+            coordinationValues: { obsType: "cell" },
           },
-        },
-        coordinationValues: { obsType: "cell" },
-      },
       {
         fileType: "obsSets.anndata.zarr",
         url: `${zarrUrl}/`,
@@ -401,15 +413,30 @@ export default function VitessceViewer({
     if (hasSegmentations) {
       files.push({
         fileType: "obsSegmentations.json",
-        url: `${segmentationsFile}?t=${globalUpdateSignal}`,
+        url:
+          appliedFilters.sample === "All" && appliedFilters.slide !== "All"
+            ? segmentationsFile
+            : `${segmentationsFile}?t=${globalUpdateSignal}`,
         coordinationValues: { obsType: "cell" },
       });
-      files.push({
-        fileType: "obsLocations.anndata.zarr",
-        url: `${zarrUrl}/`,
-        options: { path: spatialEmbeddingKey },
-        coordinationValues: { obsType: "cell" },
-      });
+      files.push(
+        isFiltered
+          ? {
+              fileType: "obsLocations.csv",
+              url: `${apiOrigin}/api/vitessce/obs_locations.csv?${filterParams.toString()}`,
+              options: {
+                obsIndex: "obs_id",
+                obsLocations: ["x", "y"],
+              },
+              coordinationValues: { obsType: "cell" },
+            }
+          : {
+              fileType: "obsLocations.anndata.zarr",
+              url: `${zarrUrl}/`,
+              options: { path: spatialEmbeddingKey },
+              coordinationValues: { obsType: "cell" },
+            },
+      );
     }
 
     const layout = [
@@ -440,16 +467,16 @@ export default function VitessceViewer({
         x: 8,
         y: 0,
         w: 4,
-        h: 3,
+        h: 2,
         props: { title: "Spatial Layers" },
       });
       layout.push({
         component: "obsSets",
         coordinationScopes: obsSetsScopes,
         x: 8,
-        y: 3,
+        y: 2,
         w: 2,
-        h: 9,
+        h: 4,
       });
       layout.push({
         component: "featureList",
@@ -458,9 +485,9 @@ export default function VitessceViewer({
           obsColorEncoding: "OCE1",
         },
         x: 10,
-        y: 3,
+        y: 2,
         w: 2,
-        h: 9,
+        h: 4,
       });
     } else {
       layout.push({
@@ -478,7 +505,7 @@ export default function VitessceViewer({
         x: 8,
         y: 0,
         w: 2,
-        h: 12,
+        h: 6,
       });
       layout.push({
         component: "featureList",
@@ -489,7 +516,7 @@ export default function VitessceViewer({
         x: 10,
         y: 0,
         w: 2,
-        h: 12,
+        h: 6,
       });
     }
 
@@ -514,7 +541,8 @@ export default function VitessceViewer({
     spatialKey,
     zarrUrl,
     dataUrl,
-    datasetConfig,
+    configB64,
+    showClusterLabels,
     globalUpdateSignal,
   ]);
 
@@ -573,33 +601,30 @@ export default function VitessceViewer({
           </select>
         </label>
         <div className="ml-auto flex items-center gap-3">
+          <label className="text-xs font-semibold text-textMuted flex items-center gap-1.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showClusterLabels}
+              onChange={(e) => setShowClusterLabels(e.target.checked)}
+              className="accent-primary"
+            />
+            Cluster Labels
+          </label>
           <button
+            type="button"
             onClick={() =>
               setExportModalState({
                 isOpen: true,
-                viewTitle: "UMAP",
-                defaultFilename: `UMAP_${appliedFilters.sample || appliedFilters.slide}`,
+                layoutMode: "side-by-side",
+                defaultFilename: `Figure_${appliedFilters.sample || appliedFilters.slide}.png`,
                 defaultBg: "#ffffff",
               })
             }
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary transition-colors shadow-sm"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-textInverse bg-primary border border-primary rounded hover:bg-primary-dark transition-colors shadow-sm"
+            title="Open Publication Figure Builder (Side-by-Side, UMAP, or Spatial)"
           >
             <CameraIcon />
-            UMAP
-          </button>
-          <button
-            onClick={() =>
-              setExportModalState({
-                isOpen: true,
-                viewTitle: "Spatial (Segmentations)",
-                defaultFilename: `Spatial_${appliedFilters.sample || appliedFilters.slide}`,
-                defaultBg: "#000000",
-              })
-            }
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary transition-colors shadow-sm"
-          >
-            <CameraIcon />
-            Spatial
+            Export Figure
           </button>
           <div className="border-l border-borderMain h-6 mx-1"></div>
           <InfoModal
@@ -618,6 +643,140 @@ export default function VitessceViewer({
             key={`vitessce-${n}-${r}-${appliedFilters.category}-${appliedFilters.slide}-${appliedFilters.sample}`}
             config={config}
             theme="light"
+            onConfigChange={(nextCfg) => {
+              const cs = nextCfg?.coordinationSpace || {};
+              const addSets = cs.additionalObsSets;
+              if (addSets) {
+                Object.values(addSets).forEach((s) => {
+                  if (s?.tree) syncVitessceSelections(s);
+                });
+              }
+
+              const firstNum = (obj) =>
+                obj
+                  ? Object.values(obj).find(
+                      (v) => typeof v === "number" && Number.isFinite(v),
+                    )
+                  : undefined;
+              const firstVal = (obj) =>
+                obj ? Object.values(obj).find((v) => v != null) : undefined;
+
+              const numOrUndef = (v) =>
+                typeof v === "number" && Number.isFinite(v) ? v : undefined;
+
+              // Look up each view's explicit coordinationScopes rather than taking
+              // Object.values(...)[0]: Vitessce's initStrategy="auto" injects default
+              // "A" scope keys that sort alphabetically before our active scopes
+              // (e.g. OCE1, FS1, CVM1, OSS1, SSL1, or auto-assigned UMAP camera scopes).
+              const umapView = nextCfg?.layout?.find(
+                (v) =>
+                  v.component === "scatterplot" && v.props?.title === "UMAP",
+              );
+              const spatialView = nextCfg?.layout?.find(
+                (v) => v.component === "spatial",
+              );
+
+              const nextLive = { ...liveVitessceStateRef.current };
+              const szScope = spatialView?.coordinationScopes?.spatialZoom;
+              const sxScope = spatialView?.coordinationScopes?.spatialTargetX;
+              const syScope = spatialView?.coordinationScopes?.spatialTargetY;
+              const sZoom =
+                (szScope ? numOrUndef(cs.spatialZoom?.[szScope]) : undefined) ??
+                firstNum(cs.spatialZoom);
+              if (sZoom !== undefined) nextLive.spatialZoom = sZoom;
+              const sTx =
+                (sxScope
+                  ? numOrUndef(cs.spatialTargetX?.[sxScope])
+                  : undefined) ?? firstNum(cs.spatialTargetX);
+              if (sTx !== undefined) nextLive.spatialTargetX = sTx;
+              const sTy =
+                (syScope
+                  ? numOrUndef(cs.spatialTargetY?.[syScope])
+                  : undefined) ?? firstNum(cs.spatialTargetY);
+              if (sTy !== undefined) nextLive.spatialTargetY = sTy;
+
+              const ezScope = umapView?.coordinationScopes?.embeddingZoom;
+              const exScope = umapView?.coordinationScopes?.embeddingTargetX;
+              const eyScope = umapView?.coordinationScopes?.embeddingTargetY;
+              const eZoom = ezScope
+                ? numOrUndef(cs.embeddingZoom?.[ezScope])
+                : undefined;
+              if (eZoom !== undefined) nextLive.embeddingZoom = eZoom;
+              const eTx = exScope
+                ? numOrUndef(cs.embeddingTargetX?.[exScope])
+                : undefined;
+              if (eTx !== undefined) nextLive.embeddingTargetX = eTx;
+              const eTy = eyScope
+                ? numOrUndef(cs.embeddingTargetY?.[eyScope])
+                : undefined;
+              if (eTy !== undefined) nextLive.embeddingTargetY = eTy;
+
+              const oceScope =
+                spatialView?.coordinationScopes?.obsColorEncoding || "OCE1";
+              const colorEnc =
+                cs.obsColorEncoding?.[oceScope] ??
+                firstVal(cs.obsColorEncoding);
+              if (typeof colorEnc === "string")
+                nextLive.obsColorEncoding = colorEnc;
+
+              const fsScope =
+                spatialView?.coordinationScopes?.featureSelection || "FS1";
+              const featSel =
+                cs.featureSelection?.[fsScope] ?? firstVal(cs.featureSelection);
+              if (Array.isArray(featSel)) {
+                nextLive.activeGene = featSel[0] || null;
+              } else if (featSel === null) {
+                nextLive.activeGene = null;
+              }
+
+              const cvmScope =
+                spatialView?.coordinationScopes?.featureValueColormap || "CVM1";
+              const cmap =
+                cs.featureValueColormap?.[cvmScope] ??
+                firstVal(cs.featureValueColormap);
+              if (typeof cmap === "string")
+                nextLive.featureValueColormap = cmap;
+
+              const cvmrScope =
+                spatialView?.coordinationScopes?.featureValueColormapRange;
+              const cmapRange =
+                (cvmrScope
+                  ? cs.featureValueColormapRange?.[cvmrScope]
+                  : undefined) ?? firstVal(cs.featureValueColormapRange);
+              if (Array.isArray(cmapRange) && cmapRange.length === 2) {
+                nextLive.featureValueColormapRange = cmapRange;
+              }
+
+              const ossScope =
+                spatialView?.coordinationScopes?.obsSetSelection || "OSS1";
+              const obsSel =
+                cs.obsSetSelection?.[ossScope] ?? firstVal(cs.obsSetSelection);
+              if (obsSel !== undefined) nextLive.obsSetSelection = obsSel;
+
+              const addSetScope =
+                spatialView?.coordinationScopes?.additionalObsSets;
+              const addSetObj =
+                (addSetScope
+                  ? cs.additionalObsSets?.[addSetScope]
+                  : undefined) ?? firstVal(cs.additionalObsSets);
+              if (addSetObj !== undefined)
+                nextLive.additionalObsSets = addSetObj;
+
+              const sslScope =
+                spatialView?.coordinationScopes?.spatialSegmentationLayer ||
+                "SSL1";
+              const segLayer =
+                cs.spatialSegmentationLayer?.[sslScope] ??
+                firstVal(cs.spatialSegmentationLayer);
+              if (segLayer && typeof segLayer === "object") {
+                if (typeof segLayer.opacity === "number")
+                  nextLive.segOpacity = segLayer.opacity;
+                if (typeof segLayer.stroked === "boolean")
+                  nextLive.segStroked = segLayer.stroked;
+              }
+
+              liveVitessceStateRef.current = nextLive;
+            }}
           />
         ) : (
           <div className="flex items-center justify-center w-full h-full text-textMuted font-bold">
@@ -630,20 +789,47 @@ export default function VitessceViewer({
           onClose={() =>
             setExportModalState((prev) => ({ ...prev, isOpen: false }))
           }
+          enableFigureBuilder={true}
+          defaultLayoutMode={exportModalState.layoutMode}
           defaultFilename={exportModalState.defaultFilename}
           defaultBg={exportModalState.defaultBg}
-          onExport={(settings) => {
+          defaultTitle={`${appliedFilters.category} — ${appliedFilters.sample !== "All" ? appliedFilters.sample : appliedFilters.slide}`}
+          defaultSubtitle={`Slide: ${appliedFilters.slide} · Sample: ${appliedFilters.sample}${n && n !== "N/A" && r && r !== "N/A" ? ` · n_neighbors=${n}, res=${r}` : ""}${
+            currentDataCounts
+              ? ` · n = ${Object.values(currentDataCounts)
+                  .reduce((a, b) => a + b, 0)
+                  .toLocaleString()} cells`
+              : ""
+          }`}
+          onExport={async (settings) => {
             try {
-              downloadVitessceView({
+              await downloadVitessceFigure({
                 containerRef: vitessceRef,
-                viewTitle: exportModalState.viewTitle,
+                layoutMode: settings.layoutMode,
                 filename: settings.filename,
                 bgColor: settings.bgColor,
                 scaleMultiplier: settings.scale,
+                includeHeader: settings.includeHeader,
+                figureTitle: settings.figureTitle,
+                figureSubtitle: settings.figureSubtitle,
                 includeLegend: settings.includeLegend,
-                // Provide the categorical map; exportUtils will automatically ignore
-                // this if it finds a gradient image actively displayed on the screen!
                 legends: [{ title: appliedFilters.category, map: colorMap }],
+                includeScaleBar: settings.includeScaleBar,
+                scaleBarMicrons: settings.scaleBarMicrons,
+                micronsPerUnit: settings.micronsPerUnit,
+                spatialZoom: liveVitessceStateRef.current?.spatialZoom ?? null,
+                highDpiConfig: {
+                  dataUrl,
+                  configB64,
+                  slide: appliedFilters.slide,
+                  sample: appliedFilters.sample,
+                  embedding,
+                  labelCol: internalColName,
+                  categoryName: appliedFilters.category,
+                  colorMap,
+                  dotSize,
+                  liveState: { ...liveVitessceStateRef.current },
+                },
               });
             } catch (err) {
               console.error("Export Error:", err);
@@ -653,7 +839,7 @@ export default function VitessceViewer({
           }}
         />
 
-        <div className="absolute bottom-0 right-0 w-1/3 h-[50%] bg-panel z-10 border-t border-l border-borderLight p-3 flex flex-col shadow-[-4px_-4px_8px_-1px_rgba(0,0,0,0.05)]">
+        <div className="absolute bottom-0 right-0 w-1/3 h-[48%] bg-panel z-10 border-t border-l border-borderLight p-3 flex flex-col shadow-[-4px_-4px_8px_-1px_rgba(0,0,0,0.05)]">
           <div className="flex justify-between items-center mb-2 pb-2 border-b border-borderLight">
             <span className="text-sm font-bold text-textMain uppercase tracking-wide">
               Composition:{" "}

@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { Vitessce } from "vitessce";
+import { useDataset } from "../../providers/viewerContext";
 
 const hexToRgb = (hex) => {
   const r = parseInt(hex.slice(1, 3), 16);
@@ -13,16 +14,17 @@ const hexToRgb = (hex) => {
 export default function VitessceCCC({
   n,
   r,
+  embedding = "X_umap",
+  viewMode = "Spatial",
   selectedMicroenv,
   cellColorMap,
   datasetConfig,
 }) {
   const spatialKey = datasetConfig?.spatial_key || "global";
+  const dotSize = datasetConfig?.vitessce_dot_size || 2;
   const primaryAnnotation =
     datasetConfig?.primary_annotation || "Final_Annotation";
-  const dataUrl = new URLSearchParams(window.location.search)
-    .get("data")
-    ?.replace(/\/$/, "");
+  const { dataUrl } = useDataset();
   const zarrUrl = `${dataUrl}/${datasetConfig?.zarr_filename}`;
 
   const config = useMemo(() => {
@@ -45,22 +47,9 @@ export default function VitessceCCC({
 
     const files = [
       {
-        fileType: "anndata-cells.zarr",
-        url: `${zarrUrl}/`,
-        options: {
-          mappings: {
-            spatial_view: { key: spatialEmbeddingKey, dims: [0, 1] },
-          },
-        },
-        coordinationValues: { obsType: "cell" },
-      },
-      {
         fileType: "obsSets.anndata.zarr",
         url: `${zarrUrl}/`,
-        options: [
-          { name: cellTypeName, path: cellTypePath },
-          { name: "Microenvironment", path: "obs/spatial_microenvironment" },
-        ],
+        options: [{ name: cellTypeName, path: cellTypePath }],
         coordinationValues: { obsType: "cell" },
       },
       {
@@ -70,6 +59,12 @@ export default function VitessceCCC({
         coordinationValues: { obsType: "cell" },
       },
       {
+        fileType: "obsEmbedding.anndata.zarr",
+        url: `${zarrUrl}/`,
+        options: { path: `obsm/${embedding}` },
+        coordinationValues: { obsType: "cell", embeddingType: "UMAP" },
+      },
+      {
         fileType: "obsSegmentations.json",
         url: segmentationsFile,
         coordinationValues: { obsType: "cell" },
@@ -77,58 +72,100 @@ export default function VitessceCCC({
     ];
 
     const spatialScopes = {
-      spatialPointLayer: "SPL1",
       spatialSegmentationLayer: "SSL1",
       obsSetColor: "OSC1",
       obsSetSelection: "OSS1",
       obsColorEncoding: "OCE1",
     };
 
+    const umapScopes = {
+      embeddingType: "ET_UMAP",
+      embeddingObsRadiusMode: "RM1",
+      embeddingObsRadius: "R1",
+      obsSetColor: "OSC1",
+      obsSetSelection: "OSS1",
+      obsColorEncoding: "OCE1",
+    };
+
+    const layout =
+      viewMode === "UMAP"
+        ? [
+            {
+              component: "scatterplot",
+              coordinationScopes: umapScopes,
+              x: 0,
+              y: 0,
+              w: 12,
+              h: 12,
+              props: { title: "UMAP" },
+            },
+          ]
+        : viewMode === "Both"
+          ? [
+              {
+                component: "scatterplot",
+                coordinationScopes: umapScopes,
+                x: 0,
+                y: 0,
+                w: 6,
+                h: 12,
+                props: { title: "UMAP" },
+              },
+              {
+                component: "spatial",
+                coordinationScopes: spatialScopes,
+                x: 6,
+                y: 0,
+                w: 6,
+                h: 12,
+                props: { title: "Spatial" },
+              },
+            ]
+          : [
+              {
+                component: "spatial",
+                coordinationScopes: spatialScopes,
+                x: 0,
+                y: 0,
+                w: 12,
+                h: 12,
+                props: { title: "Spatial" },
+              },
+            ];
+
     return {
       version: "1.0.15",
-      name: "CCC Spatial Focus",
+      name: "CCC Spatial & UMAP Focus",
       initStrategy: "auto",
       datasets: [{ uid: "ccc-dataset", files }],
       coordinationSpace: {
-        embeddingType: { ET1: "spatial_view" },
+        embeddingType: { ET_UMAP: "UMAP" },
+        embeddingObsRadiusMode: { RM1: "manual" },
+        embeddingObsRadius: { R1: dotSize },
         obsSetColor: { OSC1: obsSetColor },
         obsSetSelection: {
           OSS1: obsSetSelection.length > 0 ? obsSetSelection : null,
         },
-        spatialPointLayer: { SPL1: { visible: true, opacity: 0, radius: 0 } },
         spatialSegmentationLayer: {
           SSL1: {
-            opacity: 0.5,
+            opacity: 0.9,
             radius: 1,
             visible: true,
-            stroked: true,
-            strokedColor: [100, 100, 100],
+            stroked: false,
           },
-        },
-        obsSetFilter: {
-          OSF1:
-            selectedMicroenv !== "All"
-              ? [["Microenvironment", selectedMicroenv]]
-              : null,
         },
         obsColorEncoding: { OCE1: "cellSetSelection" },
       },
-      layout: [
-        {
-          component: "spatial",
-          coordinationScopes: { ...spatialScopes, obsSetFilter: "OSF1" },
-          x: 0,
-          y: 0,
-          w: 12,
-          h: 12,
-        },
-      ],
+      layout,
     };
   }, [
     selectedMicroenv,
     cellColorMap,
     datasetConfig,
     spatialKey,
+    dotSize,
+    embedding,
+    viewMode,
     primaryAnnotation,
     dataUrl,
     zarrUrl,
@@ -140,9 +177,10 @@ export default function VitessceCCC({
   return (
     <div className="w-full h-full relative border border-borderLight rounded overflow-hidden shadow-inner bg-panel">
       <Vitessce
-        key={`vitessce-ccc-${n}-${r}-${selectedMicroenv}`}
+        key={`vitessce-ccc-${n}-${r}-${selectedMicroenv}-${viewMode}-${embedding}`}
         config={config}
         theme="light"
+        remountOnUidChange={false}
       />
     </div>
   );

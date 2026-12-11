@@ -2,6 +2,8 @@
 
 import { useMemo } from "react";
 import { Vitessce } from "vitessce";
+import { API_BASE_URL } from "../../config/config";
+import { useDataset } from "../../providers/viewerContext";
 
 export default function VitessceSignature({
   viewMode,
@@ -14,19 +16,34 @@ export default function VitessceSignature({
   const spatialKey = datasetConfig?.spatial_key || "global";
   const dotSize = datasetConfig?.vitessce_dot_size || 2;
 
-  const dataUrl = new URLSearchParams(window.location.search)
-    .get("data")
-    ?.replace(/\/$/, "");
+  const { dataUrl, configB64 } = useDataset();
   const zarrUrl = `${dataUrl}/${datasetConfig?.zarr_filename}`;
 
   const config = useMemo(() => {
-    if (!datasetConfig || !dataUrl) return null;
+    if (!datasetConfig || !dataUrl || !overlayFeature?.value) return null;
+
+    const slideVal = selectedSlide || "All";
+    const sampleVal = selectedSample || "All";
+    const isFiltered = slideVal !== "All" || sampleVal !== "All";
+    const apiOrigin =
+      API_BASE_URL ||
+      (typeof window !== "undefined" ? window.location.origin : "");
+
+    const filterParams = new URLSearchParams({
+      data_url: dataUrl,
+      slide: slideVal,
+      sample: sampleVal,
+    });
+    if (configB64) filterParams.set("config_b64", configB64);
+
+    const embParams = new URLSearchParams(filterParams);
+    embParams.set("embedding", embedding);
 
     const segmentationsFile =
-      selectedSample !== "All"
-        ? `${dataUrl}/aux_data/segmentations/segmentations_${selectedSample}.json`
-        : selectedSlide !== "All"
-          ? `${dataUrl}/aux_data/segmentations/segmentations_Slide_${selectedSlide}.json`
+      sampleVal !== "All"
+        ? `${dataUrl}/aux_data/segmentations/segmentations_${sampleVal}.json`
+        : slideVal !== "All"
+          ? `${apiOrigin}/api/vitessce/obs_segmentations.json?${filterParams.toString()}`
           : `${dataUrl}/aux_data/segmentations/segmentations.json`;
 
     const coordinationSpace = {
@@ -41,14 +58,12 @@ export default function VitessceSignature({
       obsColorEncoding: { OCE1: "geneSelection" },
       featureSelection: { FS1: [overlayFeature.value] },
 
-      spatialPointLayer: { SPL1: { visible: true, opacity: 0, radius: 0 } },
       spatialSegmentationLayer: {
         SSL1: {
           visible: true,
-          opacity: 0.8,
+          opacity: 0.9,
           radius: 1,
-          stroked: true,
-          strokedColor: [100, 100, 100],
+          stroked: false,
         },
       },
     };
@@ -60,29 +75,48 @@ export default function VitessceSignature({
       featureValueColormap: "CM1",
       obsColorEncoding: "OCE1",
       featureSelection: "FS1",
-      spatialPointLayer: "SPL1",
       spatialSegmentationLayer: "SSL1",
     };
 
     const files = [
-      {
-        fileType: "obsLocations.anndata.zarr",
-        url: `${zarrUrl}/`,
-        options: { path: `obsm/${spatialKey}` },
-        coordinationValues: { obsType: "cell" },
-      },
-      {
-        fileType: "obsEmbedding.anndata.zarr",
-        url: `${zarrUrl}/`,
-        options: { path: `obsm/${spatialKey}` },
-        coordinationValues: { obsType: "cell", embeddingType: "spatial_view" },
-      },
-      {
-        fileType: "obsEmbedding.anndata.zarr",
-        url: `${zarrUrl}/`,
-        options: { path: `obsm/${embedding}` },
-        coordinationValues: { obsType: "cell", embeddingType: "current_view" },
-      },
+      isFiltered
+        ? {
+            fileType: "obsLocations.csv",
+            url: `${apiOrigin}/api/vitessce/obs_locations.csv?${filterParams.toString()}`,
+            options: {
+              obsIndex: "obs_id",
+              obsLocations: ["x", "y"],
+            },
+            coordinationValues: { obsType: "cell" },
+          }
+        : {
+            fileType: "obsLocations.anndata.zarr",
+            url: `${zarrUrl}/`,
+            options: { path: `obsm/${spatialKey}` },
+            coordinationValues: { obsType: "cell" },
+          },
+      isFiltered
+        ? {
+            fileType: "obsEmbedding.csv",
+            url: `${apiOrigin}/api/vitessce/obs_embedding.csv?${embParams.toString()}`,
+            options: {
+              obsIndex: "obs_id",
+              obsEmbedding: ["umap_x", "umap_y"],
+            },
+            coordinationValues: {
+              obsType: "cell",
+              embeddingType: "current_view",
+            },
+          }
+        : {
+            fileType: "obsEmbedding.anndata.zarr",
+            url: `${zarrUrl}/`,
+            options: { path: `obsm/${embedding}` },
+            coordinationValues: {
+              obsType: "cell",
+              embeddingType: "current_view",
+            },
+          },
       {
         fileType: "obsSegmentations.json",
         url: segmentationsFile,
@@ -146,6 +180,7 @@ export default function VitessceSignature({
     embedding,
     spatialKey,
     dataUrl,
+    configB64,
     zarrUrl,
     dotSize,
     overlayFeature,

@@ -1,15 +1,11 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { Vitessce } from "vitessce";
-import { API_BASE_URL, largeColorPalette } from "../../config/config";
-
-const hexToRgb = (hex) => {
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  return [r, g, b];
-};
+import { API_BASE_URL } from "../../config/config";
+import { resolveCategoryColor, hexToRgb } from "../../utils/colorUtils";
+import { useDataset } from "../../providers/viewerContext";
+import { useObsQuery, useGenesQuery } from "../../hooks/useDatasetQueries";
 
 export default function VitessceTF({
   viewMode,
@@ -21,6 +17,9 @@ export default function VitessceTF({
   activeCategory,
   customColors = {},
   datasetConfig,
+  syncedTf = null,
+  syncedCluster = null,
+  isolateCluster = false,
 }) {
   const dynamicAnnotations = useMemo(
     () => datasetConfig?.dynamic_annotations || [],
@@ -33,42 +32,18 @@ export default function VitessceTF({
   const spatialKey = datasetConfig?.spatial_key || "global";
   const dotSize = datasetConfig?.vitessce_dot_size || 2;
 
-  const dataUrl = new URLSearchParams(window.location.search)
-    .get("data")
-    ?.replace(/\/$/, "");
-
+  const { dataUrl, configB64 } = useDataset();
   const zarrUrl = `${dataUrl}/${datasetConfig?.zarr_filename}`;
 
-  const [obsData, setObsData] = useState(null);
-  const [tfList, setTfList] = useState(null);
+  const { data: obsData = null } = useObsQuery(dataUrl);
+  const { data: genesData = null } = useGenesQuery(dataUrl);
 
-  useEffect(() => {
-    if (!dataUrl) return;
-    const params = new URLSearchParams(window.location.search);
-    const configB64 = params.get("config") || "";
-    Promise.all([
-      fetch(
-        `${API_BASE_URL}/api/metadata?data_url=${encodeURIComponent(dataUrl)}&config_b64=${configB64}`,
-      ).then((res) => (res.ok ? res.json() : Promise.reject(res))),
-      fetch(
-        `${API_BASE_URL}/api/obs?data_url=${encodeURIComponent(dataUrl)}`,
-      ).then((res) => (res.ok ? res.json() : Promise.reject(res))),
-      fetch(
-        `${API_BASE_URL}/api/genes?data_url=${encodeURIComponent(dataUrl)}`,
-      ).then((res) => (res.ok ? res.json() : Promise.reject(res))),
-    ])
-      .then(([, obs, genes]) => {
-        setObsData(obs);
-        // Extract only the TFs from the unified matrix to filter the list widget
-        const tfs = genes
-          .filter((g) => g.type === "TF" || g.original.startsWith("TF_"))
-          .map((g) => g.original);
-        setTfList(tfs);
-      })
-      .catch((err) =>
-        console.warn("Failed to load TF metadata/obs/genes:", err),
-      );
-  }, [dataUrl]);
+  const tfList = useMemo(() => {
+    if (!genesData) return null;
+    return genesData
+      .filter((g) => g.type === "TF" || g.original.startsWith("TF_"))
+      .map((g) => g.original);
+  }, [genesData]);
 
   const internalColName = useMemo(() => {
     if (activeCategory === "MuSpAn ROI") return "muspan_region";
@@ -91,11 +66,28 @@ export default function VitessceTF({
   const config = useMemo(() => {
     if (!datasetConfig || !dataUrl || !obsData || !tfList) return null;
 
+    const slideVal = selectedSlide || "All";
+    const sampleVal = selectedSample || "All";
+    const isFiltered = slideVal !== "All" || sampleVal !== "All";
+    const apiOrigin =
+      API_BASE_URL ||
+      (typeof window !== "undefined" ? window.location.origin : "");
+
+    const filterParams = new URLSearchParams({
+      data_url: dataUrl,
+      slide: slideVal,
+      sample: sampleVal,
+    });
+    if (configB64) filterParams.set("config_b64", configB64);
+
+    const embParams = new URLSearchParams(filterParams);
+    embParams.set("embedding", embedding);
+
     const segmentationsFile =
-      selectedSample !== "All"
-        ? `${dataUrl}/aux_data/segmentations/segmentations_${selectedSample}.json`
-        : selectedSlide !== "All"
-          ? `${dataUrl}/aux_data/segmentations/segmentations_Slide_${selectedSlide}.json`
+      sampleVal !== "All"
+        ? `${dataUrl}/aux_data/segmentations/segmentations_${sampleVal}.json`
+        : slideVal !== "All"
+          ? `${apiOrigin}/api/vitessce/obs_segmentations.json?${filterParams.toString()}`
           : `${dataUrl}/aux_data/segmentations/segmentations.json`;
 
     const obsSetColor =
@@ -110,17 +102,36 @@ export default function VitessceTF({
             return {
               path: [activeCategory, label],
               color: hexToRgb(
-                customColors[label] ||
-                  largeColorPalette[i % largeColorPalette.length],
+                resolveCategoryColor(internalColName, label, customColors, i),
               ),
             };
           })
         : null;
 
+    // Resolve optional cluster isolation
+    let selectedLabels = clusterLabels;
+    if (isolateCluster && syncedCluster && clusterLabels.length > 0) {
+      const wanted = String(syncedCluster).trim().toLowerCase();
+      const matched = clusterLabels.filter(
+        (lbl) => String(lbl).trim().toLowerCase() === wanted,
+      );
+      if (matched.length > 0) selectedLabels = matched;
+    }
+
     const obsSetSelection =
-      clusterLabels.length > 0
-        ? clusterLabels.map((label) => [activeCategory, label])
+      selectedLabels.length > 0
+        ? selectedLabels.map((label) => [activeCategory, label])
         : null;
+
+    // Resolve syncedTf to exact feature name in tfList (e.g. "TF_ZNF740" or "ZNF740")
+    let resolvedTf = null;
+    if (syncedTf && tfList.length > 0) {
+      const lower = String(syncedTf).trim().toLowerCase();
+      resolvedTf =
+        tfList.find(
+          (t) => t.toLowerCase() === `tf_${lower}` || t.toLowerCase() === lower,
+        ) || null;
+    }
 
     const allObsSets = [
       ...dynamicAnnotations.map((ann) => {
@@ -137,50 +148,56 @@ export default function VitessceTF({
     const activeObsSet = allObsSets.find((set) => set.name === activeCategory);
     const sortedObsSets = activeObsSet ? [activeObsSet] : [];
 
-    const sampleSetName =
-      extraObsSets.find((e) => e.path.toLowerCase().includes("sample"))?.name ||
-      "Sample ID";
-    const slideSetName =
-      extraObsSets.find((e) => e.path.toLowerCase().includes("slide"))?.name ||
-      "Slide ID";
-
-    // EXPLICIT LOADERS: Maps exact pieces to exact Zarrs, preventing 'obs' errors in TF zarr
     const files = [
-      // 1. Locations from Main Zarr
-      {
-        fileType: "obsLocations.anndata.zarr",
-        url: `${zarrUrl}/`,
-        options: { path: `obsm/${spatialKey}` },
-        coordinationValues: { obsType: "cell" },
-      },
-      // 2. Spatial Embedding from Main Zarr
-      {
-        fileType: "obsEmbedding.anndata.zarr",
-        url: `${zarrUrl}/`,
-        options: { path: `obsm/${spatialKey}` },
-        coordinationValues: { obsType: "cell", embeddingType: "spatial_view" },
-      },
-      // 3. UMAP Embedding from Main Zarr
-      {
-        fileType: "obsEmbedding.anndata.zarr",
-        url: `${zarrUrl}/`,
-        options: { path: `obsm/${embedding}` },
-        coordinationValues: { obsType: "cell", embeddingType: "current_view" },
-      },
-      // 4. Labels from Main Zarr
+      isFiltered
+        ? {
+            fileType: "obsLocations.csv",
+            url: `${apiOrigin}/api/vitessce/obs_locations.csv?${filterParams.toString()}`,
+            options: {
+              obsIndex: "obs_id",
+              obsLocations: ["x", "y"],
+            },
+            coordinationValues: { obsType: "cell" },
+          }
+        : {
+            fileType: "obsLocations.anndata.zarr",
+            url: `${zarrUrl}/`,
+            options: { path: `obsm/${spatialKey}` },
+            coordinationValues: { obsType: "cell" },
+          },
+      isFiltered
+        ? {
+            fileType: "obsEmbedding.csv",
+            url: `${apiOrigin}/api/vitessce/obs_embedding.csv?${embParams.toString()}`,
+            options: {
+              obsIndex: "obs_id",
+              obsEmbedding: ["umap_x", "umap_y"],
+            },
+            coordinationValues: {
+              obsType: "cell",
+              embeddingType: "current_view",
+            },
+          }
+        : {
+            fileType: "obsEmbedding.anndata.zarr",
+            url: `${zarrUrl}/`,
+            options: { path: `obsm/${embedding}` },
+            coordinationValues: {
+              obsType: "cell",
+              embeddingType: "current_view",
+            },
+          },
       {
         fileType: "obsSets.anndata.zarr",
         url: `${zarrUrl}/`,
         options: sortedObsSets,
         coordinationValues: { obsType: "cell" },
       },
-      // 5. Segmentations from JSON
       {
         fileType: "obsSegmentations.json",
         url: segmentationsFile,
         coordinationValues: { obsType: "cell" },
       },
-      // 6. TF Matrix from Main Zarr (Unified)
       {
         fileType: "obsFeatureMatrix.anndata.zarr",
         url: `${zarrUrl}/`,
@@ -194,48 +211,39 @@ export default function VitessceTF({
         ET_MAIN: viewMode === "Spatial" ? "spatial_view" : "current_view",
       },
 
-      // Enforce sync between the two views by defining shared zoom/target scopes
-      spatialZoom: { SZ1: -2 },
-      spatialTargetX: { STX1: 0 },
-      spatialTargetY: { STY1: 0 },
-      embeddingZoom: { EZ1: 0 },
-      embeddingTargetX: { EX1: 0 },
-      embeddingTargetY: { EY1: 0 },
+      // Auto-center cleanly on startup (null)
+      spatialZoom: { SZ1: null },
+      spatialTargetX: { STX1: null },
+      spatialTargetY: { STY1: null },
+      embeddingZoom: { EZ1: null },
+      embeddingTargetX: { EX1: null },
+      embeddingTargetY: { EY1: null },
 
       embeddingObsRadiusMode: { RM1: "manual" },
       embeddingObsRadius: { R1: dotSize },
       featureValueColormap: { CM1: "plasma" },
+      featureSelection: { FS1: resolvedTf ? [resolvedTf] : null },
 
-      // Tells the Left Panel to color by Labels, and the Right Panel to color by TFs
       obsColorEncoding: {
         OCE_LABELS: "cellSetSelection",
         OCE_TF: "geneSelection",
       },
 
-      spatialPointLayer: { SPL1: { visible: true, opacity: 0, radius: 0 } },
       spatialSegmentationLayer: {
         SSL1: {
           visible: true,
-          opacity: 0.8,
+          opacity: 0.9,
           radius: 1,
-          stroked: true,
-          strokedColor: [100, 100, 100],
+          stroked: false,
         },
       },
-      obsSetFilter: {
-        OSF1:
-          selectedSample !== "All"
-            ? [[sampleSetName, selectedSample]]
-            : selectedSlide !== "All"
-              ? [[slideSetName, selectedSlide]]
-              : null,
-      },
-      featureFilter: { FF1: tfList }, // Tell Vitessce to hide everything but TFs
+      featureFilter: { FF1: tfList },
     };
 
     if (obsSetColor) coordinationSpace.obsSetColor = { OSC1: obsSetColor };
-    if (obsSetSelection)
+    if (obsSetSelection) {
       coordinationSpace.obsSetSelection = { OSS1: obsSetSelection };
+    }
 
     const sharedScopes = {
       embeddingType: "ET_MAIN",
@@ -245,14 +253,11 @@ export default function VitessceTF({
       embeddingZoom: "EZ1",
       embeddingTargetX: "EX1",
       embeddingTargetY: "EY1",
-      spatialPointLayer: "SPL1",
       spatialSegmentationLayer: "SSL1",
       embeddingObsRadiusMode: "RM1",
       embeddingObsRadius: "R1",
-      obsSetFilter: "OSF1",
     };
 
-    // Scopes for the Left Panel (Labels)
     const scopesLabels = {
       ...sharedScopes,
       obsSetColor: "OSC1",
@@ -260,23 +265,25 @@ export default function VitessceTF({
       obsColorEncoding: "OCE_LABELS",
     };
 
-    // Scopes for the Right Panel (TF Matrix)
     const scopesTF = {
       ...sharedScopes,
+      featureSelection: "FS1",
       featureValueColormap: "CM1",
       obsColorEncoding: "OCE_TF",
+      ...(isolateCluster && obsSetSelection ? { obsSetSelection: "OSS1" } : {}),
     };
 
     const viewComponent = viewMode === "Spatial" ? "spatial" : "scatterplot";
+    const syncUid = `tf-${resolvedTf || "none"}-${isolateCluster ? selectedLabels.join(",") : "all"}`;
 
     return {
       version: "1.0.15",
+      uid: syncUid,
       name: "TF Activity Viewer",
       initStrategy: "auto",
-      datasets: [{ uid: "hybrid-tf-dataset", files: files }],
+      datasets: [{ uid: "hybrid-tf-dataset", files }],
       coordinationSpace,
       layout: [
-        // Top Left: Cell Labels Plot
         {
           component: viewComponent,
           coordinationScopes: scopesLabels,
@@ -286,10 +293,10 @@ export default function VitessceTF({
           h: 6,
           props: { title: "Cell Labels" },
         },
-        // Top Right: TFs Search List (Filtered to only show TFs!)
         {
           component: "featureList",
           coordinationScopes: {
+            featureSelection: "FS1",
             obsColorEncoding: "OCE_TF",
             featureFilter: "FF1",
           },
@@ -299,7 +306,6 @@ export default function VitessceTF({
           h: 6,
           props: { title: "TFs" },
         },
-        // Bottom Left: TF Activity Plot
         {
           component: viewComponent,
           coordinationScopes: scopesTF,
@@ -309,14 +315,12 @@ export default function VitessceTF({
           h: 6,
           props: { title: "TF Activity" },
         },
-        // Bottom Right: Clusters List
         {
           component: "obsSets",
           coordinationScopes: {
             obsSetColor: "OSC1",
             obsSetSelection: "OSS1",
             obsColorEncoding: "OCE_LABELS",
-            obsSetFilter: "OSF1",
           },
           x: 9,
           y: 6,
@@ -335,9 +339,11 @@ export default function VitessceTF({
     embedding,
     clusterLabels,
     activeCategory,
+    internalColName,
     datasetConfig,
     spatialKey,
     dataUrl,
+    configB64,
     zarrUrl,
     customColors,
     dotSize,
@@ -345,6 +351,9 @@ export default function VitessceTF({
     extraObsSets,
     tfList,
     obsData,
+    syncedTf,
+    syncedCluster,
+    isolateCluster,
   ]);
 
   if (!config)
@@ -356,10 +365,12 @@ export default function VitessceTF({
 
   return (
     <div className="w-full h-full relative border border-borderLight rounded overflow-hidden bg-panel">
+      {/* Keep syncedTf/syncedCluster/isolateCluster out of `key` + disable uid remount so heatmap clicks update WebGL in-place */}
       <Vitessce
         key={`vitessce-tf-${viewMode}-${selectedSlide}-${selectedSample}-${internalColName}`}
         config={config}
         theme="light"
+        remountOnUidChange={false}
       />
     </div>
   );

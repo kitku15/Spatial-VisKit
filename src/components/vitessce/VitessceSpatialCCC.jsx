@@ -2,6 +2,8 @@
 
 import { useMemo } from "react";
 import { Vitessce } from "vitessce";
+import { API_BASE_URL } from "../../config/config";
+import { useDataset } from "../../providers/viewerContext";
 
 export default function VitessceSpatialCCC({
   selectedSlide,
@@ -13,47 +15,60 @@ export default function VitessceSpatialCCC({
   layoutMode,
 }) {
   const spatialKey = datasetConfig?.spatial_key || "global";
-  const dataUrl = new URLSearchParams(window.location.search)
-    .get("data")
-    ?.replace(/\/$/, "");
+  const { dataUrl, configB64 } = useDataset();
   const zarrUrl = `${dataUrl}/${datasetConfig?.zarr_filename}`;
   const isLR = Boolean(ligand && receptor);
 
   const config = useMemo(() => {
     if (!selectedInteraction || !datasetConfig || !dataUrl) return null;
 
-    let embeddingKey = `obsm/${spatialKey}`;
-    let segmentationsFile =
-      selectedSample !== "All"
-        ? `${dataUrl}/aux_data/segmentations/segmentations_${selectedSample}.json`
-        : selectedSlide !== "All"
-          ? `${dataUrl}/aux_data/segmentations/segmentations_Slide_${selectedSlide}.json`
+    const slideVal = selectedSlide || "All";
+    const sampleVal = selectedSample || "All";
+    const isFiltered = slideVal !== "All" || sampleVal !== "All";
+    const apiOrigin =
+      API_BASE_URL ||
+      (typeof window !== "undefined" ? window.location.origin : "");
+
+    const filterParams = new URLSearchParams({
+      data_url: dataUrl,
+      slide: slideVal,
+      sample: sampleVal,
+    });
+    if (configB64) filterParams.set("config_b64", configB64);
+
+    const embeddingKey = `obsm/${spatialKey}`;
+    const segmentationsFile =
+      sampleVal !== "All"
+        ? `${dataUrl}/aux_data/segmentations/segmentations_${sampleVal}.json`
+        : slideVal !== "All"
+          ? `${apiOrigin}/api/vitessce/obs_segmentations.json?${filterParams.toString()}`
           : `${dataUrl}/aux_data/segmentations/segmentations.json`;
 
+    const obsLocationsFile = isFiltered
+      ? {
+          fileType: "obsLocations.csv",
+          url: `${apiOrigin}/api/vitessce/obs_locations.csv?${filterParams.toString()}`,
+          options: {
+            obsIndex: "obs_id",
+            obsLocations: ["x", "y"],
+          },
+          coordinationValues: { obsType: "cell" },
+        }
+      : {
+          fileType: "obsLocations.anndata.zarr",
+          url: `${zarrUrl}/`,
+          options: { path: embeddingKey },
+          coordinationValues: { obsType: "cell" },
+        };
+
     const filesScore = [
-      {
-        fileType: "anndata-cells.zarr",
-        url: `${zarrUrl}/`,
-        options: {
-          mappings: { current_view: { key: embeddingKey, dims: [0, 1] } },
-        },
-        coordinationValues: { obsType: "cell" },
-      },
+      obsLocationsFile,
       {
         fileType: "anndata.zarr",
         url: `${zarrUrl}/`,
         options: {
           obsFeatureColumns: [{ path: `obs/${selectedInteraction}` }],
         },
-        coordinationValues: { obsType: "cell" },
-      },
-      {
-        fileType: "obsSets.anndata.zarr",
-        url: `${zarrUrl}/`,
-        options: [
-          { name: "Sample ID", path: "obs/sample_id" },
-          { name: "Slide ID", path: "obs/slide_id" },
-        ],
         coordinationValues: { obsType: "cell" },
       },
       {
@@ -64,27 +79,11 @@ export default function VitessceSpatialCCC({
     ];
 
     const filesGene = [
-      {
-        fileType: "anndata-cells.zarr",
-        url: `${zarrUrl}/`,
-        options: {
-          mappings: { current_view: { key: embeddingKey, dims: [0, 1] } },
-        },
-        coordinationValues: { obsType: "cell" },
-      },
+      obsLocationsFile,
       {
         fileType: "obsFeatureMatrix.anndata.zarr",
         url: `${zarrUrl}/`,
         options: { path: "X" },
-        coordinationValues: { obsType: "cell" },
-      },
-      {
-        fileType: "obsSets.anndata.zarr",
-        url: `${zarrUrl}/`,
-        options: [
-          { name: "Sample ID", path: "obs/sample_id" },
-          { name: "Slide ID", path: "obs/slide_id" },
-        ],
         coordinationValues: { obsType: "cell" },
       },
       {
@@ -118,45 +117,29 @@ export default function VitessceSpatialCCC({
         FVR_LIGAND: [0.0, 1.0],
         FVR_RECEPTOR: [0.0, 1.0],
       },
-      obsSetFilter: {
-        OSF1:
-          selectedSample !== "All"
-            ? [["Sample ID", selectedSample]]
-            : selectedSlide !== "All"
-              ? [["Slide ID", selectedSlide]]
-              : null,
-      },
-      spatialPointLayer: {
-        SPL_SCORE: { visible: true, opacity: 0, radius: 0 },
-        SPL_LIGAND: { visible: true, opacity: 0, radius: 0 },
-        SPL_RECEPTOR: { visible: true, opacity: 0, radius: 0 },
-      },
       spatialSegmentationLayer: {
         SSL_SCORE: {
-          opacity: 0.8,
+          opacity: 0.9,
           radius: 1,
           visible: true,
-          stroked: true,
-          strokedColor: [100, 100, 100],
+          stroked: false,
         },
         SSL_LIGAND: {
-          opacity: 0.8,
+          opacity: 0.9,
           radius: 1,
           visible: true,
-          stroked: true,
-          strokedColor: [100, 100, 100],
+          stroked: false,
         },
         SSL_RECEPTOR: {
-          opacity: 0.8,
+          opacity: 0.9,
           radius: 1,
           visible: true,
-          stroked: true,
-          strokedColor: [100, 100, 100],
+          stroked: false,
         },
       },
-      spatialZoom: { SZ1: -2 },
-      spatialTargetX: { STX1: 0 },
-      spatialTargetY: { STY1: 0 },
+      spatialZoom: { SZ1: null },
+      spatialTargetX: { STX1: null },
+      spatialTargetY: { STY1: null },
     };
 
     if (isLR) {
@@ -166,13 +149,11 @@ export default function VitessceSpatialCCC({
 
     const scoreScopes = {
       dataset: "DS_SCORE",
-      spatialPointLayer: "SPL_SCORE",
       spatialSegmentationLayer: "SSL_SCORE",
       featureSelection: "FS_SCORE",
       obsColorEncoding: "OCE_SCORE",
       featureValueColormap: "CM_SCORE",
       featureValueColormapRange: "FVR_SCORE",
-      obsSetFilter: "OSF1",
       spatialZoom: "SZ1",
       spatialTargetX: "STX1",
       spatialTargetY: "STY1",
@@ -181,13 +162,11 @@ export default function VitessceSpatialCCC({
     const ligandScopes = isLR
       ? {
           dataset: "DS_GENE",
-          spatialPointLayer: "SPL_LIGAND",
           spatialSegmentationLayer: "SSL_LIGAND",
           featureSelection: "FS_LIGAND",
           obsColorEncoding: "OCE_LIGAND",
           featureValueColormap: "CM_LIGAND",
           featureValueColormapRange: "FVR_LIGAND",
-          obsSetFilter: "OSF1",
           spatialZoom: "SZ1",
           spatialTargetX: "STX1",
           spatialTargetY: "STY1",
@@ -197,13 +176,11 @@ export default function VitessceSpatialCCC({
     const receptorScopes = isLR
       ? {
           dataset: "DS_GENE",
-          spatialPointLayer: "SPL_RECEPTOR",
           spatialSegmentationLayer: "SSL_RECEPTOR",
           featureSelection: "FS_RECEPTOR",
           obsColorEncoding: "OCE_RECEPTOR",
           featureValueColormap: "CM_RECEPTOR",
           featureValueColormapRange: "FVR_RECEPTOR",
-          obsSetFilter: "OSF1",
           spatialZoom: "SZ1",
           spatialTargetX: "STX1",
           spatialTargetY: "STY1",
@@ -312,6 +289,7 @@ export default function VitessceSpatialCCC({
     datasetConfig,
     spatialKey,
     dataUrl,
+    configB64,
     zarrUrl,
     layoutMode,
     isLR,
