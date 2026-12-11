@@ -9,13 +9,14 @@ const CellTypeAnnotation = dynamic(
 );
 
 export default function Page() {
-  const { meta } = useViewer();
+  const { meta, customColors } = useViewer();
   if (!meta.datasetConfig)
     return <div className="p-6">Loading metadata...</div>;
   return (
     <CellTypeAnnotation
       availableColumns={meta.allColumns}
       datasetConfig={meta.datasetConfig}
+      customColors={customColors}
     />
   );
 }
