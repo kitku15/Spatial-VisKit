@@ -14,10 +14,11 @@ const hexToRgb = (hex) => {
 export default function VitessceCCC({
   n,
   r,
-  embedding = "X_umap",
+  embedding = "",
   viewMode = "Spatial",
   selectedMicroenv,
   cellColorMap,
+  isolatedCluster = null,
   datasetConfig,
 }) {
   const spatialKey = datasetConfig?.spatial_key || "global";
@@ -26,6 +27,19 @@ export default function VitessceCCC({
     datasetConfig?.primary_annotation || "Final_Annotation";
   const { dataUrl } = useDataset();
   const zarrUrl = `${dataUrl}/${datasetConfig?.zarr_filename}`;
+
+  // Resolve a valid UMAP/embedding key from obsm_keys so datasets without plain obsm/X_umap work
+  const resolvedEmbedding = useMemo(() => {
+    const clean = embedding ? embedding.replace(/^obsm\//, "") : "";
+    const obsmKeys = datasetConfig?.obsm_keys || [];
+    if (clean && (obsmKeys.length === 0 || obsmKeys.includes(clean))) {
+      return clean;
+    }
+    const umapFallback = obsmKeys.find((k) =>
+      String(k).toLowerCase().includes("umap"),
+    );
+    return umapFallback || clean || "X_umap";
+  }, [embedding, datasetConfig]);
 
   const config = useMemo(() => {
     if (!datasetConfig || !dataUrl) return null;
@@ -43,7 +57,13 @@ export default function VitessceCCC({
       path: [cellTypeName, c.name],
       color: hexToRgb(c.color),
     }));
-    const obsSetSelection = cellColorMap.map((c) => [cellTypeName, c.name]);
+    const validIsolated =
+      isolatedCluster && cellColorMap.some((c) => c.name === isolatedCluster)
+        ? isolatedCluster
+        : null;
+    const obsSetSelection = validIsolated
+      ? [[cellTypeName, validIsolated]]
+      : cellColorMap.map((c) => [cellTypeName, c.name]);
 
     const files = [
       {
@@ -61,7 +81,7 @@ export default function VitessceCCC({
       {
         fileType: "obsEmbedding.anndata.zarr",
         url: `${zarrUrl}/`,
-        options: { path: `obsm/${embedding}` },
+        options: { path: `obsm/${resolvedEmbedding}` },
         coordinationValues: { obsType: "cell", embeddingType: "UMAP" },
       },
       {
@@ -71,20 +91,22 @@ export default function VitessceCCC({
       },
     ];
 
-    const spatialScopes = {
-      spatialSegmentationLayer: "SSL1",
+    const obsSetsScopes = {
       obsSetColor: "OSC1",
       obsSetSelection: "OSS1",
       obsColorEncoding: "OCE1",
+    };
+
+    const spatialScopes = {
+      spatialSegmentationLayer: "SSL1",
+      ...obsSetsScopes,
     };
 
     const umapScopes = {
       embeddingType: "ET_UMAP",
       embeddingObsRadiusMode: "RM1",
       embeddingObsRadius: "R1",
-      obsSetColor: "OSC1",
-      obsSetSelection: "OSS1",
-      obsColorEncoding: "OCE1",
+      ...obsSetsScopes,
     };
 
     const layout =
@@ -95,9 +117,18 @@ export default function VitessceCCC({
               coordinationScopes: umapScopes,
               x: 0,
               y: 0,
-              w: 12,
+              w: 9,
               h: 12,
               props: { title: "UMAP" },
+            },
+            {
+              component: "obsSets",
+              coordinationScopes: obsSetsScopes,
+              x: 9,
+              y: 0,
+              w: 3,
+              h: 12,
+              props: { title: "Clusters" },
             },
           ]
         : viewMode === "Both"
@@ -107,18 +138,27 @@ export default function VitessceCCC({
                 coordinationScopes: umapScopes,
                 x: 0,
                 y: 0,
-                w: 6,
+                w: 5,
                 h: 12,
                 props: { title: "UMAP" },
               },
               {
                 component: "spatial",
                 coordinationScopes: spatialScopes,
-                x: 6,
+                x: 5,
                 y: 0,
-                w: 6,
+                w: 4,
                 h: 12,
                 props: { title: "Spatial" },
+              },
+              {
+                component: "obsSets",
+                coordinationScopes: obsSetsScopes,
+                x: 9,
+                y: 0,
+                w: 3,
+                h: 12,
+                props: { title: "Clusters" },
               },
             ]
           : [
@@ -127,14 +167,24 @@ export default function VitessceCCC({
                 coordinationScopes: spatialScopes,
                 x: 0,
                 y: 0,
-                w: 12,
+                w: 9,
                 h: 12,
                 props: { title: "Spatial" },
+              },
+              {
+                component: "obsSets",
+                coordinationScopes: obsSetsScopes,
+                x: 9,
+                y: 0,
+                w: 3,
+                h: 12,
+                props: { title: "Clusters" },
               },
             ];
 
     return {
       version: "1.0.15",
+      uid: `ccc-${selectedMicroenv}-${viewMode}-${resolvedEmbedding}-${validIsolated || "all"}`,
       name: "CCC Spatial & UMAP Focus",
       initStrategy: "auto",
       datasets: [{ uid: "ccc-dataset", files }],
@@ -164,7 +214,8 @@ export default function VitessceCCC({
     datasetConfig,
     spatialKey,
     dotSize,
-    embedding,
+    resolvedEmbedding,
+    isolatedCluster,
     viewMode,
     primaryAnnotation,
     dataUrl,
@@ -177,10 +228,9 @@ export default function VitessceCCC({
   return (
     <div className="w-full h-full relative border border-borderLight rounded overflow-hidden shadow-inner bg-panel">
       <Vitessce
-        key={`vitessce-ccc-${n}-${r}-${selectedMicroenv}-${viewMode}-${embedding}`}
+        key={`vitessce-ccc-${n}-${r}-${selectedMicroenv}-${viewMode}-${resolvedEmbedding}`}
         config={config}
         theme="light"
-        remountOnUidChange={false}
       />
     </div>
   );

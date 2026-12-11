@@ -1,9 +1,13 @@
+import json
 import logging
 import os
+import re
 import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.parse import unquote
 
 import fsspec
 import pandas as pd
@@ -16,11 +20,89 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
+_LOCAL_DATA_URL_RE = re.compile(r"/api/local-data/([^/?#]+)")
+_SKIP_SCAN_DIRS = {"aux_data", "node_modules", "__pycache__", ".git", ".next"}
+
+
+def get_local_datasets_root() -> Path | None:
+    """Return the configured local datasets directory if set and present on disk."""
+    raw = os.getenv("LOCAL_DATASETS_DIR", "").strip()
+    if not raw:
+        return None
+    p = Path(raw).expanduser()
+    if p.exists() and p.is_dir():
+        return p.resolve()
+    return None
+
+
+def _sanitize_dataset_id(rel_parts: tuple[str, ...], fallback_name: str) -> str:
+    raw = "__".join(rel_parts) if rel_parts else fallback_name
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", raw).strip("._-")
+    return safe or "local_dataset"
+
+
+def discover_local_datasets(max_depth: int = 3) -> dict[str, Path]:
+    """Scan LOCAL_DATASETS_DIR (up to max_depth) for folders containing dataset_config.json."""
+    root = get_local_datasets_root()
+    if root is None:
+        return {}
+
+    found: dict[str, Path] = {}
+
+    def _walk(current: Path, depth: int) -> None:
+        cfg_file = current / "dataset_config.json"
+        if cfg_file.is_file():
+            rel = current.relative_to(root)
+            ds_id = _sanitize_dataset_id(rel.parts, root.name)
+            base_id = ds_id
+            suffix = 2
+            while ds_id in found and found[ds_id] != current:
+                ds_id = f"{base_id}_{suffix}"
+                suffix += 1
+            found[ds_id] = current
+            return  # Don't descend inside a dataset bundle
+
+        if depth >= max_depth:
+            return
+
+        try:
+            children = sorted(current.iterdir(), key=lambda c: c.name.lower())
+        except OSError:
+            return
+
+        for child in children:
+            if not child.is_dir():
+                continue
+            name = child.name
+            if (
+                name.startswith(".")
+                or name.endswith(".zarr")
+                or name in _SKIP_SCAN_DIRS
+            ):
+                continue
+            _walk(child, depth + 1)
+
+    _walk(root, 0)
+    return found
+
+
+def resolve_local_dataset_dir(data_url: str) -> Path | None:
+    """If data_url points to /api/local-data/<dataset_id>, resolve its local Path on disk."""
+    if not data_url:
+        return None
+    clean = data_url.rstrip("/")
+    m = _LOCAL_DATA_URL_RE.search(clean)
+    if not m:
+        return None
+    ds_id = unquote(m.group(1))
+    return discover_local_datasets().get(ds_id)
+
 
 class DataStore:
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url.rstrip("/")
         self.config_url = f"{self.base_url}/dataset_config.json"
+        self.local_dir: Path | None = resolve_local_dataset_dir(self.base_url)
 
         # Zarr & Data State
         self.zarr_url: str | None = None
@@ -58,19 +140,33 @@ class DataStore:
             return
 
         self.zarr_url = f"{self.base_url}/{self.zarr_filename_actual}"
-        logger.info(f"Connecting to remote Zarr store at {self.zarr_url}...")
+        if self.local_dir is not None:
+            local_zarr_path = self.local_dir / self.zarr_filename_actual
+            logger.info(f"Opening local Zarr store directly from {local_zarr_path}...")
+        else:
+            logger.info(f"Connecting to remote Zarr store at {self.zarr_url}...")
 
         try:
             t0 = time.perf_counter()
-            # Create an HTTP mapper so Zarr can stream chunks from Cloudflare
-            mapper = fsspec.get_mapper(self.zarr_url)
-            try:
-                self.zarr_store = zarr.open_consolidated(mapper, mode="r")
-                logger.info(
-                    "Opened Zarr store using consolidated metadata (.zmetadata)"
-                )
-            except Exception:
-                self.zarr_store = zarr.open(mapper, mode="r")
+            if self.local_dir is not None:
+                local_zarr_str = str(self.local_dir / self.zarr_filename_actual)
+                try:
+                    self.zarr_store = zarr.open_consolidated(local_zarr_str, mode="r")
+                    logger.info(
+                        "Opened local Zarr store using consolidated metadata (.zmetadata)"
+                    )
+                except Exception:
+                    self.zarr_store = zarr.open(local_zarr_str, mode="r")
+            else:
+                # Create an HTTP mapper so Zarr can stream chunks from Cloudflare
+                mapper = fsspec.get_mapper(self.zarr_url)
+                try:
+                    self.zarr_store = zarr.open_consolidated(mapper, mode="r")
+                    logger.info(
+                        "Opened Zarr store using consolidated metadata (.zmetadata)"
+                    )
+                except Exception:
+                    self.zarr_store = zarr.open(mapper, mode="r")
 
             self._load_dataframes()
             self._auto_detect_config()
@@ -90,9 +186,26 @@ class DataStore:
 
     def _load_config_json(self) -> None:
         try:
-            resp = requests.get(self.config_url, verify=False)
-            if resp.status_code == 200:
-                config = resp.json()
+            config = None
+            if self.local_dir is not None:
+                cfg_path = self.local_dir / "dataset_config.json"
+                if cfg_path.is_file():
+                    with open(cfg_path, "r", encoding="utf-8") as f:
+                        config = json.load(f)
+                else:
+                    logger.error(f"Local dataset_config.json not found: {cfg_path}")
+                    return
+            else:
+                resp = requests.get(self.config_url, verify=False)
+                if resp.status_code == 200:
+                    config = resp.json()
+                else:
+                    logger.error(
+                        f"Cloudflare returned HTTP {resp.status_code} for config: {resp.text}"
+                    )
+                    return
+
+            if isinstance(config, dict):
                 self.zarr_filename_actual = config.get("zarr_filename", "")
                 self.tf_zarr_filename = config.get("tf_zarr_filename", "")
                 self.slide_col = config.get("slide_col")
@@ -120,12 +233,8 @@ class DataStore:
                     self.has_segmentations = bool(config["has_segmentations"])
                 else:
                     self.has_segmentations = True
-            else:
-                logger.error(
-                    f"Cloudflare returned HTTP {resp.status_code} for config: {resp.text}"
-                )
         except Exception as e:
-            logger.warning(f"Failed to parse remote dataset_config.json: {e}")
+            logger.warning(f"Failed to parse dataset_config.json: {e}")
 
     def _load_dataframes(self) -> None:
         # FIX 1: 'is None' prevents HTTP directory listing
@@ -304,19 +413,32 @@ class DataStore:
             for cand in candidates:
                 tf_url = f"{self.base_url}/{cand}"
                 try:
-                    probe = requests.get(f"{tf_url}/.zgroup", verify=False, timeout=5)
-                    if probe.status_code != 200:
+                    if self.local_dir is not None:
+                        local_tf_dir = self.local_dir / cand
+                        if not local_tf_dir.is_dir():
+                            continue
+                        try:
+                            tf_store = zarr.open_consolidated(
+                                str(local_tf_dir), mode="r"
+                            )
+                        except Exception:
+                            tf_store = zarr.open(str(local_tf_dir), mode="r")
+                    else:
                         probe = requests.get(
-                            f"{tf_url}/.zattrs", verify=False, timeout=5
+                            f"{tf_url}/.zgroup", verify=False, timeout=5
                         )
-                    if probe.status_code != 200:
-                        continue
+                        if probe.status_code != 200:
+                            probe = requests.get(
+                                f"{tf_url}/.zattrs", verify=False, timeout=5
+                            )
+                        if probe.status_code != 200:
+                            continue
 
-                    mapper = fsspec.get_mapper(tf_url)
-                    try:
-                        tf_store = zarr.open_consolidated(mapper, mode="r")
-                    except Exception:
-                        tf_store = zarr.open(mapper, mode="r")
+                        mapper = fsspec.get_mapper(tf_url)
+                        try:
+                            tf_store = zarr.open_consolidated(mapper, mode="r")
+                        except Exception:
+                            tf_store = zarr.open(mapper, mode="r")
 
                     var_group = tf_store["var"]
                     idx_name = var_group.attrs.get("_index", "_index")

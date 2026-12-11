@@ -21,6 +21,7 @@ export default function Page() {
     <CellCellCommunication
       n={meta.appliedN}
       r={meta.appliedR}
+      embedding={meta.appliedEmbedding}
       customColors={customColors}
       datasetConfig={meta.datasetConfig}
       globalUpdateSignal={globalUpdateSignal}

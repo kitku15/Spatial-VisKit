@@ -1,6 +1,8 @@
 import io
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -8,7 +10,7 @@ import scipy.sparse as sp
 import zarr
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 
 import hashlib
 import json
@@ -21,7 +23,12 @@ from cachetools import TTLCache
 import gseapy as gp
 
 from pydantic import BaseModel
-from store import store_manager
+from store import (
+    discover_local_datasets,
+    get_local_datasets_root,
+    resolve_local_dataset_dir,
+    store_manager,
+)
 from schemas import (
     ExportRequest,
     ExportPreviewRequest,
@@ -68,20 +75,25 @@ def _run_gsea_task(params_dict, data_url):
     comp = params_dict["comparison"]
     db = params_dict["database"]
 
-    pq_path = f"{data_url.rstrip('/')}/aux_data/gsea/rankings/{ct}_{comp}.parquet"
+    local_dir = resolve_local_dataset_dir(data_url)
+    if local_dir is not None:
+        local_pq = local_dir / "aux_data" / "gsea" / "rankings" / f"{ct}_{comp}.parquet"
+        if not local_pq.is_file():
+            raise ValueError(f"Local ranking file not found at {local_pq}")
+        df = pd.read_parquet(local_pq)
+    else:
+        pq_path = f"{data_url.rstrip('/')}/aux_data/gsea/rankings/{ct}_{comp}.parquet"
 
-    try:
-        # Fetch file via standard HTTP request, load into memory buffer, then read.
-        # This prevents Cloudflare R2 from blocking Pandas' native fsspec HTTP calls.
-        resp = requests.get(pq_path, verify=False)
-        if resp.status_code != 200:
-            raise ValueError(f"HTTP {resp.status_code} - File missing or blocked")
+        try:
+            # Fetch file via standard HTTP request, load into memory buffer, then read.
+            # This prevents Cloudflare R2 from blocking Pandas' native fsspec HTTP calls.
+            resp = requests.get(pq_path, verify=False)
+            if resp.status_code != 200:
+                raise ValueError(f"HTTP {resp.status_code} - File missing or blocked")
 
-        import io
-
-        df = pd.read_parquet(io.BytesIO(resp.content))
-    except Exception as e:
-        raise ValueError(f"Ranking file not found at {pq_path}. Error: {str(e)}")
+            df = pd.read_parquet(io.BytesIO(resp.content))
+        except Exception as e:
+            raise ValueError(f"Ranking file not found at {pq_path}. Error: {str(e)}")
     rnk = df[["names", "logfoldchanges"]].copy()
     rnk["names"] = rnk["names"].astype(str).str.upper()
     rnk = rnk.sort_values(by="logfoldchanges", ascending=False)
@@ -180,6 +192,11 @@ def _get_effective_config(store, config_b64: str = None) -> dict:
         and store.tf_zarr_store is not None
         and not store.has_main_tf_features()
     )
+    tf_features = (
+        [str(t) for t in store.tf_var_df.index]
+        if has_sep_tf and store.tf_var_df is not None
+        else []
+    )
     base_cfg = {
         "slide_col": store.slide_col,
         "sample_col": store.sample_col,
@@ -192,6 +209,7 @@ def _get_effective_config(store, config_b64: str = None) -> dict:
         "zarr_filename": store.zarr_filename_actual,
         "tf_zarr_filename": store.tf_zarr_filename,
         "tf_in_separate_zarr": has_sep_tf,
+        "tf_features": tf_features,
         "available_embeddings": store.available_embeddings,
     }
     if config_b64:
@@ -201,6 +219,80 @@ def _get_effective_config(store, config_b64: str = None) -> dict:
         except Exception as e:
             logger.warning(f"Failed to parse config_b64: {e}")
     return base_cfg
+
+
+@app.get("/api/local-datasets")
+def get_local_datasets():
+    """Auto-discover local Module 10 dataset bundles under LOCAL_DATASETS_DIR."""
+    root = get_local_datasets_root()
+    if root is None:
+        return {"datasets": []}
+
+    datasets = []
+    for ds_id, ds_dir in discover_local_datasets().items():
+        cfg_path = ds_dir / "dataset_config.json"
+        cfg = {}
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+        except Exception:
+            continue
+
+        zarr_name = cfg.get("zarr_filename", "")
+        if not zarr_name:
+            continue
+
+        rel_label = (
+            ds_dir.name if ds_dir == root else ds_dir.relative_to(root).as_posix()
+        )
+        datasets.append(
+            {
+                "id": ds_id,
+                "name": ds_dir.name,
+                "path_label": rel_label,
+                "zarr_filename": zarr_name,
+                "has_segmentations": cfg.get("has_segmentations", True),
+                "relative_url": f"/api/local-data/{ds_id}",
+            }
+        )
+
+    return {"datasets": datasets}
+
+
+@app.api_route("/api/local-data/{dataset_id}/{rel_path:path}", methods=["GET", "HEAD"])
+def serve_local_dataset_file(dataset_id: str, rel_path: str):
+    """Serve local Zarr chunks, dotfiles (.zattrs/.zmetadata), and aux_data/* with Range & HEAD support."""
+    ds_dir = discover_local_datasets().get(dataset_id)
+    if ds_dir is None:
+        raise HTTPException(status_code=404, detail="Local dataset not found")
+
+    try:
+        resolved_base = ds_dir.resolve()
+        target = (resolved_base / rel_path).resolve()
+        if not target.is_relative_to(resolved_base):
+            raise HTTPException(status_code=403, detail="Invalid path")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid path")
+
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+
+    name = target.name
+    if name in (".zattrs", ".zarray", ".zgroup", ".zmetadata") or name.endswith(
+        ".json"
+    ):
+        media_type = "application/json"
+    else:
+        guessed, _ = mimetypes.guess_type(str(target))
+        media_type = guessed or "application/octet-stream"
+
+    return FileResponse(
+        path=target,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 @app.get("/api/qc/summary")
@@ -592,9 +684,22 @@ def _slice_zarr_x_column(zarr_store, var_df, n_obs: int, gene_name: str):
 
 
 @app.get("/api/expression/{gene_name:path}")
-def get_expression(gene_name: str, data_url: str):
+def get_expression(gene_name: str, data_url: str, source: str = "auto"):
     store = _get_store(data_url)
     try:
+        # When explicitly requesting TF activity scores (e.g. from /tf Single-Cell Violin),
+        # prefer the sibling TF Zarr store even if the TF symbol is also measured in the RNA panel.
+        if (
+            source == "tf"
+            and store.ensure_tf_store()
+            and store.tf_zarr_store is not None
+            and store.tf_var_df is not None
+            and gene_name in store.tf_var_df.index
+        ):
+            return _slice_zarr_x_column(
+                store.tf_zarr_store, store.tf_var_df, len(store.obs_df), gene_name
+            )
+
         if gene_name in store.var_df.index:
             return _slice_zarr_x_column(
                 store.zarr_store, store.var_df, len(store.obs_df), gene_name
@@ -1262,19 +1367,31 @@ def get_vitessce_obs_segmentations_json(
     eff_cfg = _get_effective_config(store, config_b64)
     headers = {"User-Agent": "Mozilla/5.0"}
     seg_base = f"{base}/aux_data/segmentations"
+    local_seg_dir: Path | None = (
+        store.local_dir / "aux_data" / "segmentations"
+        if store.local_dir is not None
+        else None
+    )
+
+    def _read_seg_bytes(filename: str, timeout: int = 30) -> bytes | None:
+        if local_seg_dir is not None:
+            p = local_seg_dir / filename
+            return p.read_bytes() if p.is_file() else None
+        r = requests.get(
+            f"{seg_base}/{filename}",
+            headers=headers,
+            verify=False,
+            timeout=timeout,
+        )
+        return r.content if r.status_code == 200 else None
 
     # 1. If a specific sample was requested, proxy/fetch its file directly.
     if sample and sample != "All":
-        r = requests.get(
-            f"{seg_base}/segmentations_{sample}.json",
-            headers=headers,
-            verify=False,
-            timeout=30,
-        )
-        if r.status_code == 200:
-            vitessce_seg_cache[cache_key] = r.content
+        sample_bytes = _read_seg_bytes(f"segmentations_{sample}.json", timeout=30)
+        if sample_bytes is not None:
+            vitessce_seg_cache[cache_key] = sample_bytes
             return Response(
-                content=r.content,
+                content=sample_bytes,
                 media_type="application/json",
                 headers={"Cache-Control": "public, max-age=3600"},
             )
@@ -1292,16 +1409,11 @@ def get_vitessce_obs_segmentations_json(
             slide_candidates.append(f"segmentations_Slide_{slide_str}.json")
 
         for cand_name in slide_candidates:
-            slide_r = requests.get(
-                f"{seg_base}/{cand_name}",
-                headers=headers,
-                verify=False,
-                timeout=20,
-            )
-            if slide_r.status_code == 200:
-                vitessce_seg_cache[cache_key] = slide_r.content
+            slide_bytes = _read_seg_bytes(cand_name, timeout=20)
+            if slide_bytes is not None:
+                vitessce_seg_cache[cache_key] = slide_bytes
                 return Response(
-                    content=slide_r.content,
+                    content=slide_bytes,
                     media_type="application/json",
                     headers={"Cache-Control": "public, max-age=3600"},
                 )
@@ -1321,13 +1433,8 @@ def get_vitessce_obs_segmentations_json(
             if samples_in_slide:
 
                 def _fetch_sample_seg(s_name: str):
-                    resp = requests.get(
-                        f"{seg_base}/segmentations_{s_name}.json",
-                        headers=headers,
-                        verify=False,
-                        timeout=30,
-                    )
-                    return resp.json() if resp.status_code == 200 else None
+                    raw = _read_seg_bytes(f"segmentations_{s_name}.json", timeout=30)
+                    return json.loads(raw) if raw is not None else None
 
                 merged = {}
                 with ThreadPoolExecutor(
@@ -1347,24 +1454,19 @@ def get_vitessce_obs_segmentations_json(
                     )
 
     # 3. Fallback: fetch full segmentations.json and filter keys by active mask.
-    full_r = requests.get(
-        f"{seg_base}/segmentations.json",
-        headers=headers,
-        verify=False,
-        timeout=60,
-    )
-    if full_r.status_code != 200:
+    full_bytes = _read_seg_bytes("segmentations.json", timeout=60)
+    if full_bytes is None:
         raise HTTPException(
             status_code=404, detail="Segmentation JSON not found for dataset"
         )
     if (slide and slide != "All") or (sample and sample != "All"):
         mask = _get_filtered_cell_mask(store, eff_cfg, slide=slide, sample=sample)
         keep_ids = set(store.obs_df.index.astype(str).to_numpy()[mask])
-        full_dict = full_r.json()
+        full_dict = json.loads(full_bytes)
         filtered_dict = {k: v for k, v in full_dict.items() if k in keep_ids}
         payload = json.dumps(filtered_dict, separators=(",", ":")).encode("utf-8")
     else:
-        payload = full_r.content
+        payload = full_bytes
 
     vitessce_seg_cache[cache_key] = payload
     return Response(

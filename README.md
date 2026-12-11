@@ -25,7 +25,10 @@ An interactive, web-based visualization application for exploring single-cell sp
 
 ## 🚀 Quick Start
 
-### Option 1: Docker Compose (Recommended)
+### Option 1: Docker Compose (Recommended — Zero-Upload Local Mode)
+
+1. Drop any Module 10 `run_<6-char-md5>/` (or `data_*`) folder into `Spatial-VisKit/datasets/` _(or set `LOCAL_DATASETS_DIR` in `.env` using forward slashes, e.g. `LOCAL_DATASETS_DIR=C:/Users/me/10_WebVisPrep`)_.
+2. Start the containers:
 
 ```bash
 # Production standalone build (Frontend: http://localhost:5173, Backend: http://localhost:8000)
@@ -34,6 +37,8 @@ docker compose up --build
 # Development mode with hot-reload
 FRONTEND_TARGET=dev docker compose up --build
 ```
+
+3. Open `http://localhost:5173` and click any auto-discovered dataset card under **Local Datasets on This Device** (or paste a remote Cloudflare R2 / S3 URL).
 
 ### Option 2: Local Development
 

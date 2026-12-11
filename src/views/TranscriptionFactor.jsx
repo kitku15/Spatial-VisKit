@@ -135,6 +135,25 @@ export default function TranscriptionFactor({
     return indices.map((item) => item.idx);
   }, [tfHeatmap, tfSearch, sortByCluster, topN]);
 
+  // Detect whether tf_heatmap_data.json is min-max scaled [0, 1] (standard_scale="var" from Decoupler.py)
+  // vs. signed Z-scores (containing negative values).
+  const isHeatmapMinMax = useMemo(() => {
+    if (!tfHeatmap?.z?.length) return false;
+    let minVal = Infinity;
+    let maxVal = -Infinity;
+    for (const row of tfHeatmap.z) {
+      if (!Array.isArray(row)) continue;
+      for (const v of row) {
+        const num = Number(v);
+        if (Number.isFinite(num)) {
+          if (num < minVal) minVal = num;
+          if (num > maxVal) maxVal = num;
+        }
+      }
+    }
+    return minVal >= 0 && maxVal <= 1.0001;
+  }, [tfHeatmap]);
+
   const filteredHeatmap = useMemo(() => {
     if (!tfHeatmap || displayedTfIndices.length === 0) return null;
     const rowIndices = tfHeatmap.y
@@ -150,13 +169,22 @@ export default function TranscriptionFactor({
         z: rowIndices.map((i) =>
           displayedTfIndices.map((j) => tfHeatmap.z[i][j]),
         ),
-        colorscale: "RdBu",
-        reversescale: true,
-        zmid: 0,
-        colorbar: { title: "Z-Score", thickness: 12 },
+        ...(isHeatmapMinMax
+          ? {
+              colorscale: "Viridis",
+              zmin: 0,
+              zmax: 1,
+              colorbar: { title: "Relative Activity (0–1)", thickness: 12 },
+            }
+          : {
+              colorscale: "RdBu",
+              reversescale: true,
+              zmid: 0,
+              colorbar: { title: "Z-Score", thickness: 12 },
+            }),
       },
     ];
-  }, [tfHeatmap, selectedCellTypes, displayedTfIndices]);
+  }, [tfHeatmap, selectedCellTypes, displayedTfIndices, isHeatmapMinMax]);
 
   // Focused TF Cluster Bar
   const tfBarConfig = useMemo(() => {
@@ -191,22 +219,38 @@ export default function TranscriptionFactor({
     };
   }, [tfHeatmap, focusedTf, customColors]);
 
-  // Match focusedTf to /api/genes entry (`TF_<name>` or `<name>`) for single-cell violin
+  // Match focusedTf to sibling tf_features (preferred when tf_in_separate_zarr) or /api/genes (`TF_<name>` or `<name>`)
   const matchedTfGene = useMemo(() => {
-    if (!focusedTf || !genesData?.length) return null;
+    if (!focusedTf) return null;
     const targetLower = focusedTf.toLowerCase();
-    return (
+    if (
+      datasetConfig?.tf_in_separate_zarr &&
+      Array.isArray(datasetConfig?.tf_features) &&
+      datasetConfig.tf_features.length > 0
+    ) {
+      const sepMatch = datasetConfig.tf_features.find(
+        (t) =>
+          t.toLowerCase() === targetLower ||
+          t.toLowerCase() === `tf_${targetLower}`,
+      );
+      if (sepMatch) {
+        return { original: sepMatch, safe: sepMatch, source: "tf" };
+      }
+    }
+    if (!genesData?.length) return null;
+    const found =
       genesData.find(
         (g) =>
           g.original.toLowerCase() === `tf_${targetLower}` ||
           g.original.toLowerCase() === targetLower,
-      ) || null
-    );
-  }, [focusedTf, genesData]);
+      ) || null;
+    return found ? { ...found, source: "auto" } : null;
+  }, [focusedTf, genesData, datasetConfig]);
 
   const tfExprQueries = useGeneExpressionsQueries(
     dataUrl,
     rightTab === "violin" && matchedTfGene ? [matchedTfGene.safe] : [],
+    { source: matchedTfGene?.source || "auto" },
   );
   const tfExpr =
     rightTab === "violin" && matchedTfGene
@@ -580,13 +624,15 @@ export default function TranscriptionFactor({
                   data={tfBarConfig.traces}
                   layout={{
                     title: {
-                      text: `${focusedTf} Enrichment Across Clusters (Z-Score)`,
+                      text: `${focusedTf} Enrichment Across Clusters (${isHeatmapMinMax ? "Relative Activity 0–1" : "Z-Score"})`,
                       font: { size: 13 },
                     },
                     autosize: true,
                     margin: { l: 70, r: 20, t: 36, b: 45 },
                     xaxis: {
-                      title: "Z-Scaled Activity",
+                      title: isHeatmapMinMax
+                        ? "Relative Activity (0–1)"
+                        : "Z-Scaled Activity",
                       zeroline: true,
                       zerolinecolor: "#334155",
                     },
@@ -617,7 +663,12 @@ export default function TranscriptionFactor({
                     showlegend: false,
                     margin: { l: 55, r: 15, t: 36, b: 65 },
                     xaxis: { tickangle: 35, automargin: true },
-                    yaxis: { title: "TF Activity Score", automargin: true },
+                    yaxis: {
+                      title: "ULM Activity Score",
+                      zeroline: true,
+                      zerolinecolor: "#334155",
+                      automargin: true,
+                    },
                     paper_bgcolor: themeColors.paper,
                     plot_bgcolor: themeColors.paper,
                     font: { color: themeColors.label, size: 11 },

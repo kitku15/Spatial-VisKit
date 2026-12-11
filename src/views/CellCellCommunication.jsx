@@ -39,12 +39,15 @@ function extractMeasuredGenes(interactionStr, geneSetLower) {
 export default function CellCellCommunication({
   n,
   r,
+  embedding = "",
   customColors = {},
   datasetConfig,
 }) {
   const { dataUrl } = useDataset();
-  const { embedding } = useViewer();
+  const { meta } = useViewer();
+  const activeEmbedding = embedding || meta?.appliedEmbedding || "";
   const [vitessceViewMode, setVitessceViewMode] = useState("Spatial"); // "Spatial" | "UMAP" | "Both"
+  const [isolatedCluster, setIsolatedCluster] = useState(null);
   const { data: edgesRaw } = useAuxJsonQuery(
     dataUrl,
     "aux_data/cpdb_edges.json",
@@ -859,34 +862,55 @@ export default function CellCellCommunication({
               <VitessceCCC
                 n={n}
                 r={r}
-                embedding={embedding || "X_umap"}
+                embedding={activeEmbedding}
                 viewMode={vitessceViewMode}
                 selectedMicroenv={selectedMicroenv}
                 cellColorMap={cellColorMap}
+                isolatedCluster={isolatedCluster}
                 datasetConfig={datasetConfig}
               />
             </div>
           </div>
         </div>
 
-        {/* Always-Visible Cluster Color Legend (synced with customColors) */}
+        {/* Always-Visible Cluster Color Legend (clickable to isolate a cluster in Vitessce) */}
         {cellColorMap.length > 0 && (
           <div className="mt-3 pt-2.5 border-t border-borderLight flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide mr-1">
-              Cluster Colors ({cellColorMap.length}):
+              Cluster Colors ({cellColorMap.length}) — click to isolate:
             </span>
-            {cellColorMap.map((c) => (
-              <div
-                key={c.name}
-                className="flex items-center gap-1.5 text-xs text-textMain bg-app px-2 py-0.5 rounded border border-borderLight"
+            {isolatedCluster && (
+              <button
+                type="button"
+                onClick={() => setIsolatedCluster(null)}
+                className="text-[11px] font-bold px-2 py-0.5 rounded bg-primary text-textInverse hover:opacity-90 transition"
               >
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: c.color }}
-                />
-                <span className="font-semibold">{c.name}</span>
-              </div>
-            ))}
+                Show All
+              </button>
+            )}
+            {cellColorMap.map((c) => {
+              const isIso = isolatedCluster === c.name;
+              return (
+                <button
+                  key={c.name}
+                  type="button"
+                  onClick={() => setIsolatedCluster(isIso ? null : c.name)}
+                  className={`flex items-center gap-1.5 text-xs px-2 py-0.5 rounded border transition cursor-pointer ${
+                    isIso
+                      ? "bg-primary/15 border-primary text-primary font-bold ring-1 ring-primary"
+                      : isolatedCluster
+                        ? "bg-app border-borderLight text-textMuted opacity-55 hover:opacity-100"
+                        : "bg-app border-borderLight text-textMain hover:border-primary"
+                  }`}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: c.color }}
+                  />
+                  <span className="font-semibold">{c.name}</span>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>

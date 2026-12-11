@@ -1,23 +1,97 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { API_BASE_URL } from "../config/config";
 
 // BYOD Landing Page: shown when no ?data= URL is present (or restorable).
 export default function ByodLanding() {
   const [inputUrl, setInputUrl] = useState("");
   const [inputMode, setInputMode] = useState("full");
   const [inputTitle, setInputTitle] = useState("My Analysis");
+  const [localDatasets, setLocalDatasets] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    const apiBase = API_BASE_URL || "";
+    fetch(`${apiBase}/api/local-datasets`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data?.datasets)) {
+          setLocalDatasets(data.datasets);
+        }
+      })
+      .catch(() => {
+        // Silently ignore on cloud deployments or when backend has no local datasets
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const openLocalDataset = (ds) => {
+    const origin =
+      API_BASE_URL ||
+      (typeof window !== "undefined" ? window.location.origin : "");
+    const localUrl = `${origin}${ds.relative_url}`;
+    window.location.assign(
+      `/?data=${encodeURIComponent(localUrl)}&mode=${encodeURIComponent(inputMode)}&title=${encodeURIComponent(ds.name)}`,
+    );
+  };
 
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
-      <div className="bg-paper p-8 rounded-lg shadow-lg border border-stroke max-w-lg w-full text-center">
+      <div className="bg-paper p-8 rounded-lg shadow-lg border border-stroke max-w-xl w-full text-center">
         <h1 className="text-2xl font-bold text-label mb-2">
           Spatial Transcriptomics Explorer
         </h1>
         <p className="text-selpanel text-sm mb-6">
-          Enter the public URL of your dataset (Cloudflare R2, AWS S3) to begin
-          visualization.
+          {localDatasets.length > 0
+            ? "Select a local dataset on this device or enter a remote dataset URL (Cloudflare R2, AWS S3) to begin visualization."
+            : "Enter the public URL of your dataset (Cloudflare R2, AWS S3) to begin visualization."}
         </p>
+
+        {/* Local Datasets Library (auto-discovered from LOCAL_DATASETS_DIR; hidden on cloud) */}
+        {localDatasets.length > 0 && (
+          <div className="mb-6 text-left">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-bold text-sm text-label">
+                Local Datasets on This Device
+              </span>
+              <span className="text-xs text-selpanel">
+                {localDatasets.length} found
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto pr-1">
+              {localDatasets.map((ds) => (
+                <button
+                  key={ds.id}
+                  type="button"
+                  onClick={() => openLocalDataset(ds)}
+                  className="text-left p-3 rounded border border-stroke bg-background hover:border-primary hover:bg-primary/5 transition flex flex-col gap-1 shadow-sm"
+                >
+                  <span className="font-bold text-sm text-label truncate">
+                    {ds.name}
+                  </span>
+                  <span className="text-[11px] text-selpanel truncate font-mono">
+                    {ds.path_label}
+                  </span>
+                  <span className="text-[11px] text-primary font-semibold mt-0.5">
+                    Open locally →
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-5 flex items-center justify-center gap-4">
+              <div className="h-px bg-stroke flex-1"></div>
+              <span className="text-xs text-selpanel font-bold uppercase tracking-wider">
+                Or Load Remote URL
+              </span>
+              <div className="h-px bg-stroke flex-1"></div>
+            </div>
+          </div>
+        )}
+
         <form
           onSubmit={(e) => {
             e.preventDefault();

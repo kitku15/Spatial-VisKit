@@ -14,10 +14,16 @@ async function proxyToBackend(request, { params }) {
   const targetUrl = `${backendBase}/api/${subPath}${search}`;
 
   const headers = new Headers();
-  const contentType = request.headers.get("content-type");
-  if (contentType) headers.set("content-type", contentType);
-  const accept = request.headers.get("accept");
-  if (accept) headers.set("accept", accept);
+  for (const key of [
+    "content-type",
+    "accept",
+    "range",
+    "if-none-match",
+    "if-modified-since",
+  ]) {
+    const val = request.headers.get(key);
+    if (val) headers.set(key, val);
+  }
 
   const init = {
     method: request.method,
@@ -32,12 +38,21 @@ async function proxyToBackend(request, { params }) {
   const upstream = await fetch(targetUrl, init);
 
   const resHeaders = new Headers();
-  for (const key of ["content-type", "content-disposition", "cache-control"]) {
+  for (const key of [
+    "content-type",
+    "content-disposition",
+    "cache-control",
+    "content-length",
+    "accept-ranges",
+    "content-range",
+    "etag",
+    "last-modified",
+  ]) {
     const val = upstream.headers.get(key);
     if (val) resHeaders.set(key, val);
   }
 
-  return new Response(upstream.body, {
+  return new Response(request.method === "HEAD" ? null : upstream.body, {
     status: upstream.status,
     statusText: upstream.statusText,
     headers: resHeaders,
@@ -45,4 +60,5 @@ async function proxyToBackend(request, { params }) {
 }
 
 export const GET = proxyToBackend;
+export const HEAD = proxyToBackend;
 export const POST = proxyToBackend;

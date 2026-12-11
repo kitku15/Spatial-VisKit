@@ -56,11 +56,21 @@ export default function VitessceTF({
   }, [datasetConfig, genesData, dataUrl, zarrUrl]);
 
   const tfList = useMemo(() => {
+    // When TFs live in a sibling TF Zarr (e.g. adata_*_tf_web.zarr), use the complete
+    // tf_features list from /api/metadata so TFs also measured in the RNA panel (e.g. RUNX3)
+    // are never dropped by /api/genes deduplication.
+    if (
+      datasetConfig?.tf_in_separate_zarr &&
+      Array.isArray(datasetConfig?.tf_features) &&
+      datasetConfig.tf_features.length > 0
+    ) {
+      return datasetConfig.tf_features;
+    }
     if (!genesData) return null;
     return genesData
       .filter((g) => g.type === "TF" || g.original.startsWith("TF_"))
       .map((g) => g.original);
-  }, [genesData]);
+  }, [datasetConfig, genesData]);
 
   const internalColName = useMemo(() => {
     if (activeCategory === "MuSpAn ROI") return "muspan_region";
@@ -383,12 +393,11 @@ export default function VitessceTF({
 
   return (
     <div className="w-full h-full relative border border-borderLight rounded overflow-hidden bg-panel">
-      {/* Keep syncedTf/syncedCluster/isolateCluster out of `key` + disable uid remount so heatmap clicks update WebGL in-place */}
+      {/* Allow config.uid (syncUid) changes to update Vitessce featureSelection & obsSetSelection */}
       <Vitessce
         key={`vitessce-tf-${viewMode}-${selectedSlide}-${selectedSample}-${internalColName}`}
         config={config}
         theme="light"
-        remountOnUidChange={false}
       />
     </div>
   );

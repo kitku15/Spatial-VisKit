@@ -372,15 +372,20 @@ export function useSpatialCccSummaryQuery(
 }
 
 /** GET /api/expression/{gene} for one or more genes, individually cached. */
-export function useGeneExpressionsQueries(dataUrl, geneSafes = []) {
+export function useGeneExpressionsQueries(
+  dataUrl,
+  geneSafes = [],
+  options = {},
+) {
   const cleanUrl = normalizeDataUrl(dataUrl);
+  const source = options.source || "auto";
   const uniqueGenes = Array.from(new Set(geneSafes.filter(Boolean)));
   return useQueries({
     queries: uniqueGenes.map((geneSafe) => ({
-      queryKey: ["expression", cleanUrl, geneSafe],
+      queryKey: ["expression", cleanUrl, geneSafe, source],
       queryFn: () =>
         fetchJson(
-          `${API_BASE_URL}/api/expression/${encodeURIComponent(geneSafe)}?data_url=${encodeURIComponent(cleanUrl)}`,
+          `${API_BASE_URL}/api/expression/${encodeURIComponent(geneSafe)}?data_url=${encodeURIComponent(cleanUrl)}${source !== "auto" ? `&source=${encodeURIComponent(source)}` : ""}`,
         ),
       enabled: Boolean(cleanUrl) && Boolean(geneSafe),
     })),

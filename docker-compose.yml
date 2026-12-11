@@ -9,10 +9,10 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - MODULE_10_DIR=/data
+      - LOCAL_DATASETS_DIR=/local_datasets
     volumes:
-      # Mounts the active local dataset folder from .env (optional for R2 BYOD)
-      - ./public/${ACTIVE_DATASET_FOLDER}:/data
+      # Mounts local datasets (defaults to ./datasets, override LOCAL_DATASETS_DIR in .env)
+      - ${LOCAL_DATASETS_DIR:-./datasets}:/local_datasets:ro
 
   frontend:
     build:
