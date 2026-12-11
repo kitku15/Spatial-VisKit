@@ -175,6 +175,11 @@ def _get_store(data_url: str):
 
 
 def _get_effective_config(store, config_b64: str = None) -> dict:
+    has_sep_tf = bool(
+        store.ensure_tf_store()
+        and store.tf_zarr_store is not None
+        and not store.has_main_tf_features()
+    )
     base_cfg = {
         "slide_col": store.slide_col,
         "sample_col": store.sample_col,
@@ -186,6 +191,7 @@ def _get_effective_config(store, config_b64: str = None) -> dict:
         "has_segmentations": store.has_segmentations,
         "zarr_filename": store.zarr_filename_actual,
         "tf_zarr_filename": store.tf_zarr_filename,
+        "tf_in_separate_zarr": has_sep_tf,
         "available_embeddings": store.available_embeddings,
     }
     if config_b64:
@@ -501,65 +507,67 @@ def get_metadata(data_url: str, config_b64: str = None):
 def get_genes(data_url: str):
     store = _get_store(data_url)
     res = []
+    seen = set()
     has_type = "feature_type" in store.var_df.columns
     for g in store.var_df.index:
+        g_str = str(g)
         ftype = store.var_df.loc[g, "feature_type"] if has_type else "Gene"
-        res.append({"original": str(g), "safe": str(g), "type": str(ftype)})
+        res.append({"original": g_str, "safe": g_str, "type": str(ftype)})
+        seen.add(g_str)
+
+    if not store.has_main_tf_features() and store.ensure_tf_store():
+        if store.tf_var_df is not None:
+            for tf in store.tf_var_df.index:
+                tf_str = str(tf)
+                if tf_str not in seen:
+                    res.append(
+                        {
+                            "original": tf_str,
+                            "safe": tf_str,
+                            "type": "TF",
+                            "source": "tf_zarr",
+                        }
+                    )
+                    seen.add(tf_str)
     return res
 
 
-@app.get("/api/expression/{gene_name:path}")
-def get_expression(gene_name: str, data_url: str):
-    store = _get_store(data_url)
-    try:
-        if gene_name not in store.var_df.index:
-            raise HTTPException(status_code=404, detail="Gene not found.")
+def _slice_zarr_x_column(zarr_store, var_df, n_obs: int, gene_name: str):
+    gene_idx = var_df.index.get_loc(gene_name)
+    if isinstance(gene_idx, slice):
+        gene_idx = gene_idx.start
+    elif isinstance(gene_idx, np.ndarray):
+        gene_idx = np.where(gene_idx)[0][0]
+    else:
+        gene_idx = int(gene_idx)
 
-        gene_idx = store.var_df.index.get_loc(gene_name)
-        if isinstance(gene_idx, slice):
-            gene_idx = gene_idx.start
-        elif isinstance(gene_idx, np.ndarray):
-            gene_idx = np.where(gene_idx)[0][0]
+    X_group = zarr_store["X"]
+
+    if isinstance(X_group, zarr.Group) and "data" in X_group:
+        encoding = X_group.attrs.get("encoding-type", "")
+        if "csc" in encoding:
+            indptr, indices, data = (
+                X_group["indptr"],
+                X_group["indices"],
+                X_group["data"],
+            )
+            start, end = int(indptr[gene_idx]), int(indptr[gene_idx + 1])
+
+            if start == end:
+                return {gene_name: {"i": [], "v": []}}
+
+            return {
+                gene_name: {
+                    "i": indices[start:end].tolist(),
+                    "v": [round(float(v), 3) for v in data[start:end]],
+                }
+            }
         else:
-            gene_idx = int(gene_idx)
-
-        X_group = store.zarr_store["X"]
-
-        if isinstance(X_group, zarr.Group) and "data" in X_group:
-            encoding = X_group.attrs.get("encoding-type", "")
-            if "csc" in encoding:
-                indptr, indices, data = (
-                    X_group["indptr"],
-                    X_group["indices"],
-                    X_group["data"],
-                )
-                start, end = int(indptr[gene_idx]), int(indptr[gene_idx + 1])
-
-                if start == end:
-                    return {gene_name: {"i": [], "v": []}}
-
-                return {
-                    gene_name: {
-                        "i": indices[start:end].tolist(),
-                        "v": [round(float(v), 3) for v in data[start:end]],
-                    }
-                }
-            else:
-                sparse_mat = sp.csr_matrix(
-                    (X_group["data"][:], X_group["indices"][:], X_group["indptr"][:]),
-                    shape=(len(store.obs_df), len(store.var_df)),
-                )
-                col_data = sparse_mat[:, gene_idx].toarray().flatten()
-                non_zero = np.nonzero(col_data)[0]
-                return {
-                    gene_name: {
-                        "i": non_zero.tolist(),
-                        "v": [round(float(v), 3) for v in col_data[non_zero]],
-                    }
-                }
-
-        elif isinstance(X_group, zarr.Array):
-            col_data = X_group[:, gene_idx]
+            sparse_mat = sp.csr_matrix(
+                (X_group["data"][:], X_group["indices"][:], X_group["indptr"][:]),
+                shape=(n_obs, len(var_df)),
+            )
+            col_data = sparse_mat[:, gene_idx].toarray().flatten()
             non_zero = np.nonzero(col_data)[0]
             return {
                 gene_name: {
@@ -568,10 +576,41 @@ def get_expression(gene_name: str, data_url: str):
                 }
             }
 
-        else:
-            raise HTTPException(
-                status_code=500, detail=f"Unknown Zarr X format: {type(X_group)}"
+    elif isinstance(X_group, zarr.Array):
+        col_data = X_group[:, gene_idx]
+        non_zero = np.nonzero(col_data)[0]
+        return {
+            gene_name: {
+                "i": non_zero.tolist(),
+                "v": [round(float(v), 3) for v in col_data[non_zero]],
+            }
+        }
+
+    raise HTTPException(
+        status_code=500, detail=f"Unknown Zarr X format: {type(X_group)}"
+    )
+
+
+@app.get("/api/expression/{gene_name:path}")
+def get_expression(gene_name: str, data_url: str):
+    store = _get_store(data_url)
+    try:
+        if gene_name in store.var_df.index:
+            return _slice_zarr_x_column(
+                store.zarr_store, store.var_df, len(store.obs_df), gene_name
             )
+
+        if (
+            store.ensure_tf_store()
+            and store.tf_zarr_store is not None
+            and store.tf_var_df is not None
+            and gene_name in store.tf_var_df.index
+        ):
+            return _slice_zarr_x_column(
+                store.tf_zarr_store, store.tf_var_df, len(store.obs_df), gene_name
+            )
+
+        raise HTTPException(status_code=404, detail="Gene not found.")
 
     except HTTPException:
         raise
@@ -1240,21 +1279,32 @@ def get_vitessce_obs_segmentations_json(
                 headers={"Cache-Control": "public, max-age=3600"},
             )
 
-    # 2. If slide-only filter: try pre-built slide JSON first, then merge per-sample JSONs.
+    # 2. If slide-only filter: try pre-built slide JSON first (probing raw & Slide_-prefixed/stripped forms safely),
+    # then merge per-sample JSONs.
     if slide and slide != "All":
-        slide_r = requests.get(
-            f"{seg_base}/segmentations_Slide_{slide}.json",
-            headers=headers,
-            verify=False,
-            timeout=20,
-        )
-        if slide_r.status_code == 200:
-            vitessce_seg_cache[cache_key] = slide_r.content
-            return Response(
-                content=slide_r.content,
-                media_type="application/json",
-                headers={"Cache-Control": "public, max-age=3600"},
+        slide_str = str(slide)
+        slide_candidates = [f"segmentations_{slide_str}.json"]
+        if slide_str.startswith("Slide_"):
+            raw_slide = slide_str[len("Slide_") :]
+            if raw_slide:
+                slide_candidates.append(f"segmentations_{raw_slide}.json")
+        else:
+            slide_candidates.append(f"segmentations_Slide_{slide_str}.json")
+
+        for cand_name in slide_candidates:
+            slide_r = requests.get(
+                f"{seg_base}/{cand_name}",
+                headers=headers,
+                verify=False,
+                timeout=20,
             )
+            if slide_r.status_code == 200:
+                vitessce_seg_cache[cache_key] = slide_r.content
+                return Response(
+                    content=slide_r.content,
+                    media_type="application/json",
+                    headers={"Cache-Control": "public, max-age=3600"},
+                )
 
         slide_col = eff_cfg.get("slide_col")
         sample_col = eff_cfg.get("sample_col")

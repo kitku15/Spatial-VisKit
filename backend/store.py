@@ -27,6 +27,11 @@ class DataStore:
         self.zarr_store: zarr.Group | None = None
         self.obs_df: pd.DataFrame | None = None
         self.var_df: pd.DataFrame | None = None
+        self.tf_zarr_url: str | None = None
+        self.tf_zarr_store: zarr.Group | None = None
+        self.tf_var_df: pd.DataFrame | None = None
+        self._tf_probed: bool = False
+        self._tf_lock = threading.Lock()
         self._obsm_cache: dict[str, object] = {}
         self._obsm_lock = threading.Lock()
 
@@ -43,7 +48,7 @@ class DataStore:
         self.tf_zarr_filename: str = ""
         self.zarr_filename_actual: str = ""
         self.available_embeddings: list[dict[str, str]] = []
-        self.has_segmentations: bool = False
+        self.has_segmentations: bool = True
 
     def load_data(self) -> None:
         self._load_config_json()
@@ -71,7 +76,6 @@ class DataStore:
             self._auto_detect_config()
             self._populate_metadata()
 
-            self.has_segmentations = False
             logger.info(
                 f"Dataset ready ({len(self.obs_df) if self.obs_df is not None else 0} cells) "
                 f"in {time.perf_counter() - t0:.2f}s"
@@ -109,6 +113,13 @@ class DataStore:
                     "available_embeddings",
                     [{"name": "UMAP", "path": "obsm/X_umap"}],
                 )
+                if (
+                    "has_segmentations" in config
+                    and config["has_segmentations"] is not None
+                ):
+                    self.has_segmentations = bool(config["has_segmentations"])
+                else:
+                    self.has_segmentations = True
             else:
                 logger.error(
                     f"Cloudflare returned HTTP {resp.status_code} for config: {resp.text}"
@@ -183,7 +194,34 @@ class DataStore:
 
             var_group = self.zarr_store["var"]
             index_name = var_group.attrs.get("_index", "_index")
-            self.var_df = pd.DataFrame(index=var_group[index_name][:])
+            var_idx = var_group[index_name][:]
+            if len(var_idx) > 0 and isinstance(var_idx[0], bytes):
+                var_idx = [x.decode("utf-8") for x in var_idx]
+            self.var_df = pd.DataFrame(index=list(var_idx))
+
+            # Load var["feature_type"] if present (supports both array and categorical group)
+            var_cols = var_group.attrs.get("column-order", [])
+            if not var_cols or "feature_type" in var_cols:
+                try:
+                    ft_item = var_group["feature_type"]
+                    if isinstance(ft_item, zarr.Array):
+                        ft_vals = ft_item[:]
+                        if len(ft_vals) > 0 and isinstance(ft_vals[0], bytes):
+                            ft_vals = [x.decode("utf-8") for x in ft_vals]
+                        self.var_df["feature_type"] = [str(v) for v in ft_vals]
+                    elif isinstance(ft_item, zarr.Group) and (
+                        "codes" in ft_item and "categories" in ft_item
+                    ):
+                        codes = ft_item["codes"][:]
+                        cats = [
+                            c.decode("utf-8") if isinstance(c, bytes) else str(c)
+                            for c in ft_item["categories"][:]
+                        ]
+                        self.var_df["feature_type"] = [
+                            cats[c] if c >= 0 else "Gene" for c in codes
+                        ]
+                except Exception:
+                    pass
         except Exception as e:
             logger.error(f"Error building dataframes: {e}")
             raise
@@ -228,6 +266,77 @@ class DataStore:
                 .astype(str)
                 .apply(lambda x: f"Slide_{x}" if x.isdigit() else x)
             )
+
+    def has_main_tf_features(self) -> bool:
+        """Check whether the primary Zarr /var already contains TF features."""
+        if self.var_df is None or len(self.var_df) == 0:
+            return False
+        if "feature_type" in self.var_df.columns:
+            if (self.var_df["feature_type"].astype(str) == "TF").any():
+                return True
+        return any(str(g).startswith("TF_") for g in self.var_df.index)
+
+    def ensure_tf_store(self) -> bool:
+        """Lazily resolve and open a sibling TF Zarr store when configured or when
+        the primary /X has no TF_* features."""
+        if self._tf_probed:
+            return self.tf_zarr_store is not None
+
+        with self._tf_lock:
+            if self._tf_probed:
+                return self.tf_zarr_store is not None
+            self._tf_probed = True
+
+            # Skip probing if primary Zarr already has TF features and no explicit tf_zarr_filename
+            if not self.tf_zarr_filename and self.has_main_tf_features():
+                return False
+
+            candidates: list[str] = []
+            if self.tf_zarr_filename:
+                candidates.append(self.tf_zarr_filename)
+            elif self.zarr_filename_actual:
+                if self.zarr_filename_actual.endswith("_web.zarr"):
+                    candidates.append(f"{self.zarr_filename_actual[:-9]}_tf_web.zarr")
+                elif self.zarr_filename_actual.endswith(".zarr"):
+                    stem = self.zarr_filename_actual[:-5]
+                    candidates.extend([f"{stem}_tf_web.zarr", f"{stem}_tf.zarr"])
+
+            for cand in candidates:
+                tf_url = f"{self.base_url}/{cand}"
+                try:
+                    probe = requests.get(f"{tf_url}/.zgroup", verify=False, timeout=5)
+                    if probe.status_code != 200:
+                        probe = requests.get(
+                            f"{tf_url}/.zattrs", verify=False, timeout=5
+                        )
+                    if probe.status_code != 200:
+                        continue
+
+                    mapper = fsspec.get_mapper(tf_url)
+                    try:
+                        tf_store = zarr.open_consolidated(mapper, mode="r")
+                    except Exception:
+                        tf_store = zarr.open(mapper, mode="r")
+
+                    var_group = tf_store["var"]
+                    idx_name = var_group.attrs.get("_index", "_index")
+                    tf_idx = var_group[idx_name][:]
+                    if len(tf_idx) > 0 and isinstance(tf_idx[0], bytes):
+                        tf_idx = [x.decode("utf-8") for x in tf_idx]
+
+                    self.tf_zarr_store = tf_store
+                    self.tf_var_df = pd.DataFrame(index=list(tf_idx))
+                    self.tf_var_df["feature_type"] = "TF"
+                    self.tf_zarr_filename = cand
+                    self.tf_zarr_url = tf_url
+                    logger.info(
+                        f"Opened sibling TF Zarr store '{cand}' ({len(self.tf_var_df)} TFs)"
+                    )
+                    return True
+                except Exception as e:
+                    logger.warning(f"Failed to probe TF Zarr '{cand}': {e}")
+
+            return False
 
     def get_obsm(self, key: str):
         """Return a cached 2D obsm array from the Zarr store (fetching once over HTTP)."""

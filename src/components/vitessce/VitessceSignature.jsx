@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { Vitessce } from "vitessce";
 import { API_BASE_URL } from "../../config/config";
 import { useDataset } from "../../providers/viewerContext";
+import { useGenesQuery } from "../../hooks/useDatasetQueries";
 
 export default function VitessceSignature({
   viewMode,
@@ -18,6 +19,18 @@ export default function VitessceSignature({
 
   const { dataUrl, configB64 } = useDataset();
   const zarrUrl = `${dataUrl}/${datasetConfig?.zarr_filename}`;
+  const { data: genesData = null } = useGenesQuery(dataUrl);
+
+  const geneNameSet = useMemo(() => {
+    const s = new Set();
+    (genesData || []).forEach((g) => s.add(g.original));
+    return s;
+  }, [genesData]);
+
+  const obsColSet = useMemo(
+    () => new Set(datasetConfig?.obs_columns || []),
+    [datasetConfig],
+  );
 
   const config = useMemo(() => {
     if (!datasetConfig || !dataUrl || !overlayFeature?.value) return null;
@@ -122,12 +135,23 @@ export default function VitessceSignature({
         url: segmentationsFile,
         coordinationValues: { obsType: "cell" },
       },
-      {
-        fileType: "obsFeatureMatrix.anndata.zarr",
-        url: `${zarrUrl}/`,
-        options: { path: "X" },
-        coordinationValues: { obsType: "cell" },
-      },
+      overlayFeature.type === "signature" &&
+      !geneNameSet.has(overlayFeature.value) &&
+      obsColSet.has(overlayFeature.value)
+        ? {
+            fileType: "anndata.zarr",
+            url: `${zarrUrl}/`,
+            options: {
+              obsFeatureColumns: [{ path: `obs/${overlayFeature.value}` }],
+            },
+            coordinationValues: { obsType: "cell" },
+          }
+        : {
+            fileType: "obsFeatureMatrix.anndata.zarr",
+            url: `${zarrUrl}/`,
+            options: { path: "X" },
+            coordinationValues: { obsType: "cell" },
+          },
     ];
 
     const layout = [];
@@ -185,6 +209,8 @@ export default function VitessceSignature({
     dotSize,
     overlayFeature,
     datasetConfig,
+    geneNameSet,
+    obsColSet,
   ]);
 
   if (!config) {

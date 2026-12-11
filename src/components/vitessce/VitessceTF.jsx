@@ -38,6 +38,23 @@ export default function VitessceTF({
   const { data: obsData = null } = useObsQuery(dataUrl);
   const { data: genesData = null } = useGenesQuery(dataUrl);
 
+  const tfZarrUrl = useMemo(() => {
+    const tfFile = datasetConfig?.tf_zarr_filename;
+    if (!tfFile) return zarrUrl;
+    const useSeparate =
+      Boolean(datasetConfig?.tf_in_separate_zarr) ||
+      Boolean(
+        genesData &&
+        genesData.some((g) => g.source === "tf_zarr") &&
+        !genesData.some(
+          (g) =>
+            g.source !== "tf_zarr" &&
+            (g.type === "TF" || g.original.startsWith("TF_")),
+        ),
+      );
+    return useSeparate ? `${dataUrl}/${tfFile}` : zarrUrl;
+  }, [datasetConfig, genesData, dataUrl, zarrUrl]);
+
   const tfList = useMemo(() => {
     if (!genesData) return null;
     return genesData
@@ -200,7 +217,7 @@ export default function VitessceTF({
       },
       {
         fileType: "obsFeatureMatrix.anndata.zarr",
-        url: `${zarrUrl}/`,
+        url: `${tfZarrUrl}/`,
         options: { path: "X" },
         coordinationValues: { obsType: "cell" },
       },
@@ -345,6 +362,7 @@ export default function VitessceTF({
     dataUrl,
     configB64,
     zarrUrl,
+    tfZarrUrl,
     customColors,
     dotSize,
     dynamicAnnotations,

@@ -101,9 +101,65 @@ export default function PreFilterTab({
   const [logX, setLogX] = useState(false);
   const [showMadMarkers, setShowMadMarkers] = useState(true);
   const [overlaySlides, setOverlaySlides] = useState(false);
+  const [selectedMadSample, setSelectedMadSample] = useState("__default__");
+  const [showMadTable, setShowMadTable] = useState(true);
 
   const activeHistData = histData?.[selectedSlide];
   const activeThresholds = thresholds?.[selectedSlide];
+
+  const isMadMode = Boolean(
+    activeThresholds?.threshold_method === "mad" &&
+    activeThresholds?.by_sample &&
+    typeof activeThresholds.by_sample === "object" &&
+    Object.keys(activeThresholds.by_sample).length > 0,
+  );
+
+  const madSamples = useMemo(
+    () => (isMadMode ? Object.keys(activeThresholds.by_sample).sort() : []),
+    [isMadMode, activeThresholds],
+  );
+
+  const effectiveMadSample =
+    isMadMode &&
+    selectedMadSample !== "__default__" &&
+    madSamples.includes(selectedMadSample)
+      ? selectedMadSample
+      : "__default__";
+
+  const activeSampleEntry =
+    isMadMode && effectiveMadSample !== "__default__"
+      ? activeThresholds.by_sample[effectiveMadSample]
+      : null;
+
+  const effectiveThresholds = useMemo(() => {
+    if (!activeThresholds) return null;
+    if (!activeSampleEntry?.thresholds) return activeThresholds;
+    return {
+      ...activeThresholds,
+      ...activeSampleEntry.thresholds,
+    };
+  }, [activeThresholds, activeSampleEntry]);
+
+  const activeFallbacks = useMemo(() => {
+    const fb = activeSampleEntry?.fallbacks;
+    if (!fb || typeof fb !== "object") return [];
+    return Object.entries(fb);
+  }, [activeSampleEntry]);
+
+  const anySampleHasMaxCounts = useMemo(() => {
+    if (activeThresholds?.max_counts != null) return true;
+    if (!isMadMode) return false;
+    return madSamples.some(
+      (s) => activeThresholds.by_sample[s]?.thresholds?.max_counts != null,
+    );
+  }, [activeThresholds, isMadMode, madSamples]);
+
+  const formatThresh = (v) => {
+    if (v === null || v === undefined || !Number.isFinite(Number(v)))
+      return "—";
+    const num = Number(v);
+    return Number.isInteger(num) ? String(num) : num.toFixed(1);
+  };
 
   const slideList = useMemo(
     () => (availableSlides || []).filter((s) => s !== "All"),
@@ -117,37 +173,37 @@ export default function PreFilterTab({
         title: "Total Transcripts per Cell",
         xLabel: "Transcript Counts",
         color: themeColors.primary,
-        minThresh: activeThresholds?.min_counts,
-        maxThresh: null,
+        minThresh: effectiveThresholds?.min_counts,
+        maxThresh: effectiveThresholds?.max_counts ?? null,
       },
       {
         key: "n_genes_by_counts",
         title: "Unique Genes per Cell",
         xLabel: "Unique Genes",
         color: themeColors.success,
-        minThresh: activeThresholds?.min_genes,
-        maxThresh: null,
+        minThresh: effectiveThresholds?.min_genes,
+        maxThresh: effectiveThresholds?.max_genes ?? null,
       },
       {
         key: "area",
-        title: `Cell Area (${activeThresholds?.area_col || "Area"})`,
-        xLabel: activeThresholds?.area_col || "Area",
+        title: `Cell Area (${effectiveThresholds?.area_col || "Area"})`,
+        xLabel: effectiveThresholds?.area_col || "Area",
         color: themeColors.warning,
-        minThresh: activeThresholds?.min_area,
-        maxThresh: activeThresholds?.max_area,
+        minThresh: effectiveThresholds?.min_area,
+        maxThresh: effectiveThresholds?.max_area,
       },
       {
         key: "nucleus_signal",
-        title: activeThresholds?.has_dapi
+        title: effectiveThresholds?.has_dapi
           ? "Mean DAPI Signal"
           : "Nucleus Ratio",
-        xLabel: activeThresholds?.nucleus_col || "Signal",
+        xLabel: effectiveThresholds?.nucleus_col || "Signal",
         color: themeColors.info,
-        minThresh: activeThresholds?.min_dapi,
+        minThresh: effectiveThresholds?.min_dapi,
         maxThresh: null,
       },
     ],
-    [activeThresholds],
+    [effectiveThresholds],
   );
 
   const renderCard = (card) => {
@@ -366,6 +422,178 @@ export default function PreFilterTab({
           )}
         </div>
       </div>
+
+      {/* PR #13 Per-Sample MAD Thresholds Inspector (only shown when threshold_method === "mad" && by_sample exists) */}
+      {isMadMode && (
+        <div className="bg-panel p-4 border border-borderLight rounded shadow-sm flex flex-col gap-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-semibold">
+                Per-Sample MAD QC ({activeThresholds.mad_multiplier ?? 3}× raw
+                MAD)
+              </span>
+              <span className="text-textMuted">
+                Min cells/sample:{" "}
+                <b>{activeThresholds.min_sample_cells_for_mad ?? 10}</b>
+                {activeThresholds.sample_key && (
+                  <>
+                    {" "}
+                    · Grouping: <code>{activeThresholds.sample_key}</code>
+                  </>
+                )}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-1.5 font-medium text-textMain">
+                <span className="text-textMuted">Cutoff overlay:</span>
+                <select
+                  value={effectiveMadSample}
+                  onChange={(e) => setSelectedMadSample(e.target.value)}
+                  className="border border-borderMain rounded px-2 py-1 bg-panel text-textMain text-xs outline-none focus:border-primary"
+                >
+                  <option value="__default__">Configured Hard Defaults</option>
+                  {madSamples.map((s) => {
+                    const hasFb =
+                      activeThresholds.by_sample[s]?.fallbacks &&
+                      Object.keys(activeThresholds.by_sample[s].fallbacks)
+                        .length > 0;
+                    return (
+                      <option key={s} value={s}>
+                        {s}
+                        {hasFb ? " (fallback)" : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+
+              <button
+                type="button"
+                onClick={() => setShowMadTable((prev) => !prev)}
+                className="px-2.5 py-1 rounded border border-borderMain text-textMain hover:bg-app transition font-medium"
+              >
+                {showMadTable ? "Hide" : "Show"} Sample Table (
+                {madSamples.length})
+              </button>
+            </div>
+          </div>
+
+          {activeFallbacks.length > 0 && (
+            <div className="px-3 py-2 rounded border border-warning/40 bg-warning/10 text-textMain flex flex-col gap-1">
+              <div className="font-semibold text-warning-dark">
+                Fallback notice for {effectiveMadSample}:
+              </div>
+              <ul className="list-disc list-inside text-textMuted">
+                {activeFallbacks.map(([metric, reason]) => (
+                  <li key={metric}>
+                    <code className="text-textMain font-semibold">
+                      {metric}
+                    </code>
+                    : {String(reason)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {showMadTable && (
+            <div className="overflow-x-auto max-h-52 border border-borderLight rounded">
+              <table className="w-full text-left border-collapse text-[11px]">
+                <thead className="bg-app text-textMuted sticky top-0 border-b border-borderLight">
+                  <tr>
+                    <th className="py-1.5 px-2.5 font-semibold">Sample</th>
+                    <th className="py-1.5 px-2 font-semibold text-right">
+                      Min Counts
+                    </th>
+                    {anySampleHasMaxCounts && (
+                      <th className="py-1.5 px-2 font-semibold text-right">
+                        Max Counts
+                      </th>
+                    )}
+                    <th className="py-1.5 px-2 font-semibold text-right">
+                      Min Genes
+                    </th>
+                    <th className="py-1.5 px-2 font-semibold text-right">
+                      Min Area
+                    </th>
+                    <th className="py-1.5 px-2 font-semibold text-right">
+                      Max Area
+                    </th>
+                    {activeThresholds?.has_dapi && (
+                      <th className="py-1.5 px-2 font-semibold text-right">
+                        Min DAPI
+                      </th>
+                    )}
+                    <th className="py-1.5 px-2.5 font-semibold">Fallbacks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {madSamples.map((s) => {
+                    const entry = activeThresholds.by_sample[s] || {};
+                    const t = entry.thresholds || {};
+                    const fbs = entry.fallbacks
+                      ? Object.entries(entry.fallbacks)
+                      : [];
+                    const isSelected = effectiveMadSample === s;
+                    return (
+                      <tr
+                        key={s}
+                        onClick={() =>
+                          setSelectedMadSample(isSelected ? "__default__" : s)
+                        }
+                        className={`border-b border-borderLight cursor-pointer transition ${
+                          isSelected
+                            ? "bg-primary/10 font-semibold"
+                            : "hover:bg-app/70"
+                        }`}
+                      >
+                        <td className="py-1.5 px-2.5 text-textMain">{s}</td>
+                        <td className="py-1.5 px-2 text-right font-mono">
+                          {formatThresh(t.min_counts)}
+                        </td>
+                        {anySampleHasMaxCounts && (
+                          <td className="py-1.5 px-2 text-right font-mono">
+                            {formatThresh(t.max_counts)}
+                          </td>
+                        )}
+                        <td className="py-1.5 px-2 text-right font-mono">
+                          {formatThresh(t.min_genes)}
+                        </td>
+                        <td className="py-1.5 px-2 text-right font-mono">
+                          {formatThresh(t.min_area)}
+                        </td>
+                        <td className="py-1.5 px-2 text-right font-mono">
+                          {formatThresh(t.max_area)}
+                        </td>
+                        {activeThresholds?.has_dapi && (
+                          <td className="py-1.5 px-2 text-right font-mono">
+                            {formatThresh(t.min_dapi)}
+                          </td>
+                        )}
+                        <td className="py-1.5 px-2.5 text-textMuted">
+                          {fbs.length > 0 ? (
+                            <span
+                              className="px-1.5 py-0.5 rounded bg-warning/15 text-warning-dark font-medium"
+                              title={fbs
+                                .map(([k, v]) => `${k}: ${v}`)
+                                .join("; ")}
+                            >
+                              {fbs.map(([k]) => k).join(", ")}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {cards.map(renderCard)}

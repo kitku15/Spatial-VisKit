@@ -95,13 +95,15 @@ export default function InsightSpatialAndMarkers({
   // Extract Top 10 biological marker genes (filtering out SystemControl / Negative probes)
   const topMarkers = useMemo(() => {
     if (!clusterDe?.names?.length) return [];
-    const { names, logfoldchanges = [], pvals_adj = [] } = clusterDe;
+    const { names } = clusterDe;
+    const lfcArr = clusterDe.logfc ?? clusterDe.logfoldchanges ?? [];
+    const pvalArr = clusterDe.pvals ?? clusterDe.pvals_adj ?? [];
     const out = [];
     for (let i = 0; i < names.length && out.length < 10; i++) {
       const gene = String(names[i] || "");
       if (!gene || CONTROL_PROBE_RE.test(gene)) continue;
-      const lfc = Number(logfoldchanges[i]);
-      const padj = Number(pvals_adj[i]);
+      const lfc = Number(lfcArr[i]);
+      const padj = Number(pvalArr[i]);
       out.push({
         gene,
         lfc: Number.isFinite(lfc) ? lfc : null,

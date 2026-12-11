@@ -244,8 +244,7 @@ export default function VitessceViewer({
     if (!dataUrl || !appliedFilters.slide || !appliedFilters.sample)
       return null;
 
-    // Bypass the backend's "false" flag and forcefully render the Polygon layout
-    const hasSegmentations = true;
+    const hasSegmentations = datasetConfig?.has_segmentations ?? true;
     const spatialEmbeddingKey = `obsm/${spatialKey}`;
     const isFiltered =
       appliedFilters.slide !== "All" || appliedFilters.sample !== "All";
@@ -539,6 +538,7 @@ export default function VitessceViewer({
     dynamicAnnotations,
     extraObsSets,
     spatialKey,
+    datasetConfig?.has_segmentations,
     zarrUrl,
     dataUrl,
     configB64,
