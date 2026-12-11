@@ -27,6 +27,8 @@ class DataStore:
         self.zarr_store: zarr.Group | None = None
         self.obs_df: pd.DataFrame | None = None
         self.var_df: pd.DataFrame | None = None
+        self._obsm_cache: dict[str, object] = {}
+        self._obsm_lock = threading.Lock()
 
         # Configuration Settings
         self.slide_col: str | None = None
@@ -226,6 +228,26 @@ class DataStore:
                 .astype(str)
                 .apply(lambda x: f"Slide_{x}" if x.isdigit() else x)
             )
+
+    def get_obsm(self, key: str):
+        """Return a cached 2D obsm array from the Zarr store (fetching once over HTTP)."""
+        if self.zarr_store is None or not key:
+            return None
+        clean_key = key[5:] if key.startswith("obsm/") else key
+        cached = self._obsm_cache.get(clean_key)
+        if cached is not None:
+            return cached
+        with self._obsm_lock:
+            cached = self._obsm_cache.get(clean_key)
+            if cached is not None:
+                return cached
+            try:
+                arr = self.zarr_store["obsm"][clean_key][:]
+                self._obsm_cache[clean_key] = arr
+                return arr
+            except Exception as e:
+                logger.warning(f"Failed to load obsm/{clean_key}: {e}")
+                return None
 
     def _populate_metadata(self) -> None:
         # If we successfully loaded extra_obs_sets from the cloud config, don't overwrite them

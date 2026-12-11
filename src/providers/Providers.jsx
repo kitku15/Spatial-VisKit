@@ -14,6 +14,7 @@ import {
   ViewerContext,
   useDataset,
 } from "./viewerContext";
+import { SelectionProvider } from "./selectionContext";
 
 // Resolve ?data=&config=&mode=&title= (the "BYOD" model), persisting to
 // sessionStorage so the params survive navigation that drops the query string.
@@ -173,9 +174,11 @@ function DatasetGate({ children }) {
   if (!dataUrl) return <ByodLanding />;
   return (
     <UIProvider>
-      <ViewerStateProvider dataUrl={dataUrl} configB64={configB64}>
-        <Shell>{children}</Shell>
-      </ViewerStateProvider>
+      <SelectionProvider dataUrl={dataUrl}>
+        <ViewerStateProvider dataUrl={dataUrl} configB64={configB64}>
+          <Shell>{children}</Shell>
+        </ViewerStateProvider>
+      </SelectionProvider>
     </UIProvider>
   );
 }

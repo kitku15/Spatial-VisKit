@@ -8,7 +8,7 @@ import scipy.sparse as sp
 import zarr
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 import hashlib
 import json
@@ -16,17 +16,49 @@ import asyncio
 import base64
 import requests
 import urllib3
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from cachetools import TTLCache
 import gseapy as gp
 
+from pydantic import BaseModel
 from store import store_manager
-from schemas import ExportRequest, GSEARequest
+from schemas import (
+    ExportRequest,
+    ExportPreviewRequest,
+    GSEARequest,
+    QCExportIdsRequest,
+)
+from export_utils import (
+    get_export_schema,
+    compute_export_preview,
+    build_export_dataframe,
+    iter_chunked_delimited,
+)
+from qc import (
+    compute_qc_summary,
+    compute_qc_interactive,
+    compute_qc_genes,
+    evaluate_qc_export_ids,
+    resolve_columns,
+)
+from composition import compute_diff_abundance, compute_composition_spatial
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # Cache up to 50 unique queries for 1 hour to prevent redundant calculations
 gsea_cache = TTLCache(maxsize=50, ttl=3600)
+qc_summary_cache = TTLCache(maxsize=64, ttl=3600)
+qc_interactive_cache = TTLCache(maxsize=16, ttl=3600)
+qc_genes_cache = TTLCache(maxsize=32, ttl=3600)
+comp_extra_cache = TTLCache(maxsize=16, ttl=3600)
+comp_diff_cache = TTLCache(maxsize=64, ttl=3600)
+comp_spatial_cache = TTLCache(maxsize=16, ttl=3600)
+export_schema_cache = TTLCache(maxsize=16, ttl=3600)
+vitessce_csv_cache = TTLCache(maxsize=64, ttl=3600)
+vitessce_seg_cache = TTLCache(maxsize=4, ttl=1800)
+spatial_ccc_cache = TTLCache(maxsize=32, ttl=3600)
+obs_num_cache = TTLCache(maxsize=64, ttl=3600)
+figure_data_cache = TTLCache(maxsize=24, ttl=1800)
 # Process pool isolates heavy computation from the async event loop
 executor = ProcessPoolExecutor(max_workers=2)
 
@@ -66,7 +98,7 @@ def _run_gsea_task(params_dict, data_url):
 
     res_df = pre_res.res2d
     if res_df.empty:
-        return []
+        return {"table": [], "network": {"nodes": [], "edges": []}}
 
     padj = params_dict["padj_threshold"]
     nes_thresh = params_dict["nes_threshold"]
@@ -163,6 +195,263 @@ def _get_effective_config(store, config_b64: str = None) -> dict:
         except Exception as e:
             logger.warning(f"Failed to parse config_b64: {e}")
     return base_cfg
+
+
+@app.get("/api/qc/summary")
+def get_qc_summary(data_url: str, slide: str = "All", config_b64: str = None):
+    cache_key = (data_url.rstrip("/"), slide or "All", config_b64 or "")
+    cached = qc_summary_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    summary = compute_qc_summary(store, eff_cfg, slide=slide or "All")
+    qc_summary_cache[cache_key] = summary
+    return summary
+
+
+@app.get("/api/composition/extra")
+def get_composition_extra(data_url: str, config_b64: str = None):
+    """Lightweight extra columns for /composition: cell area (for cells/mm²)
+    and low-cardinality integer spatial/niche columns (e.g., fov, spatial_microenvironment)
+    not included in /api/obs."""
+    cache_key = (data_url.rstrip("/"), config_b64 or "")
+    cached = comp_extra_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    obs_df = store.obs_df
+    resolved = resolve_columns(obs_df)
+
+    # 1. Resolve per-cell area in um² (rounded to 1 decimal for compact JSON)
+    area_col = resolved.get("area_um2")
+    area_um2 = None
+    area_unit = "µm²"
+    if area_col and area_col in obs_df.columns:
+        arr = (
+            pd.to_numeric(obs_df[area_col], errors="coerce")
+            .fillna(0.0)
+            .to_numpy(dtype=np.float64)
+        )
+        area_um2 = np.round(arr, 1).tolist()
+        if area_col.lower() == "area":
+            area_unit = "px²"
+
+    # 2. Include low-cardinality integer spatial/grouping columns skipped by /api/obs
+    extra_cols: dict[str, list[str]] = {}
+    candidate_names = {"fov", "spatial_microenvironment"}
+    for item in eff_cfg.get("extra_obs_sets") or []:
+        path = str(item.get("path", ""))
+        if path.startswith("obs/"):
+            candidate_names.add(path[4:])
+
+    for col in obs_df.columns:
+        if col in candidate_names or col.lower() in {"fov", "spatial_microenvironment"}:
+            if (
+                obs_df[col].dtype not in ["category", "object"]
+                and obs_df[col].nunique() < 200
+            ):
+                extra_cols[col] = obs_df[col].fillna("Unknown").astype(str).tolist()
+
+    payload = {
+        "area_col": area_col,
+        "area_unit": area_unit,
+        "area_um2": area_um2,
+        "extra_cols": extra_cols,
+    }
+    comp_extra_cache[cache_key] = payload
+    return payload
+
+
+@app.get("/api/composition/diff_abundance")
+def get_composition_diff_abundance(
+    data_url: str,
+    group_col: str,
+    group_a: str,
+    group_b: str,
+    breakdown_col: str,
+    filter_col: str = "None",
+    filter_val: str = "",
+    replicate_col: str = "",
+    config_b64: str = None,
+):
+    cache_key = (
+        data_url.rstrip("/"),
+        group_col,
+        group_a,
+        group_b,
+        breakdown_col,
+        filter_col or "None",
+        filter_val or "",
+        replicate_col or "",
+        config_b64 or "",
+    )
+    cached = comp_diff_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    payload = compute_diff_abundance(
+        store,
+        eff_cfg,
+        group_col=group_col,
+        group_a=group_a,
+        group_b=group_b,
+        breakdown_col=breakdown_col,
+        filter_col=filter_col or "None",
+        filter_val=filter_val or "",
+        replicate_col=replicate_col or "",
+    )
+    comp_diff_cache[cache_key] = payload
+    return payload
+
+
+@app.get("/api/composition/spatial")
+def get_composition_spatial(
+    data_url: str,
+    slide: str = "",
+    embedding: str = "",
+    config_b64: str = None,
+):
+    cache_key = (
+        data_url.rstrip("/"),
+        slide or "",
+        embedding or "",
+        config_b64 or "",
+    )
+    cached = comp_spatial_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    payload = compute_composition_spatial(
+        store, eff_cfg, slide=slide or "", embedding=embedding or ""
+    )
+    comp_spatial_cache[cache_key] = payload
+    return payload
+
+
+class RelabelExportRequest(BaseModel):
+    source_col: str
+    new_col_name: str = "relabeled_annotation"
+    mapping: dict[str, str] = {}
+
+
+@app.post("/api/annotation/export_relabel")
+def post_annotation_export_relabel(
+    req: RelabelExportRequest,
+    data_url: str,
+):
+    """Stream cell_annotations.csv mapping cell_id + source_col -> new biological labels."""
+    store = _get_store(data_url)
+    df = store.obs_df
+    if df is None or req.source_col not in df.columns:
+        raise HTTPException(
+            status_code=400, detail=f"Column '{req.source_col}' not found in dataset."
+        )
+
+    orig_vals = df[req.source_col].fillna("Unknown").astype(str)
+    mapped_vals = orig_vals.map(lambda v: req.mapping.get(v, v) or v)
+    out_df = pd.DataFrame(
+        {
+            "cell_id": df.index.astype(str),
+            req.source_col: orig_vals.to_numpy(),
+            req.new_col_name or "relabeled_annotation": mapped_vals.to_numpy(),
+        }
+    )
+    csv_bytes = out_df.to_csv(index=False).encode("utf-8")
+    return StreamingResponse(
+        io.BytesIO(csv_bytes),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="cell_annotations.csv"'},
+    )
+
+
+@app.get("/api/qc/genes")
+def get_qc_genes(data_url: str, config_b64: str = None):
+    cache_key = (data_url.rstrip("/"), config_b64 or "")
+    cached = qc_genes_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    payload = compute_qc_genes(store, eff_cfg)
+    qc_genes_cache[cache_key] = payload
+    return payload
+
+
+@app.get("/api/qc/interactive")
+def get_qc_interactive(
+    data_url: str,
+    slide: str = "All",
+    n: str = "",
+    r: str = "",
+    embedding: str = "",
+    config_b64: str = None,
+):
+    cache_key = (
+        data_url.rstrip("/"),
+        slide or "All",
+        n or "",
+        r or "",
+        embedding or "",
+        config_b64 or "",
+    )
+    cached = qc_interactive_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    payload = compute_qc_interactive(
+        store,
+        eff_cfg,
+        slide=slide or "All",
+        n=n or "",
+        r=r or "",
+        embedding=embedding or "",
+    )
+    qc_interactive_cache[cache_key] = payload
+    return payload
+
+
+@app.post("/api/qc/export_ids")
+def post_qc_export_ids(
+    req: QCExportIdsRequest,
+    data_url: str,
+    config_b64: str = None,
+):
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    result = evaluate_qc_export_ids(store, eff_cfg, req)
+
+    if req.format == "json":
+        payload = json.dumps(result, indent=2)
+        return StreamingResponse(
+            io.BytesIO(payload.encode("utf-8")),
+            media_type="application/json",
+            headers={
+                "Content-Disposition": f'attachment; filename="qc_{req.mode}_cells.json"'
+            },
+        )
+
+    buf = io.StringIO()
+    buf.write("cell_id\n")
+    for cid in result["cell_ids"]:
+        buf.write(f"{cid}\n")
+    return StreamingResponse(
+        io.BytesIO(buf.getvalue().encode("utf-8")),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="qc_{req.mode}_cells.csv"'
+        },
+    )
 
 
 @app.get("/api/metadata")
@@ -325,12 +614,11 @@ def get_locations(data_url: str, config_b64: str = None):
         raise HTTPException(
             status_code=500, detail="No spatial coordinates found in obsm."
         )
-    if spatial_key not in store.zarr_store["obsm"]:
+    coords = store.get_obsm(spatial_key)
+    if coords is None:
         raise HTTPException(
             status_code=500, detail=f"Key {spatial_key} not found in obsm."
         )
-
-    coords = store.zarr_store["obsm"][spatial_key][:]
 
     slide_col = eff_cfg.get("slide_col")
     sample_col = eff_cfg.get("sample_col")
@@ -439,75 +727,62 @@ def get_sankey(col_a: str, col_b: str, data_url: str):
     return {"nodes": nodes, "links": links}
 
 
-@app.post("/api/export")
-def export_data(req: ExportRequest, data_url: str):
+@app.get("/api/export/schema")
+def get_export_schema_endpoint(data_url: str, config_b64: str = None):
+    cache_key = (data_url.rstrip("/"), config_b64 or "")
+    cached = export_schema_cache.get(cache_key)
+    if cached is not None:
+        return cached
     store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    payload = get_export_schema(store, eff_cfg)
+    export_schema_cache[cache_key] = payload
+    return payload
 
-    mask = pd.Series(True, index=store.obs_df.index)
-    for f in req.filters:
-        if f.column in store.obs_df.columns:
-            mask = mask & (store.obs_df[f.column].astype(str) == f.value)
 
-    if req.lasso_cells:
-        mask = mask & store.obs_df.index.isin(req.lasso_cells)
+@app.post("/api/export/preview")
+def post_export_preview(
+    req: ExportPreviewRequest, data_url: str, config_b64: str = None
+):
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    return compute_export_preview(store, eff_cfg, req)
 
-    filtered_obs = store.obs_df[mask].copy()
-    if filtered_obs.empty:
+
+@app.post("/api/export")
+def export_data(req: ExportRequest, data_url: str, config_b64: str = None):
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+
+    out_df = build_export_dataframe(store, eff_cfg, req)
+    if out_df.empty:
         raise HTTPException(status_code=400, detail="No cells match the given filters.")
 
-    valid_cols = [c for c in req.obs_columns if c in filtered_obs.columns]
-    filtered_obs = filtered_obs[valid_cols].copy()
+    fmt = (req.format or "csv").lower()
+    prefix = "spatial_pseudobulk" if req.pseudobulk_col else "spatial_export"
 
-    if req.genes:
-        row_indices = np.where(mask)[0]
-        X_group = store.zarr_store["X"]
+    if fmt == "parquet":
+        buf = io.BytesIO()
+        out_df.to_parquet(buf, index=True, engine="pyarrow")
+        buf.seek(0)
+        return Response(
+            content=buf.getvalue(),
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": f'attachment; filename="{prefix}.parquet"'},
+        )
 
-        for gene in req.genes:
-            if gene in store.var_df.index:
-                gene_idx = store.var_df.index.get_loc(gene)
-                if isinstance(gene_idx, slice):
-                    gene_idx = gene_idx.start
-                elif isinstance(gene_idx, np.ndarray):
-                    gene_idx = np.where(gene_idx)[0][0]
-                else:
-                    gene_idx = int(gene_idx)
+    if fmt == "tsv":
+        return StreamingResponse(
+            iter_chunked_delimited(out_df, sep="\t", chunk_size=5000),
+            media_type="text/tab-separated-values",
+            headers={"Content-Disposition": f'attachment; filename="{prefix}.tsv"'},
+        )
 
-                if isinstance(X_group, zarr.Group) and "data" in X_group:
-                    encoding = X_group.attrs.get("encoding-type", "")
-                    if "csc" in encoding:
-                        indptr, indices, data = (
-                            X_group["indptr"],
-                            X_group["indices"],
-                            X_group["data"],
-                        )
-                        start, end = int(indptr[gene_idx]), int(indptr[gene_idx + 1])
-
-                        dense_col = np.zeros(len(store.obs_df), dtype=np.float32)
-                        if start < end:
-                            dense_col[indices[start:end]] = data[start:end]
-                        filtered_obs[f"Expr_{gene}"] = dense_col[row_indices]
-                    else:
-                        sparse_mat = sp.csr_matrix(
-                            (
-                                X_group["data"][:],
-                                X_group["indices"][:],
-                                X_group["indptr"][:],
-                            ),
-                            shape=(len(store.obs_df), len(store.var_df)),
-                        )
-                        col_data = sparse_mat[:, gene_idx].toarray().flatten()
-                        filtered_obs[f"Expr_{gene}"] = col_data[row_indices]
-                else:
-                    col_data = X_group[:, gene_idx]
-                    filtered_obs[f"Expr_{gene}"] = col_data[row_indices]
-
-    stream = io.StringIO()
-    filtered_obs.to_csv(stream)
-    stream.seek(0)
-
-    response = StreamingResponse(iter([stream.getvalue()]), media_type="text/csv")
-    response.headers["Content-Disposition"] = "attachment; filename=spatial_export.csv"
-    return response
+    return StreamingResponse(
+        iter_chunked_delimited(out_df, sep=",", chunk_size=5000),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{prefix}.csv"'},
+    )
 
 
 @app.post("/api/gsea")
@@ -530,3 +805,520 @@ async def run_gsea_endpoint(req: GSEARequest, data_url: str):
     except Exception as e:
         logger.error(f"GSEA Error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+def _get_filtered_cell_mask(
+    store, eff_cfg: dict, slide: str = "All", sample: str = "All"
+) -> np.ndarray:
+    """Boolean mask of rows in store.obs_df matching the requested slide/sample filter."""
+    obs_df = store.obs_df
+    mask = np.ones(len(obs_df), dtype=bool)
+    slide_col = eff_cfg.get("slide_col")
+    sample_col = eff_cfg.get("sample_col")
+
+    if slide and slide != "All" and slide_col and slide_col in obs_df.columns:
+        mask &= obs_df[slide_col].astype(str).to_numpy() == str(slide)
+    if sample and sample != "All" and sample_col and sample_col in obs_df.columns:
+        mask &= obs_df[sample_col].astype(str).to_numpy() == str(sample)
+    return mask
+
+
+def _coords_to_csv_bytes(obs_ids, coords: np.ndarray, col_x: str, col_y: str) -> bytes:
+    """Serialize (obs_id, x, y) into compact CSV bytes for Vitessce CsvLoader."""
+    x_vals = np.round(np.asarray(coords[:, 0], dtype=np.float64), 3)
+    y_vals = np.round(np.asarray(coords[:, 1], dtype=np.float64), 3)
+    df = pd.DataFrame({"obs_id": obs_ids, col_x: x_vals, col_y: y_vals})
+    return df.to_csv(index=False).encode("utf-8")
+
+
+@app.get("/api/obs/numeric_column")
+def get_obs_numeric_column(
+    data_url: str,
+    col: str,
+    group_col: str = "",
+    slide: str = "All",
+    sample: str = "All",
+    config_b64: str = None,
+):
+    """Return grouped single-cell values for a numeric /obs column (e.g. Sig_*)."""
+    cache_key = (
+        data_url.rstrip("/"),
+        col,
+        group_col or "",
+        slide or "All",
+        sample or "All",
+        config_b64 or "",
+    )
+    cached = obs_num_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    obs_df = store.obs_df
+
+    if col not in obs_df.columns:
+        raise HTTPException(status_code=404, detail=f"Column '{col}' not found in /obs")
+
+    mask = _get_filtered_cell_mask(store, eff_cfg, slide=slide, sample=sample)
+    sub_df = obs_df.loc[mask]
+
+    resolved_group = group_col
+    if not resolved_group or resolved_group not in sub_df.columns:
+        resolved_group = eff_cfg.get("primary_annotation")
+        if not resolved_group or resolved_group not in sub_df.columns:
+            resolved_group = next(
+                (
+                    c
+                    for c in sub_df.columns
+                    if "leiden" in c.lower() or "celltype" in c.lower()
+                ),
+                "",
+            )
+
+    vals = pd.to_numeric(sub_df[col], errors="coerce").to_numpy(dtype=np.float64)
+    valid_mask = np.isfinite(vals)
+    groups_out = {}
+
+    if resolved_group and resolved_group in sub_df.columns:
+        g_series = sub_df[resolved_group].fillna("Unknown").astype(str).to_numpy()
+        for g_name in sorted(set(g_series[valid_mask])):
+            g_vals = vals[valid_mask & (g_series == g_name)]
+            if len(g_vals) == 0:
+                continue
+            # Cap per-group points to 4,000 with deterministic stride for crisp browser violins
+            if len(g_vals) > 4000:
+                step = max(1, len(g_vals) // 4000)
+                g_vals = g_vals[::step]
+            groups_out[g_name] = {
+                "values": np.round(g_vals, 4).tolist(),
+                "n": int(np.sum(valid_mask & (g_series == g_name))),
+                "median": round(float(np.median(g_vals)), 4),
+                "mean": round(float(np.mean(g_vals)), 4),
+            }
+    else:
+        g_vals = vals[valid_mask]
+        if len(g_vals) > 4000:
+            step = max(1, len(g_vals) // 4000)
+            g_vals = g_vals[::step]
+        groups_out["All"] = {
+            "values": np.round(g_vals, 4).tolist(),
+            "n": int(np.sum(valid_mask)),
+            "median": round(float(np.median(g_vals)), 4) if len(g_vals) else 0.0,
+            "mean": round(float(np.mean(g_vals)), 4) if len(g_vals) else 0.0,
+        }
+
+    payload = {
+        "col": col,
+        "group_col": resolved_group,
+        "groups": groups_out,
+    }
+    obs_num_cache[cache_key] = payload
+    return payload
+
+
+@app.get("/api/spatial_ccc/summary")
+def get_spatial_ccc_summary(
+    data_url: str,
+    slide: str = "All",
+    sample: str = "All",
+    config_b64: str = None,
+):
+    """Rank all LR_* and CCC_* spatial interaction columns in RAM with per-cluster means."""
+    cache_key = (
+        data_url.rstrip("/"),
+        slide or "All",
+        sample or "All",
+        config_b64 or "",
+    )
+    cached = spatial_ccc_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    obs_df = store.obs_df
+
+    mask = _get_filtered_cell_mask(store, eff_cfg, slide=slide, sample=sample)
+    sub_df = obs_df.loc[mask]
+    n_cells = int(len(sub_df))
+
+    # Pick cluster column for per-cluster enrichment breakdown
+    cluster_col = eff_cfg.get("primary_annotation")
+    if not cluster_col or cluster_col not in sub_df.columns:
+        cluster_col = next(
+            (
+                c
+                for c in sub_df.columns
+                if "leiden" in c.lower() or "celltype" in c.lower()
+            ),
+            None,
+        )
+    cluster_series = (
+        sub_df[cluster_col].fillna("Unknown").astype(str)
+        if (cluster_col and cluster_col in sub_df.columns and n_cells > 0)
+        else None
+    )
+
+    target_cols = [
+        c for c in obs_df.columns if c.startswith("LR_") or c.startswith("CCC_")
+    ]
+
+    items = []
+    for col in target_cols:
+        is_lr = col.startswith("LR_")
+        arr = pd.to_numeric(sub_df[col], errors="coerce").to_numpy(dtype=np.float64)
+        valid = arr[np.isfinite(arr)]
+        if len(valid) == 0:
+            continue
+
+        mean_val = float(np.mean(valid))
+        p95_val = float(np.percentile(valid, 95))
+        pct_pos = float(np.mean(valid > 0) * 100.0)
+
+        cluster_means = {}
+        top_cluster = ""
+        if cluster_series is not None:
+            grp = pd.Series(arr, index=sub_df.index).groupby(cluster_series).mean()
+            cluster_means = {
+                str(k): round(float(v), 4) for k, v in grp.items() if np.isfinite(v)
+            }
+            if cluster_means:
+                top_cluster = max(cluster_means.items(), key=lambda kv: kv[1])[0]
+
+        ligand, receptor = None, None
+        if is_lr:
+            parts = col[3:].split("^")
+            ligand = parts[0] if len(parts) > 0 else None
+            receptor = parts[1] if len(parts) > 1 else None
+
+        items.append(
+            {
+                "id": col,
+                "type": "LR" if is_lr else "CCC",
+                "label": col[3:].replace("^", " → ")
+                if is_lr
+                else col.replace("CCC_", "NMF "),
+                "ligand": ligand,
+                "receptor": receptor,
+                "mean_score": round(mean_val, 4),
+                "p95_score": round(p95_val, 4),
+                "pct_positive": round(pct_pos, 2),
+                "top_cluster": top_cluster,
+                "cluster_means": cluster_means,
+            }
+        )
+
+    items.sort(key=lambda x: x["mean_score"], reverse=True)
+    payload = {
+        "n_cells": n_cells,
+        "cluster_col": cluster_col,
+        "items": items,
+    }
+    spatial_ccc_cache[cache_key] = payload
+    return payload
+
+
+@app.get("/api/vitessce/figure_data")
+def get_vitessce_figure_data(
+    data_url: str,
+    slide: str = "All",
+    sample: str = "All",
+    embedding: str = "X_umap",
+    label_col: str = "",
+    gene: str = "",
+    config_b64: str = None,
+):
+    """Return index-aligned coords, labels, cell IDs, and optional gene expression for High-DPI Canvas2D export."""
+    emb_key = embedding[5:] if embedding.startswith("obsm/") else embedding
+    cache_key = (
+        data_url.rstrip("/"),
+        slide or "All",
+        sample or "All",
+        emb_key,
+        label_col or "",
+        gene or "",
+        config_b64 or "",
+    )
+    cached = figure_data_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    obs_df = store.obs_df
+
+    mask = _get_filtered_cell_mask(store, eff_cfg, slide=slide, sample=sample)
+    row_idx = np.flatnonzero(mask)
+    cell_ids = obs_df.index.astype(str).to_numpy()[row_idx].tolist()
+
+    spatial_key = eff_cfg.get("spatial_key") or "global"
+    sp_coords = store.get_obsm(spatial_key)
+    x_list, y_list = [], []
+    if sp_coords is not None and len(sp_coords) == len(obs_df):
+        x_list = np.round(
+            np.asarray(sp_coords[row_idx, 0], dtype=np.float64), 2
+        ).tolist()
+        y_list = np.round(
+            np.asarray(sp_coords[row_idx, 1], dtype=np.float64), 2
+        ).tolist()
+
+    emb_coords = store.get_obsm(emb_key)
+    ux_list, uy_list = [], []
+    if emb_coords is not None and len(emb_coords) == len(obs_df):
+        ux_list = np.round(
+            np.asarray(emb_coords[row_idx, 0], dtype=np.float64), 4
+        ).tolist()
+        uy_list = np.round(
+            np.asarray(emb_coords[row_idx, 1], dtype=np.float64), 4
+        ).tolist()
+
+    labels = None
+    if label_col and label_col in obs_df.columns:
+        labels = obs_df[label_col].iloc[row_idx].fillna("Unknown").astype(str).tolist()
+
+    expr_list = None
+    expr_min = 0.0
+    expr_max = 1.0
+    if gene and store.var_df is not None and store.zarr_store is not None:
+        gene_match = None
+        if gene in store.var_df.index:
+            gene_match = gene
+        else:
+            lower_map = {str(g).lower(): g for g in store.var_df.index}
+            gene_match = lower_map.get(gene.lower())
+
+        if gene_match is not None:
+            from export_utils import _extract_gene_vectors_float32
+
+            vecs = _extract_gene_vectors_float32(store, row_idx, [gene_match])
+            col_key = f"Expr_{gene_match}"
+            if col_key in vecs:
+                arr = vecs[col_key]
+                expr_min = round(float(np.min(arr)), 4) if len(arr) else 0.0
+                expr_max = round(float(np.max(arr)), 4) if len(arr) else 1.0
+                expr_list = np.round(arr.astype(np.float64), 3).tolist()
+
+    payload = {
+        "cell_ids": cell_ids,
+        "x": x_list,
+        "y": y_list,
+        "umap_x": ux_list,
+        "umap_y": uy_list,
+        "labels": labels,
+        "expr": expr_list,
+        "expr_min": expr_min,
+        "expr_max": expr_max,
+    }
+    figure_data_cache[cache_key] = payload
+    return payload
+
+
+@app.get("/api/vitessce/obs_locations.csv")
+def get_vitessce_obs_locations_csv(
+    data_url: str,
+    slide: str = "All",
+    sample: str = "All",
+    config_b64: str = None,
+):
+    cache_key = (
+        "loc",
+        data_url.rstrip("/"),
+        slide or "All",
+        sample or "All",
+        config_b64 or "",
+    )
+    cached = vitessce_csv_cache.get(cache_key)
+    if cached is not None:
+        return Response(
+            content=cached,
+            media_type="text/csv",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    spatial_key = eff_cfg.get("spatial_key") or "global"
+    coords = store.get_obsm(spatial_key)
+    if coords is None:
+        raise HTTPException(
+            status_code=404, detail=f"Spatial key 'obsm/{spatial_key}' not found"
+        )
+
+    mask = _get_filtered_cell_mask(store, eff_cfg, slide=slide, sample=sample)
+    obs_ids = store.obs_df.index.to_numpy()[mask]
+    csv_bytes = _coords_to_csv_bytes(obs_ids, coords[mask], "x", "y")
+    vitessce_csv_cache[cache_key] = csv_bytes
+    return Response(
+        content=csv_bytes,
+        media_type="text/csv",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@app.get("/api/vitessce/obs_embedding.csv")
+def get_vitessce_obs_embedding_csv(
+    data_url: str,
+    embedding: str = "X_umap",
+    slide: str = "All",
+    sample: str = "All",
+    config_b64: str = None,
+):
+    emb_key = embedding[5:] if embedding.startswith("obsm/") else embedding
+    cache_key = (
+        "emb",
+        data_url.rstrip("/"),
+        emb_key,
+        slide or "All",
+        sample or "All",
+        config_b64 or "",
+    )
+    cached = vitessce_csv_cache.get(cache_key)
+    if cached is not None:
+        return Response(
+            content=cached,
+            media_type="text/csv",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    coords = store.get_obsm(emb_key)
+    if coords is None:
+        raise HTTPException(
+            status_code=404, detail=f"Embedding 'obsm/{emb_key}' not found"
+        )
+
+    mask = _get_filtered_cell_mask(store, eff_cfg, slide=slide, sample=sample)
+    obs_ids = store.obs_df.index.to_numpy()[mask]
+    csv_bytes = _coords_to_csv_bytes(obs_ids, coords[mask], "umap_x", "umap_y")
+    vitessce_csv_cache[cache_key] = csv_bytes
+    return Response(
+        content=csv_bytes,
+        media_type="text/csv",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@app.get("/api/vitessce/obs_segmentations.json")
+def get_vitessce_obs_segmentations_json(
+    data_url: str,
+    slide: str = "All",
+    sample: str = "All",
+    config_b64: str = None,
+):
+    """Serve slide-filtered segmentation polygons by checking R2 slide JSON first,
+    then merging per-sample segmentation JSONs for that slide (or filtering the full file)."""
+    base = data_url.rstrip("/")
+    cache_key = ("seg", base, slide or "All", sample or "All", config_b64 or "")
+    cached = vitessce_seg_cache.get(cache_key)
+    if cached is not None:
+        return Response(
+            content=cached,
+            media_type="application/json",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    headers = {"User-Agent": "Mozilla/5.0"}
+    seg_base = f"{base}/aux_data/segmentations"
+
+    # 1. If a specific sample was requested, proxy/fetch its file directly.
+    if sample and sample != "All":
+        r = requests.get(
+            f"{seg_base}/segmentations_{sample}.json",
+            headers=headers,
+            verify=False,
+            timeout=30,
+        )
+        if r.status_code == 200:
+            vitessce_seg_cache[cache_key] = r.content
+            return Response(
+                content=r.content,
+                media_type="application/json",
+                headers={"Cache-Control": "public, max-age=3600"},
+            )
+
+    # 2. If slide-only filter: try pre-built slide JSON first, then merge per-sample JSONs.
+    if slide and slide != "All":
+        slide_r = requests.get(
+            f"{seg_base}/segmentations_Slide_{slide}.json",
+            headers=headers,
+            verify=False,
+            timeout=20,
+        )
+        if slide_r.status_code == 200:
+            vitessce_seg_cache[cache_key] = slide_r.content
+            return Response(
+                content=slide_r.content,
+                media_type="application/json",
+                headers={"Cache-Control": "public, max-age=3600"},
+            )
+
+        slide_col = eff_cfg.get("slide_col")
+        sample_col = eff_cfg.get("sample_col")
+        if (
+            slide_col
+            and sample_col
+            and slide_col in store.obs_df.columns
+            and sample_col in store.obs_df.columns
+        ):
+            slide_mask = store.obs_df[slide_col].astype(str) == str(slide)
+            samples_in_slide = (
+                store.obs_df.loc[slide_mask, sample_col].astype(str).unique().tolist()
+            )
+            if samples_in_slide:
+
+                def _fetch_sample_seg(s_name: str):
+                    resp = requests.get(
+                        f"{seg_base}/segmentations_{s_name}.json",
+                        headers=headers,
+                        verify=False,
+                        timeout=30,
+                    )
+                    return resp.json() if resp.status_code == 200 else None
+
+                merged = {}
+                with ThreadPoolExecutor(
+                    max_workers=min(6, len(samples_in_slide))
+                ) as pool:
+                    for part in pool.map(_fetch_sample_seg, samples_in_slide):
+                        if isinstance(part, dict):
+                            merged.update(part)
+
+                if merged:
+                    payload = json.dumps(merged, separators=(",", ":")).encode("utf-8")
+                    vitessce_seg_cache[cache_key] = payload
+                    return Response(
+                        content=payload,
+                        media_type="application/json",
+                        headers={"Cache-Control": "public, max-age=3600"},
+                    )
+
+    # 3. Fallback: fetch full segmentations.json and filter keys by active mask.
+    full_r = requests.get(
+        f"{seg_base}/segmentations.json",
+        headers=headers,
+        verify=False,
+        timeout=60,
+    )
+    if full_r.status_code != 200:
+        raise HTTPException(
+            status_code=404, detail="Segmentation JSON not found for dataset"
+        )
+    if (slide and slide != "All") or (sample and sample != "All"):
+        mask = _get_filtered_cell_mask(store, eff_cfg, slide=slide, sample=sample)
+        keep_ids = set(store.obs_df.index.astype(str).to_numpy()[mask])
+        full_dict = full_r.json()
+        filtered_dict = {k: v for k, v in full_dict.items() if k in keep_ids}
+        payload = json.dumps(filtered_dict, separators=(",", ":")).encode("utf-8")
+    else:
+        payload = full_r.content
+
+    vitessce_seg_cache[cache_key] = payload
+    return Response(
+        content=payload,
+        media_type="application/json",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
