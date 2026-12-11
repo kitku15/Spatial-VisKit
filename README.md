@@ -2,179 +2,236 @@
 
 <img src="assets/logo_hor.svg" alt="Logo" width="600">
 
-An interactive, web-based visualization tool for exploring single cell spatial transcriptomics (ST) datasets. Built to explore ST analysis results from the **[scSpatial-Kit pipeline](https://github.com/kitku15/scST-pipeline/)**, while also allowing users to load and explore their own ST analysis results.
-
-Spatial-VisKit allows users to explore tissue maps, UMAPs, cell-cell communication, transcription factor activity, and clustering directly in their web browser. Users can also download filtered data and export plots and spatial tissue maps. More features are planned for future releases!
+An interactive, web-based visualization application for exploring single-cell spatial transcriptomics (ST) datasets (CosMx SMI & 10x Xenium). Built as the companion viewer to the **[scSpatial-Kit pipeline](https://github.com/kitku15/scST-pipeline/)**, with a **Bring-Your-Own-Data (BYOD)** HTTP(S) architecture that streams AnnData Zarr stores and precomputed analytics directly from Cloudflare R2 or any static HTTP(S) host.
 
 - [Read the documentation on the pipeline (**scSpatial-Kit**)](https://kitku15.github.io/scSpatial-Kit/)
-
 - [Read the documentation on the visualization tool (**Spatial-VisKit**)](https://kitku15.github.io/scSpatial-Kit/svk/home/)
 
 <img src="assets/demo.gif" alt="Spatial-VisKit Demo" width="800">
 
+---
+
+## 🏗️ Architecture & BYOD Hosting
+
+- **Frontend:** Next.js 14 (App Router), React 18, TanStack Query, Vitessce, Plotly, D3, and a dedicated High-DPI Canvas2D figure renderer.
+- **Backend:** FastAPI (`backend/`) streaming Zarr stores over HTTP(S) via `fsspec` + `zarr.open_consolidated` (with automatic fallback to `zarr.open`), serving on-demand QC, differential abundance, gene expression, Vitessce proxies, fGSEA, and streaming CSV/TSV/Parquet exports.
+- **BYOD URL Loading:** Pass any HTTP(S) Module 10 bundle URL via query parameters:
+  ```text
+  http://localhost:5173/interactive?data=https://<bucket-domain>/<dataset_prefix>
+  ```
+  Optional query parameters: `&mode=full|lite`, `&title=<Custom Title>`, and `&config=<base64-json>` (also configurable interactively via the **Dataset Settings** modal).
+
+---
+
+## 🚀 Quick Start
+
+### Option 1: Docker Compose (Recommended)
+
+```bash
+# Production standalone build (Frontend: http://localhost:5173, Backend: http://localhost:8000)
+docker compose up --build
+
+# Development mode with hot-reload
+FRONTEND_TARGET=dev docker compose up --build
+```
+
+### Option 2: Local Development
+
+```bash
+# 1. Start the FastAPI backend (port 8000)
+cd backend
+pip install -r requirements.txt
+uvicorn main:app --host 127.0.0.1 --port 8000
+
+# 2. In a second terminal, start the Next.js frontend (port 5173)
+npm install
+npm run dev
+```
+
+Next.js proxies `/api/*` requests to `BACKEND_INTERNAL_URL` (default `http://127.0.0.1:8000`).
+
+---
+
 ## 🎨 Features
 
-### Explore
+### Explore (Lite & Full Mode)
 
 <details>
-<summary>Interactive Explorer</summary>
+<summary>Interactive Explorer (<code>/interactive</code>)</summary>
 
-The main tab for exploring your dataset.
+The main workspace for exploring your spatial transcriptomics dataset.
 
-- **Side-by-Side Views:** Explore the physical spatial distribution of your tissue alongside the UMAP/PCA embeddings.
-- **Dynamic Coloring:** Color cells by clusters, cell type annotations, or any other metadata.
-- **Gene Expression:** Search for any gene in the dataset to visualize expression on spatial coordinates and UMAP (based on values in adata.X)
-- **Label Composition:** Click any slice in the bottom-right composition pie chart to isolate and highlight only that specific cell type in the spatial and UMAP maps. The pie chart shows the compositions of each label based on which slide/sample is selected.
-- **Lasso Tool:** Select cells in either the spatial plot or embedding, with the selected cells highlighted simultaneously in both views.
-- **Download Tissue/UMAP plots:** Customize the tissue map or UMAP view, including the background, and download the current view as a PNG image.
+- **Side-by-Side Views:** Explore physical tissue coordinates (with cell segmentation polygons when `has_segmentations` is enabled) alongside UMAP/PCA embeddings.
+- **Dynamic Clustering & Metadata:** Switch across Leiden/clustering `n_neighbors` and `resolution` sweeps, cell type annotations, spatial microenvironments, or GeoJSON ROI columns (`roi_class`, `roi_biopsy_id`).
+- **Gene Expression:** Search any gene in `adata.X` to overlay expression on spatial and UMAP views.
+- **Synced Composition Pie Chart:** Click any slice to isolate and highlight that category across both spatial and embedding maps.
+- **Lasso Selection:** Select cells in either view and carry the selection into Data Export.
+- **High-DPI Export:** Customize styling/backgrounds and export publication-grade PNG figures.
 </details>
 
 <details>
-<summary>Cell Type Annotation</summary>
-<img src="assets/cta.png" alt="Logo" width="600">
+<summary>Cell Type Annotation (<code>/annotation</code>)</summary>
+<img src="assets/cta.png" alt="Cell Type Annotation" width="600">
 
-Track how cells are classified across different algorithms or clustering resolutions.
+Compare how cells map across clustering resolutions, automated annotators (CellTypist / ScType), or manual labels.
 
-- **Sankey Diagram:** Build a multi-step flow diagram to compare how cells map between different metadata columns (e.g., _Slide ID_ → _Cell Lineage_ → _Cell Type_).
-- **Hover Insights:** Hover over any cluster block or connection to view exact cell counts and percentages, showing how cells are distributed across the different annotations.
+- **Interactive Sankey Diagram:** Build multi-step flows (e.g., _Slide ID_ → _Broad Lineage_ → _Final Annotation_) with a configurable min-flow slider.
+- **Agreement Metrics & Matrices:** Inspect Confusion/Jaccard matrices alongside ARI, NMI, and Purity scores.
+- **Bidirectional Flow Insights & Marker Genes:** Click any node or flow bridge to view linked Spatial/UMAP highlights and top cluster marker genes (LFC & adjusted p-values).
+- **Relabel Sandbox:** Test and export custom cluster-to-cell-type relabeling tables interactively.
 </details>
 
 <details>
-<summary>Composition Analysis</summary>
-<img src="assets/composition_analysis.png" alt="Logo" width="600">
+<summary>Composition Analysis (<code>/composition</code>)</summary>
+<img src="assets/composition_analysis.png" alt="Composition Analysis" width="600">
 
-Quantify tissue heterogeneity across different samples or conditions.
+Quantify tissue heterogeneity and cell-type abundance shifts across slides, samples, or experimental conditions.
 
-- **Custom Stacked Bar Charts:** Dynamically build bar charts showing the proportions of cell types or metadata. All bars are normalized to 100%.
-- **Grouping:** Choose your X-Axis (e.g., compare across _Sample ID_ or _Disease Type_) and your Breakdown category (e.g., _Cell Type_).
-- **Filtering:** Optionally restrict the analysis to a specific subset of cells (e.g., only analyze the composition of "Immune" cells).
+- **Flexible Views:** Switch between Stacked Bar Charts (Proportions, Raw Counts, or Cells/mm²), Heatmaps, and Box/Strip plots with sorting and subset filtering.
+- **Differential Abundance Statistics:** Compute Fisher's exact tests, replicate Mann-Whitney U tests, and Benjamini-Hochberg FDR directly in the backend.
+- **Linked Spatial Preview:** Highlight selected categories directly on the tissue map.
 </details>
 
 <details>
-<summary>Multiplex Overlay</summary>
-<img src="assets/multiplex_overlay.png" alt="Logo" width="600">
+<summary>Multiplex Overlay (<code>/multiplex</code>)</summary>
+<img src="assets/multiplex_overlay.png" alt="Multiplex Overlay" width="600">
 
-Visualize the spatial overlap of up to 5 genes simultaneously.
+Visualize the spatial co-localization of up to 5 genes simultaneously.
 
-- **Additive RGB Blending:** Assign different colors (Red, Green, Blue, Magenta, Cyan, Yellow) to specific genes. Overlapping expressions will blend (e.g., Red + Green = Yellow).
-- **Intensity Thresholds:** Use sliders to filter out low-expression background noise and isolate stronger signals.
+- **Additive RGB Blending:** Assign color channels (including colorblind-friendly palettes), adjust Min/Max contrast or Auto-Contrast, and Mute/Solo individual channels.
+- **Co-Expression & Proximity Analytics:** Inspect live co-expression statistics, 2-gene quadrant scatter plots, cluster filtering, and nearest-neighbor proximity.
+- **Canvas Export:** Switch between light and dark backgrounds and export high-resolution PNGs.
 </details>
 
 <details>
-<summary>Data Export</summary>
+<summary>Data Export &amp; High-DPI Figures (<code>/export</code>)</summary>
 
-Export your selected cells and metadata as a CSV file for further analysis in Excel or other tools.
+Export filtered single-cell tables, pseudobulk summaries, and publication-ready spatial figures.
 
-- **Select cells:** Use the lasso tool to select cells directly on the UMAP or tissue map.
-- **Filter cells:** Filter by specific metadata categories, such as cell type or disease condition.
-- **Select metadata:** Include some, all, or none of the available metadata columns.
-- **Include gene expression:** Add expression values for any number of selected genes, or omit gene expression entirely.
+- **Flexible Filtering:** Combine lasso cell selections with AND/OR metadata filters.
+- **Cell-Level &amp; Pseudobulk Streaming:** Download CSV, TSV, or Parquet tables containing selected metadata columns and RAM-safe gene expression vectors.
+- **High-DPI Canvas2D Renderer:** Render crisp, high-resolution spatial and UMAP figures directly from segmentation polygons and backend figure data.
+</details>
+
+<details>
+<summary>Color Settings (<code>/colors</code>)</summary>
+
+Customize category color palettes once and synchronize them automatically across Vitessce, Plotly charts, legends, and High-DPI exports throughout the entire app.
 
 </details>
 
 <br/>
 
-### Analysis Outputs
+### Analysis Outputs (Full Mode)
 
 <details>
-<summary>Quality Control</summary>
+<summary>Quality Control (<code>/qc</code>)</summary>
 
-Inspect the pre-filter quality metrics of the dataset.
+A 6-tab Spatial QC dashboard combining pipeline pre-filter outputs with live post-filter Zarr diagnostics:
 
-- **Histograms:** View the raw distributions of total transcripts, unique genes, cell area, and nucleus signal.
-- **Thresholds:** Red dashed lines indicate cutoff thresholds applied during the pipeline.
+- **Pre-Filter Overview:** Inspect pre-filter histograms (`total_counts`, `n_genes_by_counts`, `area`, `nucleus_signal`) with pipeline cutoffs, bin-estimated Median/IQR/+3×/+5× MAD markers, multi-slide overlay, **per-sample MAD thresholds &amp; fallback notices** (including per-sample `by_sample` histogram switching), and an optional **GeoJSON Region / Biopsy QC Summary** table (`aux_data/qc/regions/`).
+- **Distributions &amp; Probes:** Post-filter metric distributions, transcript density per 100 µm², and negative/blank control probe FDR diagnostics.
+- **Counts per Gene:** Per-gene rank S-curve and panel/category breakdown.
+- **Area vs. Transcripts:** Bivariate 2D density histogram comparing cell morphology against transcript capture.
+- **FOV Spatial Map:** Per-FOV spatial footprints colored by QC metrics and spatial neighbor Z-scores.
+- **Interactive Thresholds:** Experiment with live QC cutoffs, preview cluster retention impact, and export passing/failing cell IDs as CSV or JSON.
 </details>
 
 <details>
-<summary>Spatial Statistics</summary>
-<img src="assets/spatial_stats.png" alt="Logo" width="600">
+<summary>Spatial Statistics (<code>/stats</code>)</summary>
+<img src="assets/spatial_stats.png" alt="Spatial Statistics" width="600">
 
-Explore the physical organization of the tissue through four sections, synchronized with a spatial map. All results are per sample.
+Explore per-sample tissue organization synchronized with an interactive spatial map:
 
-- **Neighborhoods:** Cell Type Neighbourhood Enrichment (SquidPy).
-- **Distances (PCF):** Pair Correlation Function graph (MuSpan).
-- **Morphology:** Violin plots comparing physical cell properties (MuSpan).
-- **Autocorrelation:** Network Centrality and Moran's I statistics (SquidPy).
+- **Neighborhood Enrichment:** Cell-type spatial proximity Z-scores (Squidpy).
+- **Pair Correlation Function (Cross-PCF):** Multi-distance spatial clustering and repulsion curves (MuSpAn).
+- **Cell Morphometrics:** Violin plots comparing physical cell shape metrics such as Area (µm²), Perimeter, Convexity, and Circularity (MuSpAn).
+- **Spatial Autocorrelation &amp; Centrality:** Network centrality metrics and Moran's _I_ spatially variable genes (Squidpy).
 </details>
 
 <details>
-<summary>Transcription Factor Enrichment</summary>
-<img src="assets/tf.png" alt="Logo" width="600">
+<summary>Transcription Factor Enrichment (<code>/tf</code>)</summary>
+<img src="assets/tf.png" alt="Transcription Factor Enrichment" width="600">
 
-Visualize results from DecoupleR.
+Visualize DecoupleR transcription factor activity results:
 
-- **Enrichment Heatmap:** A clustered heatmap displaying Z-scaled Transcription Factor (TF) activity scores per cell type.
-- **Spatial/UMAP Explorer:** Select a specific TF to map its predicted activity score onto the cells in tissue space and UMAP space.
+- **Enrichment Heatmap &amp; Cluster Bars:** Searchable, cluster-sortable Z-score heatmaps and focused TF bar charts.
+- **Spatial/UMAP &amp; Single-Cell Violins:** Map TF activity onto tissue/UMAP views and inspect per-cluster violin plots. Automatically supports both `TF_*` features in the primary Zarr and sibling `adata_*_tf_web.zarr` stores.
 </details>
 
 <details>
-<summary>Cell-Cell Communication (Cellphonedb)</summary>
-<img src="assets/ccc.png" alt="Logo" width="600">
+<summary>Cell-Cell Communication — CellPhoneDB (<code>/ccc</code>)</summary>
+<img src="assets/ccc.png" alt="Cell-Cell Communication" width="600">
 
-Visualize results from Cellphonedb. Map microenvironment-level signaling between different cell populations.
+Map microenvironment-level signaling between cell populations from CellPhoneDB:
 
-- **Chord Diagram:** Visualizes directed ligand-receptor interactions. Thick ribbon bases indicate the Sender (Ligand), pointing toward the Receiver (Receptor). This plot can be downloaded as an svg.
-- **Deep Filtering:** Isolate interactions happening strictly within a specific spatial microenvironment, involving a specific focal cell type, or limited to specific Ligand-Receptor pairs.
+- **Directed Chord Diagram:** Visualize sender (ligand) → receiver (receptor) interactions with SVG export.
+- **Deep Filtering:** Filter by spatial microenvironment, focal cell type, or specific ligand-receptor pairs, synchronized with a microenvironment spatial viewer.
 </details>
 
 <details>
-<summary>Spatial CCC (LIANA)</summary>
-<img src="assets/spatial_ccc.png" alt="Logo" width="600">
+<summary>Spatial CCC — LIANA+ (<code>/spatial-ccc</code>)</summary>
+<img src="assets/spatial_ccc.png" alt="Spatial CCC" width="600">
 
-Visualize results from LIANA+ ligand-receptor colocalization analysis. Visualize cell-cell communication at single-cell, spatial resolution.
+Explore single-cell spatial ligand-receptor colocalization and NMF communication factors from LIANA+:
 
-- **Interaction Mapping:** Select a specific Ligand-Receptor pair or NMF Communication Factor to see its exact spatial footprint on the tissue.
-- **Split Views:** Simultaneously view the combined interaction score alongside the isolated expression of the Sender's Ligand and the Receiver's Receptor.
-- **Download Tissueplots:** Customize the tissue map view, including the background, and download the current view as a PNG image.
+- **Interaction &amp; Factor Mapping:** Overlay `LR_<Ligand>^<Receptor>` scores or `CCC_<Factor>` patterns directly on tissue segmentations.
+- **Split Views:** Compare combined interaction scores alongside isolated Sender Ligand and Receiver Receptor expression.
 </details>
 
 <details>
-<summary>Cell Type DE Analysis</summary>
-<img src="assets/ct_dea.png" alt="Logo" width="600">
+<summary>Cell Type DE Analysis (<code>/de-analysis</code>)</summary>
+<img src="assets/ct_dea.png" alt="Cell Type DE Analysis" width="600">
 
-Identify marker genes defining specific cell clusters.
+Identify marker genes defining each cluster or cell type:
 
-- **Volcano Plot:** Visualizes statistical significance vs. fold change for a target cluster compared to all other cells.
-- **Marker Tables:** Quickly view the top defining genes for every cluster in the dataset.
-- **Violin Plots:** Search for a specific gene to see its expression distribution across all clusters side-by-side.
+- **Interactive Volcano Plots:** Filter by log2 fold-change and adjusted p-value cutoffs with hover tooltips and gene search.
+- **Marker Tables &amp; Violin Plots:** Browse top marker genes per cluster and compare single-cell expression distributions across clusters.
 </details>
 
 <details>
-<summary>Conditions DE Analysis</summary>
-<img src="assets/conditions_dea.png" alt="Logo" width="600">
+<summary>Conditions DE Analysis (<code>/conditions-de</code>)</summary>
+<img src="assets/conditions_dea.png" alt="Conditions DE Analysis" width="600">
 
-Visualize PyDEseq2 results on pairwise comparisons (e.g., Healthy vs. Disease) _within_ a specific cell type.
+Inspect PyDESeq2 pseudobulk pairwise comparisons (e.g., Disease vs. Control) within individual cell types:
 
-- **Differential Expression Plots:** Toggle between Volcano Plots (Fold Change vs Significance) and MA Plots (Fold Change vs Mean Expression) to instantly see the top altered genes.
-- **Split Violins:** Search for up to 3 specific genes to compare their distributions side-by-side across the two conditions.
-- **Zero-Filtering:** Easily toggle hiding cells with 0 expression to compare transcriptomic shifts only in actively expressing cells.
+- **Volcano &amp; MA Plots:** Toggle between significance vs. fold-change and mean expression vs. fold-change.
+- **Split Violins &amp; Zero-Filtering:** Compare up to 3 genes side-by-side across conditions, optionally hiding zero-expression cells.
 </details>
 
 <details>
-<summary>Gene Set Enrichment Analysis (GSEA)</summary>
-<img src="assets/GSEA.png" alt="Logo" width="600">
+<summary>Gene Set Enrichment Analysis (<code>/gsea</code>)</summary>
+<img src="assets/GSEA.png" alt="GSEA" width="600">
 
-Perform fast Gene Set Enrichment Analysis (fGSEA) to identify altered biological pathways across your experimental conditions.
+Run and explore fast preranked GSEA (fGSEA / GSEApy) across experimental conditions:
 
-- A bar plot shows Normalized Enrichment Scores (NES) and Adjusted P-values.
-- Run computations instantly in the web backend. Adjust minimum/maximum gene set sizes, NES cutoffs, and FDR limits.
-- Explore pathway connectivity using ienrichment graphs.
-- Switch between MSigDB Hallmark, KEGG, and Reactome pathway databases.
+- **Precomputed &amp; Live Reruns:** View precomputed pathway enrichment results or trigger live backend computations with custom gene set sizes, NES cutoffs, and FDR thresholds.
+- **Enrichment Maps:** Inspect pathway overlap networks and switch across MSigDB Hallmark, KEGG, and Reactome databases.
 </details>
 
 <details>
-<summary>Condition Signaling (Causal)</summary>
+<summary>Signature Explorer (<code>/signatures</code>)</summary>
 
-Visuazlize results from LIANA+ and Corneto. Map how external signals trigger intracellular protein cascades to regulate gene expression under specific conditions.
+Explore custom gene-set / pathway signature scores (`Sig_*`):
 
-- **Condition-Altered Signals:** Displays Ligand-Receptor pairs that are significantly up-regulated or down-regulated between conditions.
-- **Altered TF Activity:** Highlights which Transcription Factors are statistically shifted in the Receiver Cell.
-- **Causal Network:** An interactive, D3 force-directed graph mapping the biological pathways linking the active Receptors through intermediate Kinases to the Transcription Factors.
+- **Spatial &amp; UMAP Overlay:** Color cells by signature score (automatically reading from `/obs` or `/X`) or by any individual constituent gene.
+- **Cluster Bars, Heatmaps &amp; Violins:** Compare signature enrichment across cell types, copy gene lists, or jump directly into `/multiplex` with the signature's measured genes.
 </details>
+
+<details>
+<summary>Condition Signaling — Causal (<code>/conditions-causal</code>)</summary>
+
+Visualize LIANA+ and Corneto causal signaling cascades linking extracellular signals to downstream transcription factors:
+
+- **Condition-Altered LR &amp; TF Activity:** Inspect significantly shifted ligand-receptor pairs and receiver transcription factors.
+- **Interactive Causal Network:** Explore a force-directed graph connecting active Receptors through intermediate Kinases/Proteins to target Transcription Factors.
+</details>
+
+---
 
 ## ⭐ Author
 
-This application was developed as a part of a project for the MRes in Bioinformatics and Theoretical Systems Biology at Imperial College London. The work was supervised by Dr Tamas Korcsmaros and Dr Balazs Bohar.
+This application was developed as part of an MRes project in Bioinformatics and Theoretical Systems Biology at Imperial College London, supervised by Dr Tamas Korcsmaros and Dr Balazs Bohar.
 
 - 😸 Author: Bunga Tiasyaira Hutasuhut (Syaii)
 - 📮 Email: akbarah97@gmail.com
