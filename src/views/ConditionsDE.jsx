@@ -1,15 +1,22 @@
+"use client";
+
 import { useState, useEffect, useMemo, useRef } from "react";
+import Link from "next/link";
 import Plotly from "plotly.js-dist-min";
 import factory from "react-plotly.js/factory";
-import * as d3 from "d3";
 import InfoModal from "../components/ui/InfoModal";
+import InfoTooltip from "../components/ui/InfoTooltip";
 import { tabInfo } from "../constants/infoHelper";
-import { themeColors, API_BASE_URL } from "../config/config";
+import { CONDITIONS_DE_TOOLTIPS } from "../constants/analysisTooltips";
+import { themeColors } from "../config/config";
+import { buildGseaHref, buildMultiplexHref } from "../utils/deepLinks";
 import { useDataset } from "../providers/viewerContext";
 import {
   useAuxJsonQuery,
+  useAuxCsvQuery,
   useGenesQuery,
   useObsQuery,
+  useGeneExpressionsQueries,
 } from "../hooks/useDatasetQueries";
 
 const createPlotlyComponent =
@@ -23,8 +30,9 @@ function SearchableSelect({ options, value, onChange, placeholder }) {
 
   useEffect(() => {
     function handleClickOutside(e) {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target))
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
         setIsOpen(false);
+      }
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
@@ -36,14 +44,14 @@ function SearchableSelect({ options, value, onChange, placeholder }) {
   }, [options, search]);
 
   return (
-    <div ref={wrapperRef} className="relative flex-1 max-w-[250px]">
+    <div ref={wrapperRef} className="relative flex-1 max-w-[200px]">
       <div
-        className="border border-borderMain bg-panel px-3 h-9 rounded flex items-center justify-between cursor-text"
+        className="border border-borderMain bg-panel px-2 h-8 rounded flex items-center justify-between cursor-text"
         onClick={() => setIsOpen(true)}
       >
         <input
           type="text"
-          className="outline-none w-full text-sm px-1 bg-transparent text-textMain"
+          className="outline-none w-full text-xs px-1 bg-transparent text-textMain"
           placeholder={value ? value.original : placeholder}
           value={isOpen ? search : value ? value.original : ""}
           onChange={(e) => {
@@ -52,6 +60,7 @@ function SearchableSelect({ options, value, onChange, placeholder }) {
           }}
         />
         <button
+          type="button"
           className="text-textMuted px-1 text-xs cursor-pointer hover:text-textMain"
           onClick={(e) => {
             e.stopPropagation();
@@ -64,10 +73,10 @@ function SearchableSelect({ options, value, onChange, placeholder }) {
       {isOpen && (
         <div className="absolute z-20 w-full mt-1 bg-panel border border-borderMain rounded shadow-lg max-h-48 overflow-y-auto">
           {filteredOptions.length > 0 ? (
-            filteredOptions.map((opt) => (
+            filteredOptions.slice(0, 200).map((opt) => (
               <div
                 key={opt.safe}
-                className="p-2 text-sm text-textMain hover:bg-primary-light cursor-pointer"
+                className="p-2 text-xs text-textMain hover:bg-primary-light cursor-pointer"
                 onClick={() => {
                   onChange(opt);
                   setSearch("");
@@ -78,7 +87,7 @@ function SearchableSelect({ options, value, onChange, placeholder }) {
               </div>
             ))
           ) : (
-            <div className="p-2 text-sm text-textMuted italic">
+            <div className="p-2 text-xs text-textMuted italic">
               No genes found
             </div>
           )}
@@ -89,16 +98,23 @@ function SearchableSelect({ options, value, onChange, placeholder }) {
 }
 
 export default function ConditionsDE() {
-  const [config, setConfig] = useState(null);
-  const [comparisonsMap, setComparisonsMap] = useState({});
-  const [availableGenes, setAvailableGenes] = useState([]);
+  const { dataUrl, configB64 } = useDataset();
 
   const [selectedCellType, setSelectedCellType] = useState("");
   const [selectedComparison, setSelectedComparison] = useState("");
-
   const [panelGenes, setPanelGenes] = useState([null, null, null]);
 
-  const { dataUrl, configB64 } = useDataset();
+  // Interactive controls
+  const [fcThreshold, setFcThreshold] = useState(0.5);
+  const [padjThreshold, setPadjThreshold] = useState(0.05);
+  const [filterZeros, setFilterZeros] = useState(false);
+  const [plotType, setPlotType] = useState("volcano"); // "volcano" | "ma"
+  const [rightTab, setRightTab] = useState("chips"); // "chips" | "table"
+  const [tableSearch, setTableSearch] = useState("");
+  const [directionFilter, setDirectionFilter] = useState("ALL");
+  const [sortConfig, setSortConfig] = useState({ key: "pvals", dir: "asc" });
+
+  // Cached queries
   const { data: condMeta } = useAuxJsonQuery(
     dataUrl,
     "aux_data/conditions_de_analysis/conditions_de_metadata.json",
@@ -106,189 +122,280 @@ export default function ConditionsDE() {
   const { data: genesData } = useGenesQuery(dataUrl);
   const { data: cellClusters = null } = useObsQuery(dataUrl, configB64);
 
-  const [volcanoData, setVolcanoData] = useState(null);
-  const [summaryTable, setSummaryTable] = useState([]);
-  const [geneExpressions, setGeneExpressions] = useState({});
-  const [filterZeros, setFilterZeros] = useState(false);
-  const [plotType, setPlotType] = useState("volcano");
+  const availableGenes = useMemo(() => genesData || [], [genesData]);
+  const config = condMeta?.config || null;
+  const comparisonsMap = useMemo(() => condMeta?.comparisons || {}, [condMeta]);
 
   useEffect(() => {
-    if (genesData) setAvailableGenes(genesData);
-  }, [genesData]);
-
-  useEffect(() => {
-    if (!condMeta) return;
-    setConfig(condMeta.config);
-    setComparisonsMap(condMeta.comparisons);
-
-    const cellTypes = Object.keys(condMeta.comparisons || {});
+    const cellTypes = Object.keys(comparisonsMap);
     if (cellTypes.length > 0 && !selectedCellType) {
       setSelectedCellType(cellTypes[0]);
-      if (condMeta.comparisons[cellTypes[0]]?.length > 0) {
-        setSelectedComparison(condMeta.comparisons[cellTypes[0]][0]);
+      if (comparisonsMap[cellTypes[0]]?.length > 0) {
+        setSelectedComparison(comparisonsMap[cellTypes[0]][0]);
       }
     }
-  }, [condMeta, selectedCellType]);
+  }, [comparisonsMap, selectedCellType]);
 
+  const { data: volcanoData = null, isLoading: loadingVolcano } =
+    useAuxJsonQuery(
+      dataUrl,
+      selectedCellType && selectedComparison
+        ? `aux_data/conditions_de_analysis/${selectedCellType}_comparison_${selectedComparison}.json`
+        : "",
+      {
+        enabled: Boolean(selectedCellType && selectedComparison),
+        retry: false,
+      },
+    );
+
+  const { data: summaryCsv = [] } = useAuxCsvQuery(
+    dataUrl,
+    selectedCellType
+      ? `aux_data/conditions_de_analysis/summary_${selectedCellType}.csv`
+      : "",
+    { enabled: Boolean(selectedCellType), retry: false },
+  );
+
+  const compRow = useMemo(
+    () => summaryCsv.find((d) => d.Comparison === selectedComparison) || null,
+    [summaryCsv, selectedComparison],
+  );
+
+  const upChipGenes = useMemo(() => {
+    if (!compRow?.["Top Upregulated"]) return [];
+    return compRow["Top Upregulated"]
+      .replace(/[[\]']/g, "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }, [compRow]);
+
+  const downChipGenes = useMemo(() => {
+    if (!compRow?.["Top Downregulated"]) return [];
+    return compRow["Top Downregulated"]
+      .replace(/[[\]']/g, "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }, [compRow]);
+
+  // Auto-populate the 3 split-violin panels when comparison changes
   useEffect(() => {
-    if (!selectedCellType || !selectedComparison || !dataUrl) return;
+    if (!availableGenes.length) return;
+    if (!panelGenes.every((g) => g === null)) return;
 
-    fetch(
-      `${dataUrl}/aux_data/conditions_de_analysis/${selectedCellType}_comparison_${selectedComparison}.json`,
-    )
-      .then((r) => {
-        if (!r.ok) throw new Error("Volcano data fetch failed");
-        return r.json();
-      })
-      .then(setVolcanoData)
-      .catch(() => setVolcanoData(null));
+    const byName = new Map(availableGenes.map((g) => [g.original, g]));
+    const defaults = [...upChipGenes.slice(0, 2), ...downChipGenes.slice(0, 1)]
+      .map((name) => byName.get(name))
+      .filter(Boolean);
 
-    d3.csv(
-      `${dataUrl}/aux_data/conditions_de_analysis/summary_${selectedCellType}.csv`,
-    )
-      .then((data) => {
-        const compRow = data.find((d) => d.Comparison === selectedComparison);
-        if (compRow) {
-          const upList = compRow["Top Upregulated"]
-            .replace(/[[\]']/g, "")
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean);
-          const downList = compRow["Top Downregulated"]
-            .replace(/[[\]']/g, "")
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean);
-
-          const defaultGeneNames = [
-            ...upList.slice(0, 2),
-            ...downList.slice(0, 1),
-          ];
-          const initialGenes = defaultGeneNames
-            .map((name) => availableGenes.find((g) => g.original === name))
-            .filter(Boolean);
-
-          const paddedGenes = [
-            initialGenes[0] || null,
-            initialGenes[1] || null,
-            initialGenes[2] || null,
-          ];
-
-          setPanelGenes((prev) =>
-            prev.every((g) => g === null) ? paddedGenes : prev,
-          );
-          setSummaryTable([compRow]);
+    // Fallback to top genes from volcanoData if summary CSV had empty arrays
+    if (defaults.length < 3 && volcanoData?.names?.length) {
+      const ranked = volcanoData.names
+        .map((name, i) => ({
+          name,
+          score:
+            Math.abs(volcanoData.logfc[i] || 0) *
+            -Math.log10(Math.max(volcanoData.pvals[i] || 1, 1e-300)),
+        }))
+        .sort((a, b) => b.score - a.score);
+      for (const item of ranked) {
+        if (defaults.length >= 3) break;
+        const gObj = byName.get(item.name);
+        if (gObj && !defaults.some((d) => d.safe === gObj.safe)) {
+          defaults.push(gObj);
         }
-      })
-      .catch((err) => console.warn(err));
-  }, [selectedCellType, selectedComparison, availableGenes, dataUrl]);
-
-  useEffect(() => {
-    if (!dataUrl) return;
-
-    panelGenes.forEach((g) => {
-      if (g && !geneExpressions[g.safe]) {
-        fetch(
-          `${API_BASE_URL}/api/expression/${encodeURIComponent(g.safe)}?data_url=${encodeURIComponent(dataUrl)}`,
-        )
-          .then((r) => {
-            if (!r.ok) throw new Error("Expression fetch failed");
-            return r.json();
-          })
-          .then((data) => {
-            setGeneExpressions((prev) => ({ ...prev, ...data }));
-          })
-          .catch((err) => console.error(err));
       }
+    }
+
+    if (defaults.length > 0) {
+      setPanelGenes([
+        defaults[0] || null,
+        defaults[1] || null,
+        defaults[2] || null,
+      ]);
+    }
+  }, [availableGenes, upChipGenes, downChipGenes, volcanoData, panelGenes]);
+
+  // Cached expression queries for the 3 panel genes
+  const activeSafes = useMemo(
+    () => Array.from(new Set(panelGenes.map((g) => g?.safe).filter(Boolean))),
+    [panelGenes],
+  );
+  const exprQueries = useGeneExpressionsQueries(dataUrl, activeSafes);
+  const geneExpressions = useMemo(() => {
+    const merged = {};
+    exprQueries.forEach((q) => {
+      if (q.data) Object.assign(merged, q.data);
     });
-  }, [panelGenes, geneExpressions, dataUrl]);
+    return merged;
+  }, [exprQueries]);
 
   const handleGeneChange = (index, newGene) => {
-    const updated = [...panelGenes];
-    updated[index] = newGene;
-    setPanelGenes(updated);
+    setPanelGenes((prev) => {
+      const next = [...prev];
+      next[index] = newGene;
+      return next;
+    });
+  };
+
+  const loadGeneIntoPanel = (geneName) => {
+    const clean = String(geneName || "").trim();
+    const found = availableGenes.find(
+      (g) => g.original.toLowerCase() === clean.toLowerCase(),
+    );
+    if (!found) return;
+    setPanelGenes((prev) => {
+      if (prev.some((g) => g?.safe === found.safe)) return prev;
+      const emptyIdx = prev.findIndex((g) => g === null);
+      if (emptyIdx !== -1) {
+        const next = [...prev];
+        next[emptyIdx] = found;
+        return next;
+      }
+      return [found, prev[0], prev[1]];
+    });
   };
 
   const [testCond, refCond] = selectedComparison
     ? selectedComparison.split("_vs_")
     : ["Test", "Ref"];
 
-  const downloadFullTable = () => {
-    if (!volcanoData || !volcanoData.names) return;
-
-    // Dynamically grab all columns (names, logfc, pvals, scores, etc.)
-    const keys = Object.keys(volcanoData);
-    const cols = ["names", ...keys.filter((k) => k !== "names")]; // Ensure 'names' (Gene) is first
-
-    // Build CSV string
-    let csvContent =
-      cols.map((c) => (c === "names" ? "Gene" : c)).join(",") + "\n";
-    const numRows = volcanoData.names.length;
-
-    for (let i = 0; i < numRows; i++) {
-      const row = cols.map((col) => volcanoData[col][i]);
-      csvContent += row.join(",") + "\n";
+  // Parse all DEG rows dynamically
+  const degRows = useMemo(() => {
+    if (!volcanoData?.names) return [];
+    const rows = [];
+    for (let i = 0; i < volcanoData.names.length; i++) {
+      const name = volcanoData.names[i];
+      const logfc = Number(volcanoData.logfc[i]);
+      const pval = Math.max(Number(volcanoData.pvals[i]), 1e-300);
+      const baseMean = volcanoData.baseMean
+        ? Number(volcanoData.baseMean[i])
+        : 0;
+      let status = "NS";
+      if (pval <= padjThreshold && logfc >= fcThreshold) status = "UP";
+      else if (pval <= padjThreshold && logfc <= -fcThreshold) status = "DOWN";
+      rows.push({
+        name,
+        logfc,
+        pval,
+        baseMean,
+        negLog10P: -Math.log10(pval),
+        status,
+      });
     }
+    return rows;
+  }, [volcanoData, fcThreshold, padjThreshold]);
 
-    // Trigger download
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const degCounts = useMemo(() => {
+    let up = 0;
+    let down = 0;
+    for (const r of degRows) {
+      if (r.status === "UP") up++;
+      else if (r.status === "DOWN") down++;
+    }
+    return { up, down, ns: degRows.length - up - down };
+  }, [degRows]);
+
+  const filteredSortedTable = useMemo(() => {
+    const q = tableSearch.trim().toLowerCase();
+    const filtered = degRows.filter((r) => {
+      if (directionFilter !== "ALL" && r.status !== directionFilter) {
+        return false;
+      }
+      if (q && !r.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const mult = sortConfig.dir === "asc" ? 1 : -1;
+    filtered.sort((a, b) => {
+      if (sortConfig.key === "name") return a.name.localeCompare(b.name) * mult;
+      if (sortConfig.key === "logfc") return (a.logfc - b.logfc) * mult;
+      if (sortConfig.key === "baseMean")
+        return (a.baseMean - b.baseMean) * mult;
+      return (a.pval - b.pval) * mult;
+    });
+    return filtered;
+  }, [degRows, tableSearch, directionFilter, sortConfig]);
+
+  const toggleSort = (key) => {
+    setSortConfig((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
+        : { key, dir: key === "logfc" || key === "baseMean" ? "desc" : "asc" },
+    );
+  };
+
+  const downloadCsv = (filteredOnly = false) => {
+    const rows = filteredOnly ? filteredSortedTable : degRows;
+    if (!rows.length) return;
+    let csv = "Gene,baseMean,Log2FC,Adj_PVal,Direction\n";
+    for (const r of rows) {
+      csv += `${r.name},${r.baseMean},${r.logfc},${r.pval},${r.status}\n`;
+    }
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `Conditions_DE_${selectedCellType}_${selectedComparison}.csv`;
+    link.download = `Conditions_DE_${selectedCellType}_${selectedComparison}${filteredOnly ? "_filtered" : ""}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const plotConfig = useMemo(() => {
-    if (!volcanoData) return null;
+    if (!degRows.length) return null;
 
-    const colors = [];
-    const hover = [];
-    const xVals = [];
-    const yVals = [];
+    const colors = degRows.map((r) =>
+      r.status === "UP"
+        ? themeColors.danger
+        : r.status === "DOWN"
+          ? themeColors.primary
+          : themeColors.neutral,
+    );
+    const hover = degRows.map(
+      (r) =>
+        `<b>${r.name}</b><br>Base Mean: ${r.baseMean.toFixed(2)}<br>Log2FC: ${r.logfc.toFixed(3)}<br>Adj P: ${r.pval.toExponential(2)}<br><i>Click to load in violin</i>`,
+    );
 
-    for (let i = 0; i < volcanoData.names.length; i++) {
-      let fc = volcanoData.logfc[i];
-      let p = Math.max(volcanoData.pvals[i], 1e-300);
-      let bm = volcanoData.baseMean ? volcanoData.baseMean[i] : 0;
-      let logp = -Math.log10(p);
+    const xVals = degRows.map((r) =>
+      plotType === "volcano" ? r.logfc : Math.max(r.baseMean, 1e-3),
+    );
+    const yVals = degRows.map((r) =>
+      plotType === "volcano" ? r.negLog10P : r.logfc,
+    );
 
-      if (fc > 0.5 && p < 0.05) colors.push(themeColors.danger);
-      else if (fc < -0.5 && p < 0.05) colors.push(themeColors.primary);
-      else colors.push(themeColors.neutral);
+    // Annotate top 6 Up & top 4 Down
+    const topUp = degRows
+      .filter((r) => r.status === "UP")
+      .sort((a, b) => b.logfc * b.negLog10P - a.logfc * a.negLog10P)
+      .slice(0, 6);
+    const topDown = degRows
+      .filter((r) => r.status === "DOWN")
+      .sort(
+        (a, b) =>
+          Math.abs(b.logfc) * b.negLog10P - Math.abs(a.logfc) * a.negLog10P,
+      )
+      .slice(0, 4);
 
-      hover.push(
-        `<b>${volcanoData.names[i]}</b><br>Base Mean: ${bm.toFixed(2)}<br>Log2FC: ${fc}<br>Adj P: ${p.toExponential(2)}`,
-      );
+    const annotations = [...topUp, ...topDown].map((r) => ({
+      x: plotType === "volcano" ? r.logfc : Math.max(r.baseMean, 1e-3),
+      y: plotType === "volcano" ? r.negLog10P : r.logfc,
+      text: r.name,
+      showarrow: true,
+      arrowhead: 0,
+      ax: 16,
+      ay: -14,
+      font: { size: 10, color: themeColors.label },
+      bgcolor: "rgba(255,255,255,0.75)",
+    }));
 
-      if (plotType === "volcano") {
-        xVals.push(fc);
-        yVals.push(logp);
-      } else {
-        // MA Plot: X is Base Mean (clamp at 1e-3 so log scale doesn't break on 0s), Y is Log2FC
-        xVals.push(Math.max(bm, 1e-3));
-        yVals.push(fc);
-      }
-    }
-
-    const traces = [
-      {
-        x: xVals,
-        y: yVals,
-        text: hover,
-        mode: "markers",
-        type: "scattergl",
-        hoverinfo: "text",
-        marker: { color: colors, size: 6, opacity: 0.7 },
-      },
-    ];
-
+    const negLog10Cutoff = -Math.log10(Math.max(padjThreshold, 1e-300));
     const layout = {
       autosize: true,
       showlegend: false,
-      margin: { l: 50, r: 20, t: 10, b: 40 },
+      annotations,
+      margin: { l: 55, r: 15, t: 10, b: 42 },
       paper_bgcolor: themeColors.paper,
       plot_bgcolor: themeColors.paper,
       font: { color: themeColors.label },
@@ -305,6 +412,40 @@ export default function ConditionsDE() {
         zeroline: true,
         zerolinecolor: themeColors.border,
       };
+      layout.shapes = [
+        {
+          type: "line",
+          xref: "paper",
+          x0: 0,
+          x1: 1,
+          yref: "y",
+          y0: negLog10Cutoff,
+          y1: negLog10Cutoff,
+          line: { color: "#64748b", width: 1, dash: "dot" },
+        },
+        ...(fcThreshold > 0
+          ? [
+              {
+                type: "line",
+                x0: fcThreshold,
+                x1: fcThreshold,
+                yref: "paper",
+                y0: 0,
+                y1: 1,
+                line: { color: "#64748b", width: 1, dash: "dot" },
+              },
+              {
+                type: "line",
+                x0: -fcThreshold,
+                x1: -fcThreshold,
+                yref: "paper",
+                y0: 0,
+                y1: 1,
+                line: { color: "#64748b", width: 1, dash: "dot" },
+              },
+            ]
+          : []),
+      ];
     } else {
       layout.xaxis = {
         title: "Mean Expression (baseMean)",
@@ -323,20 +464,44 @@ export default function ConditionsDE() {
           x0: 0,
           x1: 1,
           yref: "y",
-          y0: 0,
-          y1: 0,
-          line: { color: "black", width: 1, dash: "dot" },
-          opacity: 0.5,
+          y0: fcThreshold,
+          y1: fcThreshold,
+          line: { color: "#64748b", width: 1, dash: "dot" },
+        },
+        {
+          type: "line",
+          xref: "paper",
+          x0: 0,
+          x1: 1,
+          yref: "y",
+          y0: -fcThreshold,
+          y1: -fcThreshold,
+          line: { color: "#64748b", width: 1, dash: "dot" },
         },
       ];
     }
 
-    return { traces, layout };
-  }, [volcanoData, plotType]);
+    return {
+      traces: [
+        {
+          x: xVals,
+          y: yVals,
+          customdata: degRows.map((r) => r.name),
+          text: hover,
+          mode: "markers",
+          type: "scattergl",
+          hoverinfo: "text",
+          marker: { color: colors, size: 6, opacity: 0.78 },
+        },
+      ],
+      layout,
+    };
+  }, [degRows, plotType, fcThreshold, padjThreshold]);
 
   const createSingleSplitViolin = (gene) => {
-    if (!config || !cellClusters || !gene || !geneExpressions[gene.safe])
+    if (!config || !cellClusters || !gene || !geneExpressions[gene.safe]) {
       return null;
+    }
 
     const cellTypeArr = cellClusters[config.celltype_col];
     const treatArr = cellClusters[config.treatment_col];
@@ -358,16 +523,25 @@ export default function ConditionsDE() {
 
     const testVals = [];
     const refVals = [];
+    let testTotal = 0;
+    let refTotal = 0;
+    let testPos = 0;
+    let refPos = 0;
 
     for (let i = 0; i < cellTypeArr.length; i++) {
       if (norm(cellTypeArr[i]) === normTargetCT) {
         const treat = norm(treatArr[i]);
         const val = dense[i];
 
-        if (filterZeros && val === 0) continue;
-
-        if (treat === normTest) testVals.push(val);
-        if (treat === normRef) refVals.push(val);
+        if (treat === normTest) {
+          testTotal++;
+          if (val > 0) testPos++;
+          if (!filterZeros || val !== 0) testVals.push(val);
+        } else if (treat === normRef) {
+          refTotal++;
+          if (val > 0) refPos++;
+          if (!filterZeros || val !== 0) refVals.push(val);
+        }
       }
     }
 
@@ -390,7 +564,7 @@ export default function ConditionsDE() {
         y0: testMean,
         y1: testMean,
         line: { color: themeColors.danger, dash: "dot", width: 2 },
-        opacity: 0.8,
+        opacity: 0.85,
       },
       {
         type: "line",
@@ -401,11 +575,17 @@ export default function ConditionsDE() {
         y0: refMean,
         y1: refMean,
         line: { color: themeColors.primary, dash: "dot", width: 2 },
-        opacity: 0.8,
+        opacity: 0.85,
       },
     ];
 
     return {
+      stats: {
+        testN: testTotal,
+        testPct: testTotal ? ((testPos / testTotal) * 100).toFixed(1) : "0.0",
+        refN: refTotal,
+        refPct: refTotal ? ((refPos / refTotal) * 100).toFixed(1) : "0.0",
+      },
       traces: [
         {
           type: "violin",
@@ -441,14 +621,16 @@ export default function ConditionsDE() {
   };
 
   return (
-    <div className="p-6 flex flex-col gap-4 h-full bg-app overflow-y-auto">
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded flex flex-wrap gap-6 items-end">
+    <div className="p-6 pb-16 flex flex-col gap-4 h-full bg-app overflow-y-auto">
+      {/* Top Toolbar */}
+      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap gap-4 items-end">
         <label className="text-sm font-semibold flex flex-col gap-1">
-          <span className="text-textMuted uppercase tracking-wide text-xs">
+          <span className="text-textMuted uppercase tracking-wide text-xs flex items-center">
             Cell Type
+            <InfoTooltip {...CONDITIONS_DE_TOOLTIPS.comparison} />
           </span>
           <select
-            className="border border-borderMain px-3 h-9 rounded outline-none w-64 bg-panel text-textMain focus:border-primary"
+            className="border border-borderMain px-3 h-9 rounded outline-none w-48 bg-panel text-textMain focus:border-primary text-sm"
             value={selectedCellType}
             onChange={(e) => {
               const newCellType = e.target.value;
@@ -471,7 +653,7 @@ export default function ConditionsDE() {
             Pairwise Comparison
           </span>
           <select
-            className="border border-primary bg-primary-light text-primary-dark px-3 h-9 rounded outline-none w-64 focus:ring-1 focus:ring-primary"
+            className="border border-primary bg-primary-light text-primary-dark px-3 h-9 rounded outline-none w-52 focus:ring-1 focus:ring-primary text-sm"
             value={selectedComparison}
             onChange={(e) => {
               setSelectedComparison(e.target.value);
@@ -486,39 +668,77 @@ export default function ConditionsDE() {
           </select>
         </label>
 
-        <div className="ml-auto flex items-center gap-5 h-9">
-          <label className="flex items-center h-full gap-2 text-sm text-textMuted cursor-pointer font-semibold hover:text-textMain">
+        {/* Threshold Sliders */}
+        <div className="flex flex-wrap items-end gap-3 border-l border-borderMain pl-4">
+          <label className="flex flex-col gap-1 text-xs font-semibold text-textMuted">
+            <span>
+              Min |Log2FC|:{" "}
+              <b className="text-textMain">{fcThreshold.toFixed(1)}</b>
+            </span>
+            <input
+              type="range"
+              min="0"
+              max="3"
+              step="0.1"
+              value={fcThreshold}
+              onChange={(e) => setFcThreshold(Number(e.target.value))}
+              className="w-24 accent-primary cursor-pointer h-5"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-textMuted">
+            <span>Max Adj. P:</span>
+            <select
+              value={padjThreshold}
+              onChange={(e) => setPadjThreshold(Number(e.target.value))}
+              className="border border-borderMain bg-panel text-textMain px-2 h-8 rounded text-xs outline-none"
+            >
+              <option value={0.1}>0.10</option>
+              <option value={0.05}>0.05</option>
+              <option value={0.01}>0.01</option>
+              <option value={0.001}>0.001</option>
+            </select>
+          </label>
+        </div>
+
+        {/* Live KPI pills */}
+        <div className="flex items-center gap-1.5 text-xs font-bold">
+          <span className="px-2 py-1 rounded bg-danger-light text-danger-dark">
+            Up ({testCond}): {degCounts.up}
+          </span>
+          <span className="px-2 py-1 rounded bg-primary-light text-primary-dark">
+            Up ({refCond}): {degCounts.down}
+          </span>
+        </div>
+
+        <div className="ml-auto flex flex-wrap items-center gap-2.5 h-9">
+          <label className="flex items-center gap-1.5 text-xs text-textMuted cursor-pointer font-semibold hover:text-textMain">
             <input
               type="checkbox"
               checked={filterZeros}
               onChange={(e) => setFilterZeros(e.target.checked)}
-              className="cursor-pointer w-4 h-4 accent-primary"
+              className="cursor-pointer w-3.5 h-3.5 accent-primary"
             />
             Hide Zeros
+            <InfoTooltip {...CONDITIONS_DE_TOOLTIPS.hideZeros} />
           </label>
 
-          <div className="border-l border-borderMain h-8 mx-1"></div>
+          {selectedCellType && selectedComparison && (
+            <Link
+              href={buildGseaHref(selectedCellType, selectedComparison)}
+              className="px-3 h-8 flex items-center text-xs font-bold rounded bg-primary text-textInverse hover:bg-primary-dark transition shadow-sm"
+              title="Run GSEA for this cell type and comparison"
+            >
+              Run GSEA →
+            </Link>
+          )}
 
           <button
-            onClick={downloadFullTable}
-            disabled={!volcanoData}
-            className="flex items-center justify-center gap-2 px-3 h-9 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
-            title="Download Full Differential Expression Table (CSV)"
+            type="button"
+            onClick={() => downloadCsv(false)}
+            disabled={!degRows.length}
+            className="px-3 h-8 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary transition-colors shadow-sm disabled:opacity-50"
           >
-            <svg
-              className="w-4 h-4"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
-              ></path>
-            </svg>
-            Export Stats Table
+            Export CSV
           </button>
 
           <InfoModal
@@ -528,14 +748,18 @@ export default function ConditionsDE() {
         </div>
       </div>
 
-      <div className="flex gap-4 h-[350px] shrink-0">
-        <div className="w-1/2 bg-panel border border-borderLight shadow-sm rounded p-4 flex flex-col relative">
+      {/* Middle Row: Volcano/MA + Top Chips / Full Table */}
+      <div className="flex flex-col lg:flex-row gap-4 h-[380px] shrink-0">
+        {/* Left: Volcano / MA Plot */}
+        <div className="w-full lg:w-1/2 bg-panel border border-borderLight shadow-sm rounded-lg p-4 flex flex-col relative">
           <div className="flex justify-between items-center mb-1">
-            <h3 className="font-bold text-textMain text-sm">
+            <h3 className="font-bold text-textMain text-sm flex items-center">
               Differential Expression
+              <InfoTooltip {...CONDITIONS_DE_TOOLTIPS.volcanoMa} />
             </h3>
             <div className="flex bg-app border border-borderMain rounded overflow-hidden shadow-sm">
               <button
+                type="button"
                 onClick={() => setPlotType("volcano")}
                 className={`px-3 py-1 text-xs font-bold transition-colors ${
                   plotType === "volcano"
@@ -543,9 +767,10 @@ export default function ConditionsDE() {
                     : "text-textMain hover:bg-borderLight"
                 }`}
               >
-                Volcano Plot
+                Volcano
               </button>
               <button
+                type="button"
                 onClick={() => setPlotType("ma")}
                 className={`px-3 py-1 text-xs font-bold transition-colors ${
                   plotType === "ma"
@@ -557,90 +782,241 @@ export default function ConditionsDE() {
               </button>
             </div>
           </div>
-          <div className="flex-1 min-h-0 mt-2">
+          <div className="flex-1 min-h-0 mt-1">
             {plotConfig ? (
               <Plot
                 data={plotConfig.traces}
                 layout={plotConfig.layout}
-                useResizeHandler={true}
+                useResizeHandler
                 style={{ width: "100%", height: "100%" }}
-                config={{ displayModeBar: true }}
+                config={{ displayModeBar: true, responsive: true }}
+                onClick={(ev) => {
+                  const pt = ev?.points?.[0];
+                  if (pt?.customdata) loadGeneIntoPanel(pt.customdata);
+                }}
               />
             ) : (
-              <div className="flex justify-center items-center h-full text-textMuted">
-                Loading Data...
+              <div className="flex justify-center items-center h-full text-textMuted text-sm">
+                {loadingVolcano
+                  ? "Loading Data..."
+                  : "No DE data found for this comparison."}
               </div>
             )}
           </div>
         </div>
 
-        <div className="w-1/2 bg-panel border border-borderLight shadow-sm rounded flex flex-col overflow-hidden">
-          <div className="bg-app border-b border-borderMain px-4 py-2">
-            <h3 className="font-bold text-sm text-textMain">
-              Top DE Genes for {selectedCellType}
-            </h3>
-          </div>
-          <div className="flex-1 overflow-auto p-4">
-            {summaryTable.length > 0 ? (
-              <div className="flex flex-col gap-6">
-                <div>
-                  <h4 className="text-sm font-bold text-danger-dark mb-2 border-b border-borderLight pb-1">
-                    Upregulated in {testCond}
-                  </h4>
-                  <div className="flex flex-wrap gap-2">
-                    {summaryTable[0]["Top Upregulated"]
-                      .replace(/[[\]']/g, "")
-                      .split(",")
-                      .map((g) => (
-                        <span
-                          key={g}
-                          className="bg-danger-light text-danger-dark border border-danger-light px-2 py-1 rounded text-sm"
-                        >
-                          {g.trim()}
-                        </span>
-                      ))}
-                  </div>
+        {/* Right: Top Chips vs Full Searchable Table */}
+        <div className="w-full lg:w-1/2 bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col overflow-hidden">
+          <div className="bg-app border-b border-borderLight px-3 py-2 flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded border border-borderMain overflow-hidden text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setRightTab("chips")}
+                className={`px-3 py-1 transition ${
+                  rightTab === "chips"
+                    ? "bg-primary text-textInverse"
+                    : "bg-panel text-textMuted hover:bg-borderLight"
+                }`}
+              >
+                Top DE Chips
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightTab("table")}
+                className={`px-3 py-1 transition ${
+                  rightTab === "table"
+                    ? "bg-primary text-textInverse"
+                    : "bg-panel text-textMuted hover:bg-borderLight"
+                }`}
+              >
+                Full Table ({filteredSortedTable.length})
+              </button>
+            </div>
+
+            {rightTab === "table" && (
+              <>
+                <input
+                  type="text"
+                  value={tableSearch}
+                  onChange={(e) => setTableSearch(e.target.value)}
+                  placeholder="Search gene..."
+                  className="border border-borderMain bg-panel px-2 h-7 rounded text-xs w-32 outline-none focus:border-primary"
+                />
+                <div className="inline-flex rounded border border-borderMain overflow-hidden text-[11px] font-bold">
+                  {["ALL", "UP", "DOWN"].map((dir) => (
+                    <button
+                      key={dir}
+                      type="button"
+                      onClick={() => setDirectionFilter(dir)}
+                      className={`px-2 py-0.5 transition ${
+                        directionFilter === dir
+                          ? "bg-primary text-textInverse"
+                          : "bg-panel text-textMuted hover:bg-borderLight"
+                      }`}
+                    >
+                      {dir}
+                    </button>
+                  ))}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => downloadCsv(true)}
+                  disabled={!filteredSortedTable.length}
+                  className="ml-auto text-xs font-bold text-primary hover:underline"
+                >
+                  Filtered CSV
+                </button>
+              </>
+            )}
+          </div>
+
+          <div className="flex-1 overflow-auto p-4">
+            {rightTab === "chips" ? (
+              <div className="flex flex-col gap-5">
+                <p className="text-[11px] text-textMuted">
+                  Click any gene chip below to load it into the split violin
+                  panels.
+                </p>
                 <div>
-                  <h4 className="text-sm font-bold text-primary-dark mb-2 border-b border-borderLight pb-1">
-                    Upregulated in {refCond}
+                  <h4 className="text-xs font-bold text-danger-dark uppercase mb-2 border-b border-borderLight pb-1">
+                    Upregulated in {testCond} ({upChipGenes.length})
                   </h4>
-                  <div className="flex flex-wrap gap-2">
-                    {summaryTable[0]["Top Downregulated"]
-                      .replace(/[[\]']/g, "")
-                      .split(",")
-                      .map((g) => (
-                        <span
+                  {upChipGenes.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {upChipGenes.map((g) => (
+                        <button
                           key={g}
-                          className="bg-primary-light text-primary-dark border border-primary-light px-2 py-1 rounded text-sm"
+                          type="button"
+                          onClick={() => loadGeneIntoPanel(g)}
+                          className="bg-danger-light text-danger-dark border border-danger/30 hover:bg-danger hover:text-textInverse px-2.5 py-1 rounded text-xs font-semibold transition cursor-pointer"
                         >
-                          {g.trim()}
-                        </span>
+                          {g}
+                        </button>
                       ))}
-                  </div>
+                    </div>
+                  ) : (
+                    <span className="text-xs italic text-textMuted">
+                      None passed pipeline summary cutoff.
+                    </span>
+                  )}
+                </div>
+
+                <div>
+                  <h4 className="text-xs font-bold text-primary-dark uppercase mb-2 border-b border-borderLight pb-1">
+                    Upregulated in {refCond} ({downChipGenes.length})
+                  </h4>
+                  {downChipGenes.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {downChipGenes.map((g) => (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => loadGeneIntoPanel(g)}
+                          className="bg-primary-light text-primary-dark border border-primary/30 hover:bg-primary hover:text-textInverse px-2.5 py-1 rounded text-xs font-semibold transition cursor-pointer"
+                        >
+                          {g}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-xs italic text-textMuted">
+                      None passed pipeline summary cutoff.
+                    </span>
+                  )}
                 </div>
               </div>
             ) : (
-              <div className="text-textMuted text-center mt-10">
-                No summary data available.
-              </div>
+              <table className="w-full text-xs text-left">
+                <thead className="bg-app sticky top-0 border-b border-borderMain z-10">
+                  <tr>
+                    <th
+                      className="px-2 py-1.5 cursor-pointer hover:text-primary"
+                      onClick={() => toggleSort("name")}
+                    >
+                      Gene
+                    </th>
+                    <th
+                      className="px-2 py-1.5 cursor-pointer hover:text-primary text-right"
+                      onClick={() => toggleSort("baseMean")}
+                    >
+                      baseMean
+                    </th>
+                    <th
+                      className="px-2 py-1.5 cursor-pointer hover:text-primary text-right"
+                      onClick={() => toggleSort("logfc")}
+                    >
+                      Log2FC
+                    </th>
+                    <th
+                      className="px-2 py-1.5 cursor-pointer hover:text-primary text-right"
+                      onClick={() => toggleSort("pvals")}
+                    >
+                      Adj. P
+                    </th>
+                    <th className="px-2 py-1.5 text-right">Multiplex</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredSortedTable.slice(0, 250).map((row) => (
+                    <tr
+                      key={row.name}
+                      onClick={() => loadGeneIntoPanel(row.name)}
+                      className="border-b border-borderLight cursor-pointer hover:bg-primary-light/50"
+                    >
+                      <td className="px-2 py-1.5 font-mono text-textMain font-semibold">
+                        {row.name}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono text-textMuted">
+                        {row.baseMean.toFixed(1)}
+                      </td>
+                      <td
+                        className={`px-2 py-1.5 text-right font-mono ${
+                          row.logfc >= 0
+                            ? "text-danger-dark"
+                            : "text-primary-dark"
+                        }`}
+                      >
+                        {row.logfc.toFixed(3)}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono text-textMuted">
+                        {row.pval.toExponential(2)}
+                      </td>
+                      <td
+                        className="px-2 py-1.5 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Link
+                          href={buildMultiplexHref([row.name])}
+                          className="text-[11px] font-bold text-primary hover:underline"
+                        >
+                          View →
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             )}
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-4 flex-1">
+      {/* Bottom Row: 3 Split Violins */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 flex-1">
         {panelGenes.map((gene, index) => {
           const plotData = createSingleSplitViolin(gene);
 
           return (
             <div
               key={index}
-              className="bg-panel border border-borderLight shadow-sm rounded p-3 flex flex-col min-h-[300px]"
+              className="bg-panel border border-borderLight shadow-sm rounded-lg p-3 flex flex-col min-h-[290px]"
             >
-              <div className="flex justify-between items-center mb-2 z-10">
-                <span className="font-bold text-xs text-textMuted uppercase">
+              <div className="flex items-center gap-2 mb-1 z-10">
+                <span className="font-bold text-xs text-textMuted uppercase flex items-center shrink-0">
                   Panel {index + 1}
+                  {index === 0 && (
+                    <InfoTooltip {...CONDITIONS_DE_TOOLTIPS.splitViolin} />
+                  )}
                 </span>
                 <SearchableSelect
                   options={availableGenes}
@@ -648,12 +1024,34 @@ export default function ConditionsDE() {
                   onChange={(newGene) => handleGeneChange(index, newGene)}
                   placeholder="Select a gene..."
                 />
+                {gene && (
+                  <Link
+                    href={buildMultiplexHref([gene.original])}
+                    className="ml-auto text-[11px] font-bold text-primary hover:underline shrink-0"
+                    title="Inspect gene in Multiplex Overlay"
+                  >
+                    Multiplex →
+                  </Link>
+                )}
               </div>
+
+              {plotData?.stats && (
+                <div className="flex justify-between text-[11px] text-textMuted mb-1 px-1">
+                  <span className="text-primary-dark font-semibold">
+                    {refCond}: {plotData.stats.refPct}% (n=
+                    {plotData.stats.refN.toLocaleString()})
+                  </span>
+                  <span className="text-danger-dark font-semibold">
+                    {testCond}: {plotData.stats.testPct}% (n=
+                    {plotData.stats.testN.toLocaleString()})
+                  </span>
+                </div>
+              )}
 
               <div className="flex-1 relative">
                 {!gene ? (
-                  <div className="flex justify-center items-center h-full text-textMuted text-sm">
-                    Select a gene above to view distribution
+                  <div className="flex justify-center items-center h-full text-textMuted text-xs">
+                    Select a gene above or click any Volcano dot / chip
                   </div>
                 ) : plotData ? (
                   <Plot
@@ -664,7 +1062,10 @@ export default function ConditionsDE() {
                       shapes: plotData.shapes,
                       xaxis: {
                         showticklabels: false,
-                        title: { text: "Conditions", standoff: 10 },
+                        title: {
+                          text: `${refCond} (blue) | ${testCond} (red)`,
+                          standoff: 8,
+                        },
                         automargin: true,
                       },
                       yaxis: {
@@ -672,23 +1073,28 @@ export default function ConditionsDE() {
                           index === 0
                             ? {
                                 text: "Log Normalized Expression",
-                                standoff: 10,
+                                standoff: 8,
                               }
                             : "",
                         automargin: true,
                         zeroline: false,
                       },
                       showlegend: false,
-                      margin: { l: index === 0 ? 50 : 30, r: 20, t: 10, b: 20 },
+                      margin: {
+                        l: index === 0 ? 50 : 30,
+                        r: 15,
+                        t: 8,
+                        b: 30,
+                      },
                       paper_bgcolor: themeColors.paper,
                       plot_bgcolor: themeColors.paper,
-                      font: { color: themeColors.label },
+                      font: { color: themeColors.label, size: 11 },
                     }}
-                    useResizeHandler={true}
+                    useResizeHandler
                     style={{ width: "100%", height: "100%" }}
                   />
                 ) : (
-                  <div className="flex justify-center items-center h-full text-textMuted text-sm">
+                  <div className="flex justify-center items-center h-full text-textMuted text-xs">
                     Loading {gene.original}...
                   </div>
                 )}

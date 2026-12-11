@@ -9,13 +9,19 @@ const CellCellCommunication = dynamic(
 );
 
 export default function Page() {
-  const { meta, globalUpdateSignal, setHasUnappliedChildChanges, isReady } =
-    useViewer();
+  const {
+    meta,
+    customColors,
+    globalUpdateSignal,
+    setHasUnappliedChildChanges,
+    isReady,
+  } = useViewer();
   if (!isReady) return <div className="p-6">Loading data from Zarr...</div>;
   return (
     <CellCellCommunication
       n={meta.appliedN}
       r={meta.appliedR}
+      customColors={customColors}
       datasetConfig={meta.datasetConfig}
       globalUpdateSignal={globalUpdateSignal}
       setHasUnappliedChildChanges={setHasUnappliedChildChanges}

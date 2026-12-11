@@ -1,62 +1,105 @@
+"use client";
+
 import { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
 import Plotly from "plotly.js-dist-min";
 import factory from "react-plotly.js/factory";
 import VitessceSignature from "../components/vitessce/VitessceSignature";
-import { themeColors } from "../config/config";
+import InfoModal from "../components/ui/InfoModal";
+import InfoTooltip from "../components/ui/InfoTooltip";
+import { themeColors, largeColorPalette } from "../config/config";
+import { SIGNATURE_TOOLTIPS } from "../constants/analysisTooltips";
+import { buildMultiplexHref } from "../utils/deepLinks";
 import { useDataset } from "../providers/viewerContext";
-import { useAuxJsonQuery } from "../hooks/useDatasetQueries";
+import {
+  useAuxJsonQuery,
+  useGenesQuery,
+  useObsQuery,
+  useObsNumericColumnQuery,
+} from "../hooks/useDatasetQueries";
 
 const createPlotlyComponent =
   typeof factory === "function" ? factory : factory.default;
 const Plot = createPlotlyComponent(Plotly);
 
-export default function SignatureExplorer({ n, r, embedding, datasetConfig }) {
-  const [viewMode, setViewMode] = useState("UMAP");
-  const [heatmapData, setHeatmapData] = useState(null);
+export default function SignatureExplorer({
+  n,
+  r,
+  embedding,
+  customColors = {},
+  datasetConfig,
+}) {
+  const { dataUrl, configB64 } = useDataset();
 
+  const [viewMode, setViewMode] = useState("UMAP");
   const [selectedSlide, setSelectedSlide] = useState("All");
   const [selectedSample, setSelectedSample] = useState("All");
-  const [hierarchy, setHierarchy] = useState({});
-  const [availableSlides, setAvailableSlides] = useState(["All"]);
 
-  // Signature State
-  const [availableSignatures, setAvailableSignatures] = useState([]);
   const [activeSignature, setActiveSignature] = useState("");
-  const [signatureGenes, setSignatureGenes] = useState(null);
-
-  // Controls what Vitessce is actually rendering!
   const [overlayFeature, setOverlayFeature] = useState({
     type: "signature",
     value: "",
   });
+  const [chartTab, setChartTab] = useState("bar"); // "bar" | "heatmap" | "violin"
+  const [violinGroupCol, setViolinGroupCol] = useState("");
+  const [copiedGenes, setCopiedGenes] = useState(false);
 
-  const { dataUrl } = useDataset();
   const { data: sigMeta } = useAuxJsonQuery(
     dataUrl,
     "aux_data/signature_metadata.json",
   );
+  const { data: genesData } = useGenesQuery(dataUrl);
+  const { data: obsData } = useObsQuery(dataUrl, configB64);
+
+  const availableSignatures = useMemo(() => sigMeta?.x || [], [sigMeta]);
+  const signatureGenes = useMemo(
+    () =>
+      sigMeta?.genes && activeSignature
+        ? sigMeta.genes[activeSignature] || []
+        : [],
+    [sigMeta, activeSignature],
+  );
+
+  const measuredGeneSet = useMemo(() => {
+    const s = new Set();
+    (genesData || []).forEach((g) => s.add(g.original.toLowerCase()));
+    return s;
+  }, [genesData]);
+
+  const obsColumns = useMemo(
+    () => (obsData ? Object.keys(obsData).sort() : []),
+    [obsData],
+  );
 
   useEffect(() => {
-    if (!sigMeta) return;
-    setHeatmapData(sigMeta);
-
-    if (sigMeta.x && sigMeta.x.length > 0 && !activeSignature) {
-      setAvailableSignatures(sigMeta.x);
-      setActiveSignature(sigMeta.x[0]);
-      setSignatureGenes(sigMeta.genes[sigMeta.x[0]]);
-      setOverlayFeature({ type: "signature", value: `Sig_${sigMeta.x[0]}` });
+    if (availableSignatures.length > 0 && !activeSignature) {
+      const first = availableSignatures[0];
+      setActiveSignature(first);
+      setOverlayFeature({ type: "signature", value: `Sig_${first}` });
+      setChartTab(availableSignatures.length <= 4 ? "bar" : "heatmap");
     }
-  }, [sigMeta, activeSignature]);
+  }, [availableSignatures, activeSignature]);
 
   useEffect(() => {
-    const metaHierarchy = datasetConfig?.hierarchy;
-    if (!metaHierarchy) return;
-    setHierarchy(metaHierarchy);
-    const slideKeys = Object.keys(metaHierarchy);
-    setAvailableSlides(
-      slideKeys.includes("All") ? slideKeys : ["All", ...slideKeys],
-    );
-  }, [datasetConfig]);
+    if (!violinGroupCol && obsColumns.length > 0) {
+      const preferred =
+        datasetConfig?.primary_annotation ||
+        obsColumns.find((c) => c.toLowerCase().includes("leiden")) ||
+        obsColumns[0];
+      setViolinGroupCol(
+        obsColumns.includes(preferred) ? preferred : obsColumns[0],
+      );
+    }
+  }, [obsColumns, violinGroupCol, datasetConfig]);
+
+  const hierarchy = useMemo(
+    () => datasetConfig?.hierarchy || {},
+    [datasetConfig],
+  );
+  const availableSlides = useMemo(() => {
+    const keys = Object.keys(hierarchy);
+    return keys.includes("All") ? keys : ["All", ...keys];
+  }, [hierarchy]);
 
   const availableSamples = useMemo(() => {
     if (Object.keys(hierarchy).length === 0) return ["All"];
@@ -74,53 +117,139 @@ export default function SignatureExplorer({ n, r, embedding, datasetConfig }) {
   const handleSignatureChange = (sigName) => {
     setActiveSignature(sigName);
     setOverlayFeature({ type: "signature", value: `Sig_${sigName}` });
-    if (heatmapData && heatmapData.genes) {
-      setSignatureGenes(heatmapData.genes[sigName]);
-    }
   };
 
-  const handleGeneClick = (geneName) => {
-    setOverlayFeature({ type: "gene", value: geneName });
-  };
+  // Fetch single-cell Sig_* values when Violin tab is active
+  const { data: sigViolinData, isLoading: loadingViolin } =
+    useObsNumericColumnQuery(
+      dataUrl,
+      activeSignature ? `Sig_${activeSignature}` : "",
+      violinGroupCol,
+      selectedSlide,
+      selectedSample,
+      configB64,
+      {
+        enabled: chartTab === "violin" && Boolean(activeSignature),
+        retry: false,
+      },
+    );
 
-  const plotData = useMemo(() => {
-    if (!heatmapData) return null;
+  // Cluster Bar chart for the active signature
+  const clusterBarData = useMemo(() => {
+    if (!sigMeta?.x || !sigMeta?.y || !activeSignature) return null;
+    const colIdx = sigMeta.x.indexOf(activeSignature);
+    if (colIdx === -1) return null;
+    const pairs = sigMeta.y
+      .map((ct, i) => ({ ct, val: Number(sigMeta.z[i]?.[colIdx] ?? 0) }))
+      .sort((a, b) => b.val - a.val);
+
+    return [
+      {
+        type: "bar",
+        x: pairs.map((p) => p.ct),
+        y: pairs.map((p) => p.val),
+        marker: {
+          color: pairs.map(
+            (p, idx) =>
+              customColors[p.ct] ||
+              largeColorPalette[idx % largeColorPalette.length],
+          ),
+        },
+      },
+    ];
+  }, [sigMeta, activeSignature, customColors]);
+
+  const heatmapPlotData = useMemo(() => {
+    if (!sigMeta) return null;
     return [
       {
         type: "heatmap",
-        x: heatmapData.x,
-        y: heatmapData.y,
-        z: heatmapData.z,
+        x: sigMeta.x,
+        y: sigMeta.y,
+        z: sigMeta.z,
         colorscale: "Viridis",
-        colorbar: { title: "Scaled Score" },
+        colorbar: { title: "Score", thickness: 12 },
       },
     ];
-  }, [heatmapData]);
+  }, [sigMeta]);
+
+  const violinPlotData = useMemo(() => {
+    if (!sigViolinData?.groups) return null;
+    const keys = Object.keys(sigViolinData.groups).sort();
+    return keys.map((g, idx) => ({
+      y: sigViolinData.groups[g].values,
+      name: `${g} (n=${sigViolinData.groups[g].n})`,
+      type: "violin",
+      points: false,
+      box: { visible: true },
+      meanline: { visible: true },
+      line: {
+        color:
+          customColors[g] || largeColorPalette[idx % largeColorPalette.length],
+      },
+    }));
+  }, [sigViolinData, customColors]);
+
+  const measuredSigGenes = useMemo(
+    () => signatureGenes.filter((g) => measuredGeneSet.has(g.toLowerCase())),
+    [signatureGenes, measuredGeneSet],
+  );
+
+  const exportCsv = () => {
+    if (!sigMeta) return;
+    let csv = ["Cluster", ...sigMeta.x].join(",") + "\n";
+    sigMeta.y.forEach((ct, i) => {
+      csv += [`"${ct}"`, ...sigMeta.z[i]].join(",") + "\n";
+    });
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "gene_signatures_by_cluster.csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const copyGeneList = async () => {
+    if (!signatureGenes.length) return;
+    try {
+      await navigator.clipboard.writeText(signatureGenes.join(", "));
+      setCopiedGenes(true);
+      setTimeout(() => setCopiedGenes(false), 1600);
+    } catch {
+      // ignore
+    }
+  };
 
   return (
-    <div className="p-6 flex flex-col gap-6 h-full bg-app">
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded flex items-center gap-6">
+    <div className="p-6 flex flex-col gap-4 h-full bg-app">
+      {/* Top Toolbar */}
+      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap items-center gap-4">
         <div className="flex items-center h-9 bg-borderLight rounded p-1">
-          <button
-            className={`px-4 h-full rounded text-sm font-semibold transition ${viewMode === "UMAP" ? "bg-panel shadow text-primary" : "text-textMuted"}`}
-            onClick={() => setViewMode("UMAP")}
-          >
-            UMAP
-          </button>
-          <button
-            className={`px-4 h-full rounded text-sm font-semibold transition ${viewMode === "Spatial" ? "bg-panel shadow text-primary" : "text-textMuted"}`}
-            onClick={() => setViewMode("Spatial")}
-          >
-            Spatial
-          </button>
+          {["UMAP", "Spatial"].map((m) => (
+            <button
+              key={m}
+              type="button"
+              className={`px-3.5 h-full rounded text-xs font-bold transition ${
+                viewMode === m
+                  ? "bg-panel shadow text-primary"
+                  : "text-textMuted"
+              }`}
+              onClick={() => setViewMode(m)}
+            >
+              {m}
+            </button>
+          ))}
         </div>
 
         {viewMode === "Spatial" && (
-          <div className="flex gap-4 border-l border-borderMain pl-4">
-            <label className="text-sm font-semibold flex items-center gap-2 text-textMain">
+          <div className="flex gap-3 border-l border-borderMain pl-4">
+            <label className="text-xs font-semibold flex items-center gap-1.5 text-textMain">
               Slide:
               <select
-                className="border border-borderMain rounded px-3 h-9 bg-panel font-normal outline-none focus:border-primary"
+                className="border border-borderMain rounded px-2.5 h-9 bg-panel font-normal outline-none focus:border-primary"
                 value={selectedSlide}
                 onChange={handleSlideChange}
               >
@@ -131,10 +260,10 @@ export default function SignatureExplorer({ n, r, embedding, datasetConfig }) {
                 ))}
               </select>
             </label>
-            <label className="text-sm font-semibold flex items-center gap-2 text-textMain">
+            <label className="text-xs font-semibold flex items-center gap-1.5 text-textMain">
               Sample:
               <select
-                className="border border-borderMain rounded px-3 h-9 bg-panel font-normal disabled:opacity-50 outline-none focus:border-primary"
+                className="border border-borderMain rounded px-2.5 h-9 bg-panel font-normal disabled:opacity-50 outline-none focus:border-primary"
                 value={selectedSample}
                 onChange={(e) => setSelectedSample(e.target.value)}
                 disabled={availableSamples.length <= 1}
@@ -149,10 +278,13 @@ export default function SignatureExplorer({ n, r, embedding, datasetConfig }) {
           </div>
         )}
 
-        <label className="text-sm font-semibold flex items-center gap-2 border-l border-borderMain pl-6 text-textMain">
-          Select Signature:
+        <label className="text-xs font-semibold flex items-center gap-2 border-l border-borderMain pl-4 text-textMain">
+          <span className="flex items-center">
+            Signature:
+            <InfoTooltip {...SIGNATURE_TOOLTIPS.score} />
+          </span>
           <select
-            className="border border-primary rounded px-3 h-9 bg-primary-light text-primary-dark font-bold outline-none cursor-pointer"
+            className="border border-primary rounded px-2.5 h-9 bg-primary-light text-primary-dark font-bold outline-none cursor-pointer"
             value={activeSignature}
             onChange={(e) => handleSignatureChange(e.target.value)}
           >
@@ -163,14 +295,38 @@ export default function SignatureExplorer({ n, r, embedding, datasetConfig }) {
             ))}
           </select>
         </label>
+
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={!sigMeta}
+            className="px-3 h-9 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary disabled:opacity-40"
+          >
+            Export CSV
+          </button>
+          <InfoModal
+            title="Gene Signature Scoring Guide"
+            content={
+              "Welcome to the Gene Signature Scoring tab.\n\n" +
+              "• Signature Scores: Visualize continuous pathway/program scores (e.g., Inflammatory, Epithelial) across tissue space or UMAP.\n" +
+              "• Analytics Tabs: Compare cluster means (Bar / Heatmap) or inspect single-cell score distributions across Clusters or Conditions (Single-Cell Violins).\n" +
+              "• Gene Inspector: Click any gene to overlay its raw expression on the map, or open the top 5 signature genes together in Multiplex Overlay."
+            }
+          />
+        </div>
       </div>
 
-      <div className="flex gap-6 flex-1 min-h-0">
-        {/* Left Panel: Vitessce Viewer */}
-        <div className="flex-1 bg-panel border border-borderLight shadow-sm rounded flex flex-col overflow-hidden">
+      {/* Main Split Workspace */}
+      <div className="flex flex-col lg:flex-row gap-4 flex-1 min-h-0">
+        {/* Left: VitessceSignature */}
+        <div className="flex-1 bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col overflow-hidden min-h-[420px]">
           <div className="bg-app border-b border-borderLight px-4 py-2 flex justify-between items-center">
             <h3 className="font-bold text-sm text-textMain">
-              Spatial Signature Distribution
+              Spatial Signature Distribution —{" "}
+              {overlayFeature.type === "gene"
+                ? `Gene: ${overlayFeature.value}`
+                : activeSignature}
             </h3>
           </div>
           <div className="flex-1 relative">
@@ -187,88 +343,208 @@ export default function SignatureExplorer({ n, r, embedding, datasetConfig }) {
           </div>
         </div>
 
-        {/* Right Panel: Analytics */}
-        <div className="w-[45%] flex flex-col gap-6 min-h-0">
-          {/* Heatmap */}
-          <div className="flex-[2] bg-panel border border-borderLight shadow-sm rounded flex flex-col overflow-hidden">
-            <div className="bg-app border-b border-borderLight px-4 py-2">
-              <h3 className="font-bold text-sm text-textMain">
-                Signature Enrichment per Cell Type
-              </h3>
-            </div>
-            <div className="flex-1 p-2 flex items-center justify-center">
-              {!heatmapData ? (
-                <span className="text-textMuted text-sm">
-                  Loading Heatmap...
-                </span>
-              ) : (
-                <Plot
-                  data={plotData}
-                  layout={{
-                    autosize: true,
-                    margin: { l: 150, r: 20, t: 20, b: 80 },
-                    xaxis: { tickangle: 45 },
-                    yaxis: {
-                      type: "category",
-                      automargin: true,
-                      autorange: "reversed",
-                    },
-                    paper_bgcolor: themeColors.paper,
-                    plot_bgcolor: themeColors.paper,
-                    font: { color: themeColors.label },
-                  }}
-                  useResizeHandler={true}
-                  style={{ width: "100%", height: "100%" }}
-                  onClick={(data) => handleSignatureChange(data.points[0].x)}
-                />
+        {/* Right: Analytics + Gene Inspector */}
+        <div className="w-full lg:w-[46%] flex flex-col gap-4 min-h-0">
+          {/* Top: Bar / Heatmap / Single-Cell Violin */}
+          <div className="flex-[2] bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col overflow-hidden min-h-[260px]">
+            <div className="bg-app border-b border-borderLight px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded border border-borderMain overflow-hidden text-xs font-bold">
+                {[
+                  { id: "bar", label: "Cluster Bar" },
+                  { id: "heatmap", label: "Heatmap" },
+                  { id: "violin", label: "Single-Cell Violins" },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setChartTab(t.id)}
+                    className={`px-2.5 py-1 transition ${
+                      chartTab === t.id
+                        ? "bg-primary text-textInverse"
+                        : "bg-panel text-textMuted hover:bg-borderLight"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {chartTab === "violin" && (
+                <select
+                  aria-label="Group signature violin by"
+                  value={violinGroupCol}
+                  onChange={(e) => setViolinGroupCol(e.target.value)}
+                  className="border border-borderMain bg-panel px-2 h-7 rounded text-xs"
+                >
+                  {obsColumns.map((c) => (
+                    <option key={c} value={c}>
+                      Group: {c}
+                    </option>
+                  ))}
+                </select>
               )}
+            </div>
+
+            <div className="flex-1 p-2 flex items-center justify-center min-h-0">
+              {chartTab === "bar" &&
+                (clusterBarData ? (
+                  <Plot
+                    data={clusterBarData}
+                    layout={{
+                      title: {
+                        text: `${activeSignature} Mean Score per Cluster`,
+                        font: { size: 12 },
+                      },
+                      autosize: true,
+                      margin: { l: 50, r: 15, t: 32, b: 50 },
+                      xaxis: { tickangle: 35, automargin: true },
+                      yaxis: { title: "Scaled Score", automargin: true },
+                      paper_bgcolor: themeColors.paper,
+                      plot_bgcolor: themeColors.paper,
+                      font: { color: themeColors.label, size: 11 },
+                    }}
+                    useResizeHandler
+                    style={{ width: "100%", height: "100%" }}
+                  />
+                ) : (
+                  <span className="text-textMuted text-xs">
+                    Loading signature scores...
+                  </span>
+                ))}
+
+              {chartTab === "heatmap" &&
+                (heatmapPlotData ? (
+                  <Plot
+                    data={heatmapPlotData}
+                    layout={{
+                      autosize: true,
+                      margin: { l: 80, r: 15, t: 15, b: 65 },
+                      xaxis: { tickangle: 35, automargin: true },
+                      yaxis: {
+                        type: "category",
+                        automargin: true,
+                        autorange: "reversed",
+                      },
+                      paper_bgcolor: themeColors.paper,
+                      plot_bgcolor: themeColors.paper,
+                      font: { color: themeColors.label, size: 11 },
+                    }}
+                    useResizeHandler
+                    style={{ width: "100%", height: "100%" }}
+                    onClick={(data) => {
+                      if (data.points?.[0]?.x) {
+                        handleSignatureChange(data.points[0].x);
+                      }
+                    }}
+                  />
+                ) : (
+                  <span className="text-textMuted text-xs">
+                    Loading Heatmap...
+                  </span>
+                ))}
+
+              {chartTab === "violin" &&
+                (violinPlotData ? (
+                  <Plot
+                    data={violinPlotData}
+                    layout={{
+                      title: {
+                        text: `Sig_${activeSignature} by ${sigViolinData?.group_col || violinGroupCol}`,
+                        font: { size: 12 },
+                      },
+                      autosize: true,
+                      showlegend: false,
+                      margin: { l: 50, r: 15, t: 32, b: 65 },
+                      xaxis: { tickangle: 35, automargin: true },
+                      yaxis: { title: "Signature Score", automargin: true },
+                      paper_bgcolor: themeColors.paper,
+                      plot_bgcolor: themeColors.paper,
+                      font: { color: themeColors.label, size: 11 },
+                    }}
+                    useResizeHandler
+                    style={{ width: "100%", height: "100%" }}
+                  />
+                ) : (
+                  <span className="text-textMuted text-xs">
+                    {loadingViolin
+                      ? "Loading single-cell signature distribution..."
+                      : `No single-cell 'Sig_${activeSignature}' column found in /obs.`}
+                  </span>
+                ))}
             </div>
           </div>
 
-          {/* Signature Inspector */}
-          <div className="flex-1 bg-panel border border-borderLight shadow-sm rounded flex flex-col overflow-hidden">
-            <div className="bg-app border-b border-borderLight px-4 py-3 flex items-center justify-between">
-              <div className="flex flex-col">
-                <h3 className="font-bold text-sm text-textMain">
-                  Signature Inspector: {activeSignature}
+          {/* Bottom: Signature Gene Inspector */}
+          <div className="flex-1 bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col overflow-hidden min-h-[180px]">
+            <div className="bg-app border-b border-borderLight px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <h3 className="font-bold text-xs text-textMain flex items-center">
+                  Signature Genes: {activeSignature} ({measuredSigGenes.length}/
+                  {signatureGenes.length} in panel)
+                  <InfoTooltip {...SIGNATURE_TOOLTIPS.inspector} />
                 </h3>
-                <span className="text-xs text-textMuted font-medium mt-0.5">
-                  Click a gene to overlay its raw expression
-                </span>
               </div>
 
-              {/* Back to Score Button - Appears only when a gene is actively being viewed */}
-              {overlayFeature.type === "gene" && (
+              <div className="flex items-center gap-1.5">
+                {overlayFeature.type === "gene" && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOverlayFeature({
+                        type: "signature",
+                        value: `Sig_${activeSignature}`,
+                      })
+                    }
+                    className="px-2.5 py-1 bg-warning text-textInverse font-bold text-[11px] rounded hover:opacity-90"
+                  >
+                    ← Back to Score
+                  </button>
+                )}
                 <button
-                  onClick={() =>
-                    setOverlayFeature({
-                      type: "signature",
-                      value: `Sig_${activeSignature}`,
-                    })
-                  }
-                  className="px-3 py-1.5 bg-primary text-textInverse font-bold text-xs rounded hover:opacity-90 transition shadow-sm animate-pulse"
+                  type="button"
+                  onClick={copyGeneList}
+                  className="px-2 py-1 text-[11px] font-bold rounded border border-borderMain bg-panel hover:bg-borderLight text-textMain"
                 >
-                  ← Back to Score
+                  {copiedGenes ? "Copied!" : "Copy"}
                 </button>
-              )}
+                {measuredSigGenes.length > 0 && (
+                  <Link
+                    href={buildMultiplexHref(measuredSigGenes.slice(0, 5))}
+                    className="px-2.5 py-1 text-[11px] font-bold rounded bg-primary text-textInverse hover:bg-primary-dark"
+                  >
+                    Top {Math.min(5, measuredSigGenes.length)} in Multiplex →
+                  </Link>
+                )}
+              </div>
             </div>
 
-            <div className="flex-1 p-4 overflow-y-auto text-sm text-textMain">
-              <div className="flex flex-wrap gap-2">
-                {signatureGenes?.map((gene) => {
+            <div className="flex-1 p-3 overflow-y-auto">
+              <div className="flex flex-wrap gap-1.5">
+                {signatureGenes.map((gene) => {
+                  const inPanel = measuredGeneSet.has(gene.toLowerCase());
                   const isActiveGene =
                     overlayFeature.type === "gene" &&
                     overlayFeature.value === gene;
                   return (
                     <button
                       key={gene}
-                      onClick={() => handleGeneClick(gene)}
-                      className={`px-3 py-1.5 rounded border text-xs font-bold transition shadow-sm cursor-pointer
-                        ${
-                          isActiveGene
+                      type="button"
+                      disabled={!inPanel}
+                      onClick={() =>
+                        setOverlayFeature({ type: "gene", value: gene })
+                      }
+                      title={
+                        inPanel
+                          ? `Overlay ${gene} on map`
+                          : `${gene} is not measured in this panel`
+                      }
+                      className={`px-2.5 py-1 rounded border text-xs font-mono font-bold transition ${
+                        !inPanel
+                          ? "bg-app text-textMuted border-borderLight opacity-50 cursor-not-allowed line-through"
+                          : isActiveGene
                             ? "bg-primary text-textInverse border-primary"
-                            : "bg-primary-light text-primary-dark border-primary hover:bg-primary hover:text-textInverse"
-                        }`}
+                            : "bg-primary-light text-primary-dark border-primary/40 hover:bg-primary hover:text-textInverse cursor-pointer"
+                      }`}
                     >
                       {gene}
                     </button>
