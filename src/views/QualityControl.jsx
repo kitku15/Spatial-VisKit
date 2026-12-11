@@ -1,19 +1,42 @@
+"use client";
+
 import { useState, useMemo } from "react";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
 import InfoModal from "../components/ui/InfoModal";
 import { tabInfo } from "../constants/infoHelper";
-import { themeColors } from "../config/config";
 import { useDataset } from "../providers/viewerContext";
-import { useAuxJsonQuery } from "../hooks/useDatasetQueries";
+import {
+  useAuxJsonQuery,
+  useQcSummaryQuery,
+  useQcGenesQuery,
+  useQcInteractiveQuery,
+} from "../hooks/useDatasetQueries";
+import PreFilterTab from "../components/qc/PreFilterTab";
+import DistributionsProbesTab from "../components/qc/DistributionsProbesTab";
+import CountsPerGeneTab from "../components/qc/CountsPerGeneTab";
+import AreaVsTranscriptsTab from "../components/qc/AreaVsTranscriptsTab";
+import FovSpatialMapTab from "../components/qc/FovSpatialMapTab";
+import InteractiveThresholdsTab from "../components/qc/InteractiveThresholdsTab";
+import QcInfoTooltip from "../components/qc/QcInfoTooltip";
+import { QC_TOOLTIPS } from "../constants/qcTooltips";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
+const SUB_TABS = [
+  { id: "prefilter", label: "Pre-Filter Overview" },
+  { id: "distributions", label: "Distributions & Probes" },
+  { id: "genes", label: "Counts per Gene" },
+  { id: "bivariate", label: "Area vs. Transcripts" },
+  { id: "fov", label: "FOV Spatial Map" },
+  { id: "interactive", label: "Interactive Thresholds" },
+];
 
-export default function QualityControl() {
-  const { dataUrl } = useDataset();
+export default function QualityControl({
+  n = "",
+  r = "",
+  embedding = "",
+  customColors = {},
+}) {
+  const { dataUrl, configB64 } = useDataset();
   const [selectedSlide, setSelectedSlide] = useState("All");
+  const [activeTab, setActiveTab] = useState("prefilter");
 
   const { data: thresholds, isLoading: loadingThresh } = useAuxJsonQuery(
     dataUrl,
@@ -23,76 +46,94 @@ export default function QualityControl() {
     dataUrl,
     "aux_data/qc/qc_histograms.json",
   );
+  const {
+    data: qcSummary,
+    isLoading: loadingSummary,
+    isError: summaryError,
+  } = useQcSummaryQuery(dataUrl, selectedSlide, configB64);
+
+  const {
+    data: qcGenes,
+    isLoading: loadingGenes,
+    isError: genesError,
+  } = useQcGenesQuery(dataUrl, configB64, {
+    enabled: activeTab === "genes",
+  });
+
+  const {
+    data: qcInteractive,
+    isLoading: loadingInteractive,
+    isError: interactiveError,
+  } = useQcInteractiveQuery(
+    dataUrl,
+    selectedSlide,
+    n,
+    r,
+    embedding,
+    configB64,
+    { enabled: activeTab === "interactive" },
+  );
 
   const availableSlides = useMemo(() => {
-    if (!histData) return ["All"];
-    const slides = Object.keys(histData);
-    return ["All", ...slides.filter((s) => s !== "All")];
-  }, [histData]);
+    const set = new Set(["All"]);
+    if (histData) {
+      Object.keys(histData).forEach((s) => set.add(s));
+    }
+    if (qcSummary?.available_slides) {
+      qcSummary.available_slides.forEach((s) => set.add(s));
+    }
+    return ["All", ...Array.from(set).filter((s) => s !== "All")];
+  }, [histData, qcSummary]);
 
-  const isLoading = loadingThresh || loadingHist;
+  // Compute Pre-Filter vs. Post-Filter retention KPIs
+  const preFilterCells = useMemo(() => {
+    const tc = histData?.[selectedSlide]?.total_counts?.counts;
+    if (!tc?.length) return null;
+    return tc.reduce((s, c) => s + c, 0);
+  }, [histData, selectedSlide]);
 
-  if (isLoading)
-    return <div className="p-6 text-textMuted">Loading Fast QC Metrics...</div>;
-  if (!histData || !thresholds)
-    return <div className="p-6 text-danger">Failed to load QC JSONs.</div>;
+  const postFilterCells = qcSummary?.n_cells ?? null;
+  const retentionPct =
+    preFilterCells && postFilterCells !== null
+      ? (100 * postFilterCells) / preFilterCells
+      : null;
 
-  const activeHistData = histData[selectedSlide];
-  const activeThresholds = thresholds[selectedSlide];
+  const visibleTabs = useMemo(() => {
+    return SUB_TABS.filter((t) => {
+      if (t.id === "bivariate" && qcSummary && !qcSummary.area_vs_counts)
+        return false;
+      if (t.id === "fov" && qcSummary && !qcSummary.fov_summary) return false;
+      return true;
+    });
+  }, [qcSummary]);
 
-  const makePlot = (metricKey, color, title, threshLines = []) => {
-    const d = activeHistData?.[metricKey];
-    if (!d)
-      return (
-        <div className="text-textMuted flex items-center justify-center h-full">
-          No data
-        </div>
-      );
+  const effectiveTab = visibleTabs.some((t) => t.id === activeTab)
+    ? activeTab
+    : visibleTabs[0]?.id || "prefilter";
 
-    const xBins = d.edges.slice(0, -1);
-
-    const shapes = threshLines
-      .filter((val) => val !== null && val !== undefined)
-      .map((val) => ({
-        type: "line",
-        x0: val,
-        x1: val,
-        y0: 0,
-        y1: 1,
-        yref: "paper",
-        line: { color: themeColors.danger, width: 2, dash: "dash" },
-      }));
-
+  const isLoadingPre = loadingThresh || loadingHist;
+  if (isLoadingPre && loadingSummary) {
     return (
-      <Plot
-        data={[{ x: xBins, y: d.counts, type: "bar", marker: { color } }]}
-        layout={{
-          autosize: true,
-          bargap: 0,
-          margin: { l: 50, r: 20, t: 10, b: 40 },
-          xaxis: { title: { text: title, standoff: 10 } },
-          yaxis: { title: { text: "Number of Cells", standoff: 10 } },
-          shapes,
-          paper_bgcolor: themeColors.paper,
-          plot_bgcolor: themeColors.paper,
-          font: { color: themeColors.label },
-        }}
-        useResizeHandler={true}
-        style={{ width: "100%", height: "100%" }}
-      />
+      <div className="p-6 text-textMuted">Loading Spatial QC Dashboard...</div>
     );
-  };
+  }
+
+  const mCounts = qcSummary?.metrics?.total_counts;
+  const mGenes = qcSummary?.metrics?.n_genes;
+  const mDensity = qcSummary?.metrics?.transcript_density_100um2;
+  const fdrPct = qcSummary?.probes?.estimated_fdr_pct;
 
   return (
-    <div className="p-6 flex flex-col gap-6 h-full overflow-y-auto bg-app">
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded flex flex-wrap gap-4 justify-between items-end">
+    <div className="p-6 pb-24 flex flex-col gap-5 h-full overflow-y-auto bg-app">
+      {/* Header + Slide Selector */}
+      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded flex flex-wrap gap-4 justify-between items-center">
         <div>
           <h2 className="text-xl font-bold text-textMain">
-            Pre-Filter Quality Control Metrics
+            Spatial Quality Control Dashboard
           </h2>
           <p className="text-sm text-textMuted">
-            Distributions of raw cell metrics. Red dashed lines indicate cutoff
-            thresholds.
+            Pre-filter pipeline cutoffs alongside post-filter cell morphology,
+            probe specificity, and per-FOV spatial diagnostics.
           </p>
         </div>
 
@@ -116,52 +157,184 @@ export default function QualityControl() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <div className="bg-panel p-4 border border-borderLight shadow-sm rounded h-96 flex flex-col">
-          <h3 className="font-bold text-textMain text-center mb-2">
-            Total Transcripts per Cell
-          </h3>
-          <div className="flex-1 min-h-0">
-            {makePlot("total_counts", themeColors.primary, "Counts", [
-              activeThresholds?.min_counts,
-            ])}
+      {/* Top KPI Banner */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="bg-panel p-3.5 border border-borderLight rounded shadow-sm">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted flex items-center">
+            <span>Pre → Post Cells</span>
+            <QcInfoTooltip {...QC_TOOLTIPS.kpi_pre_post} />
           </div>
+          <div className="text-lg font-bold text-textMain mt-0.5">
+            {preFilterCells !== null ? preFilterCells.toLocaleString() : "—"}{" "}
+            <span className="text-textMuted font-normal">→</span>{" "}
+            {postFilterCells !== null ? postFilterCells.toLocaleString() : "—"}
+          </div>
+          {retentionPct !== null && (
+            <div className="text-xs text-success-dark font-semibold mt-0.5">
+              {retentionPct.toFixed(1)}% retained (
+              {(preFilterCells - postFilterCells).toLocaleString()} removed)
+            </div>
+          )}
         </div>
 
-        <div className="bg-panel p-4 border border-borderLight shadow-sm rounded h-96 flex flex-col">
-          <h3 className="font-bold text-textMain text-center mb-2">
-            Unique Genes per Cell
-          </h3>
-          <div className="flex-1 min-h-0">
-            {makePlot("n_genes_by_counts", themeColors.success, "Genes", [
-              activeThresholds?.min_genes,
-            ])}
+        <div className="bg-panel p-3.5 border border-borderLight rounded shadow-sm">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted flex items-center">
+            <span>Median Transcripts</span>
+            <QcInfoTooltip {...QC_TOOLTIPS.kpi_median_transcripts} />
           </div>
+          <div className="text-lg font-bold text-textMain mt-0.5">
+            {mCounts?.median != null ? mCounts.median.toLocaleString() : "—"}
+          </div>
+          {mCounts && (
+            <div className="text-xs text-textMuted mt-0.5">
+              IQR: {mCounts.q1} – {mCounts.q3}
+            </div>
+          )}
         </div>
 
-        <div className="bg-panel p-4 border border-borderLight shadow-sm rounded h-96 flex flex-col">
-          <h3 className="font-bold text-textMain text-center mb-2">
-            Cell Area ({activeThresholds?.area_col})
-          </h3>
-          <div className="flex-1 min-h-0">
-            {makePlot("area", themeColors.warning, "Area", [
-              activeThresholds?.min_area,
-              activeThresholds?.max_area,
-            ])}
+        <div className="bg-panel p-3.5 border border-borderLight rounded shadow-sm">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted flex items-center">
+            <span>Median Unique Genes</span>
+            <QcInfoTooltip {...QC_TOOLTIPS.kpi_median_genes} />
           </div>
+          <div className="text-lg font-bold text-textMain mt-0.5">
+            {mGenes?.median != null ? mGenes.median.toLocaleString() : "—"}
+          </div>
+          {mGenes && (
+            <div className="text-xs text-textMuted mt-0.5">
+              IQR: {mGenes.q1} – {mGenes.q3}
+            </div>
+          )}
         </div>
 
-        <div className="bg-panel p-4 border border-borderLight shadow-sm rounded h-96 flex flex-col">
-          <h3 className="font-bold text-textMain text-center mb-2">
-            {activeThresholds?.has_dapi ? "Mean DAPI" : "Nucleus Ratio"}
-          </h3>
-          <div className="flex-1 min-h-0">
-            {makePlot("nucleus_signal", themeColors.info, "Signal", [
-              activeThresholds?.min_dapi,
-            ])}
+        <div className="bg-panel p-3.5 border border-borderLight rounded shadow-sm">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted flex items-center">
+            <span>Median Density</span>
+            <QcInfoTooltip {...QC_TOOLTIPS.kpi_median_density} />
           </div>
+          <div className="text-lg font-bold text-textMain mt-0.5">
+            {mDensity?.median != null ? mDensity.median.toFixed(1) : "—"}{" "}
+            <span className="text-xs font-normal text-textMuted">
+              /100 {qcSummary?.area_unit || "µm²"}
+            </span>
+          </div>
+          {mDensity && (
+            <div className="text-xs text-textMuted mt-0.5">
+              IQR: {mDensity.q1?.toFixed(1)} – {mDensity.q3?.toFixed(1)}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-panel p-3.5 border border-borderLight rounded shadow-sm">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted flex items-center">
+            <span>Est. Neg-Probe FDR</span>
+            <QcInfoTooltip {...QC_TOOLTIPS.kpi_est_fdr} />
+          </div>
+          <div className="text-lg font-bold text-textMain mt-0.5">
+            {fdrPct !== null && fdrPct !== undefined
+              ? `${fdrPct.toFixed(3)}%`
+              : "—"}
+          </div>
+          {qcSummary?.fov_summary && (
+            <div className="text-xs text-textMuted mt-0.5">
+              {qcSummary.fov_summary.n_fovs} FOVs (
+              <span className="text-danger font-semibold">
+                {qcSummary.fov_summary.n_outliers} outliers
+              </span>
+              )
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Sub-tab Navigation */}
+      <div className="border-b border-borderMain flex flex-wrap gap-1">
+        {visibleTabs.map((tab) => {
+          const isActive = effectiveTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-4 py-2 text-sm font-semibold rounded-t border-b-2 transition-colors cursor-pointer ${
+                isActive
+                  ? "border-primary text-primary bg-panel"
+                  : "border-transparent text-textMuted hover:text-textMain hover:bg-panel/60"
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Active Sub-tab Content */}
+      {effectiveTab === "prefilter" &&
+        (histData && thresholds ? (
+          <PreFilterTab
+            histData={histData}
+            thresholds={thresholds}
+            selectedSlide={selectedSlide}
+            availableSlides={availableSlides}
+          />
+        ) : (
+          <div className="bg-panel p-6 border border-borderLight rounded text-sm text-danger">
+            Pre-filter QC JSONs (<code>aux_data/qc/qc_histograms.json</code>)
+            were not found for this dataset.
+          </div>
+        ))}
+
+      {effectiveTab === "distributions" &&
+        (loadingSummary ? (
+          <div className="p-6 text-textMuted text-sm">
+            Computing post-filter QC summary...
+          </div>
+        ) : summaryError || !qcSummary ? (
+          <div className="bg-panel p-6 border border-borderLight rounded text-sm text-danger">
+            Could not load post-filter QC summary from backend.
+          </div>
+        ) : (
+          <DistributionsProbesTab qcSummary={qcSummary} />
+        ))}
+
+      {effectiveTab === "genes" && (
+        <CountsPerGeneTab
+          qcGenes={qcGenes}
+          isLoading={loadingGenes}
+          isError={genesError}
+        />
+      )}
+
+      {effectiveTab === "bivariate" &&
+        (loadingSummary ? (
+          <div className="p-6 text-textMuted text-sm">
+            Loading 2D Area vs. Transcripts density grid...
+          </div>
+        ) : (
+          <AreaVsTranscriptsTab areaVsCounts={qcSummary?.area_vs_counts} />
+        ))}
+
+      {effectiveTab === "fov" &&
+        (loadingSummary ? (
+          <div className="p-6 text-textMuted text-sm">
+            Loading per-FOV spatial QC map...
+          </div>
+        ) : (
+          <FovSpatialMapTab fovSummary={qcSummary?.fov_summary} />
+        ))}
+
+      {effectiveTab === "interactive" && (
+        <InteractiveThresholdsTab
+          key={`interactive-${selectedSlide}`}
+          interactiveData={qcInteractive}
+          isLoading={loadingInteractive}
+          isError={interactiveError}
+          dataUrl={dataUrl}
+          configB64={configB64}
+          selectedSlide={selectedSlide}
+          customColors={customColors}
+        />
+      )}
     </div>
   );
 }
