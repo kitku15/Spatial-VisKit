@@ -5,6 +5,11 @@ import QcPlot from "./QcPlot";
 import QcInfoTooltip from "./QcInfoTooltip";
 import { QC_TOOLTIPS } from "../../constants/qcTooltips";
 import { largeColorPalette, themeColors } from "../../config/config";
+import { useDataset } from "../../providers/viewerContext";
+import {
+  useOptionalAuxJsonQuery,
+  useAuxCsvQuery,
+} from "../../hooks/useDatasetQueries";
 
 const CARD_TOOLTIP_MAP = {
   total_counts: QC_TOOLTIPS.pre_total_counts,
@@ -97,14 +102,16 @@ export default function PreFilterTab({
   selectedSlide,
   availableSlides,
 }) {
+  const { dataUrl } = useDataset();
   const [logY, setLogY] = useState(false);
   const [logX, setLogX] = useState(false);
   const [showMadMarkers, setShowMadMarkers] = useState(true);
   const [overlaySlides, setOverlaySlides] = useState(false);
   const [selectedMadSample, setSelectedMadSample] = useState("__default__");
   const [showMadTable, setShowMadTable] = useState(true);
+  const [regionGrouping, setRegionGrouping] = useState("class");
+  const [selectedRegionSlide, setSelectedRegionSlide] = useState("");
 
-  const activeHistData = histData?.[selectedSlide];
   const activeThresholds = thresholds?.[selectedSlide];
 
   const isMadMode = Boolean(
@@ -125,6 +132,93 @@ export default function PreFilterTab({
     madSamples.includes(selectedMadSample)
       ? selectedMadSample
       : "__default__";
+
+  // Switch pre-filter histograms to exact per-sample distributions when by_sample exists
+  const sampleHistData = useMemo(() => {
+    if (!isMadMode || effectiveMadSample === "__default__") return null;
+    return (
+      histData?.[selectedSlide]?.by_sample?.[effectiveMadSample] ??
+      histData?.All?.by_sample?.[effectiveMadSample] ??
+      null
+    );
+  }, [isMadMode, effectiveMadSample, histData, selectedSlide]);
+
+  const activeHistData = sampleHistData || histData?.[selectedSlide];
+  const isSampleLevelHist = Boolean(sampleHistData);
+
+  // Optional PR #13 GeoJSON ROI region QC summary (silently null on older datasets)
+  const { data: regionsMeta = null } = useOptionalAuxJsonQuery(
+    dataUrl,
+    "aux_data/qc/regions/regions_metadata.json",
+  );
+
+  const regionSlides = useMemo(
+    () =>
+      regionsMeta?.slides && typeof regionsMeta.slides === "object"
+        ? Object.keys(regionsMeta.slides).sort()
+        : [],
+    [regionsMeta],
+  );
+
+  const activeRegionSlide = useMemo(() => {
+    if (regionSlides.length === 0) return null;
+    if (selectedSlide !== "All") {
+      return regionsMeta?.slides?.[selectedSlide]?.length
+        ? selectedSlide
+        : null;
+    }
+    if (selectedRegionSlide && regionSlides.includes(selectedRegionSlide)) {
+      return selectedRegionSlide;
+    }
+    return regionSlides[0];
+  }, [regionSlides, selectedSlide, regionsMeta, selectedRegionSlide]);
+
+  const regionAvailableFiles = useMemo(
+    () =>
+      activeRegionSlide ? regionsMeta?.slides?.[activeRegionSlide] || [] : [],
+    [activeRegionSlide, regionsMeta],
+  );
+
+  const hasRegionClassCsv = regionAvailableFiles.includes(
+    "region_qc_summary_by_class.csv",
+  );
+  const hasRegionBiopsyCsv = regionAvailableFiles.includes(
+    "region_qc_summary_by_biopsy_class.csv",
+  );
+
+  const effectiveRegionGrouping = useMemo(() => {
+    if (regionGrouping === "biopsy" && hasRegionBiopsyCsv) return "biopsy";
+    if (regionGrouping === "class" && hasRegionClassCsv) return "class";
+    if (hasRegionClassCsv) return "class";
+    if (hasRegionBiopsyCsv) return "biopsy";
+    return null;
+  }, [regionGrouping, hasRegionClassCsv, hasRegionBiopsyCsv]);
+
+  const regionCsvPath = useMemo(() => {
+    if (!activeRegionSlide || !effectiveRegionGrouping) return "";
+    const fname =
+      effectiveRegionGrouping === "biopsy"
+        ? "region_qc_summary_by_biopsy_class.csv"
+        : "region_qc_summary_by_class.csv";
+    return `aux_data/qc/regions/${activeRegionSlide}/${fname}`;
+  }, [activeRegionSlide, effectiveRegionGrouping]);
+
+  const { data: regionRows = null } = useAuxCsvQuery(dataUrl, regionCsvPath, {
+    enabled: Boolean(regionCsvPath),
+    retry: false,
+  });
+
+  const formatNum = (v, digits = 0) => {
+    const num = Number(v);
+    if (v === null || v === undefined || v === "" || !Number.isFinite(num))
+      return "—";
+    return digits === 0
+      ? Math.round(num).toLocaleString()
+      : num.toLocaleString(undefined, {
+          minimumFractionDigits: digits,
+          maximumFractionDigits: digits,
+        });
+  };
 
   const activeSampleEntry =
     isMadMode && effectiveMadSample !== "__default__"
@@ -257,7 +351,7 @@ export default function PreFilterTab({
         x: xMids,
         y: d.counts,
         type: "bar",
-        name: selectedSlide,
+        name: isSampleLevelHist ? effectiveMadSample : selectedSlide,
         marker: { color: card.color },
       });
     }
@@ -445,6 +539,20 @@ export default function PreFilterTab({
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
+              {effectiveMadSample !== "__default__" && (
+                <span
+                  className={`px-2 py-0.5 rounded font-medium ${
+                    isSampleLevelHist
+                      ? "bg-success/15 text-success-dark"
+                      : "bg-warning/15 text-warning-dark"
+                  }`}
+                >
+                  {isSampleLevelHist
+                    ? "Sample-level histogram"
+                    : "Slide-level fallback"}
+                </span>
+              )}
+
               <label className="flex items-center gap-1.5 font-medium text-textMain">
                 <span className="text-textMuted">Cutoff overlay:</span>
                 <select
@@ -598,6 +706,156 @@ export default function PreFilterTab({
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {cards.map(renderCard)}
       </div>
+
+      {/* Optional PR #13 GeoJSON Region / Biopsy QC Summary Card */}
+      {activeRegionSlide && regionRows?.length > 0 && (
+        <div className="bg-panel p-4 border border-borderLight rounded shadow-sm flex flex-col gap-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5">
+              <h3 className="font-bold text-textMain text-sm">
+                GeoJSON Region / Biopsy QC Summary
+              </h3>
+              <QcInfoTooltip
+                title="GeoJSON Region QC Summary"
+                description="Pre-filter vs. post-filter quality metrics aggregated per annotated tissue region (ROI class and optional biopsy ID) exported by pipeline Module 1."
+                good="Consistent pass rates (% Pass QC), median transcripts, and cell density across target regions; low control probe %."
+                bad="Large drops in % Pass QC or elevated control % in a specific biopsy or ROI class."
+              />
+              <span className="ml-1 px-2 py-0.5 rounded bg-app border border-borderLight text-textMuted text-[11px]">
+                {activeRegionSlide}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {selectedSlide === "All" && regionSlides.length > 1 && (
+                <label className="flex items-center gap-1.5 text-textMuted font-medium">
+                  Slide:
+                  <select
+                    value={activeRegionSlide}
+                    onChange={(e) => setSelectedRegionSlide(e.target.value)}
+                    className="border border-borderMain rounded px-2 py-1 bg-panel text-textMain text-xs outline-none focus:border-primary"
+                  >
+                    {regionSlides.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              {hasRegionClassCsv && hasRegionBiopsyCsv && (
+                <div className="flex items-center bg-app border border-borderLight rounded p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setRegionGrouping("class")}
+                    className={`px-2.5 py-1 rounded text-[11px] font-semibold transition ${
+                      effectiveRegionGrouping === "class"
+                        ? "bg-panel text-primary shadow-sm"
+                        : "text-textMuted hover:text-textMain"
+                    }`}
+                  >
+                    By Class
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRegionGrouping("biopsy")}
+                    className={`px-2.5 py-1 rounded text-[11px] font-semibold transition ${
+                      effectiveRegionGrouping === "biopsy"
+                        ? "bg-panel text-primary shadow-sm"
+                        : "text-textMuted hover:text-textMain"
+                    }`}
+                  >
+                    By Biopsy × Class
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto max-h-64 border border-borderLight rounded">
+            <table className="w-full text-left border-collapse text-[11px]">
+              <thead className="bg-app text-textMuted sticky top-0 border-b border-borderLight">
+                <tr>
+                  <th className="py-1.5 px-2.5 font-semibold">ROI Class</th>
+                  {effectiveRegionGrouping === "biopsy" && (
+                    <th className="py-1.5 px-2 font-semibold">Biopsy ID</th>
+                  )}
+                  <th className="py-1.5 px-2 font-semibold text-right">
+                    Cells
+                  </th>
+                  <th className="py-1.5 px-2 font-semibold text-right">
+                    Pass QC
+                  </th>
+                  <th className="py-1.5 px-2 font-semibold text-right">
+                    <span className="inline-flex items-center justify-end gap-0.5">
+                      % Pass QC
+                      <QcInfoTooltip
+                        title="Region QC Pass Rate"
+                        description="Percentage of cells inside this ROI that passed Module 1 QC filtering (n_pass_qc / n_cells)."
+                      />
+                    </span>
+                  </th>
+                  <th className="py-1.5 px-2 font-semibold text-right">
+                    Med. Transcripts
+                  </th>
+                  <th className="py-1.5 px-2 font-semibold text-right">
+                    Control %
+                  </th>
+                  <th className="py-1.5 px-2.5 font-semibold text-right">
+                    <span className="inline-flex items-center justify-end gap-0.5">
+                      Cells / mm²
+                      <QcInfoTooltip
+                        title="Regional Cell Density"
+                        description="Number of cells divided by the annotated GeoJSON polygon area in mm²."
+                      />
+                    </span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {regionRows.map((row, idx) => (
+                  <tr
+                    key={`${row.roi_class || "roi"}-${row.roi_biopsy_id || idx}-${idx}`}
+                    className="border-b border-borderLight hover:bg-app/60"
+                  >
+                    <td className="py-1.5 px-2.5 font-medium text-textMain">
+                      {row.roi_class || "—"}
+                    </td>
+                    {effectiveRegionGrouping === "biopsy" && (
+                      <td className="py-1.5 px-2 text-textMuted">
+                        {row.roi_biopsy_id || "—"}
+                      </td>
+                    )}
+                    <td className="py-1.5 px-2 text-right font-mono">
+                      {formatNum(row.n_cells, 0)}
+                    </td>
+                    <td className="py-1.5 px-2 text-right font-mono">
+                      {formatNum(row.n_pass_qc, 0)}
+                    </td>
+                    <td className="py-1.5 px-2 text-right font-mono font-semibold text-textMain">
+                      {row.pct_pass_qc != null && row.pct_pass_qc !== ""
+                        ? `${formatNum(row.pct_pass_qc, 1)}%`
+                        : "—"}
+                    </td>
+                    <td className="py-1.5 px-2 text-right font-mono">
+                      {formatNum(row.median_total_counts, 0)}
+                    </td>
+                    <td className="py-1.5 px-2 text-right font-mono">
+                      {row.control_pct != null && row.control_pct !== ""
+                        ? `${formatNum(row.control_pct, 2)}%`
+                        : "—"}
+                    </td>
+                    <td className="py-1.5 px-2.5 text-right font-mono">
+                      {formatNum(row.cells_per_mm2, 1)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

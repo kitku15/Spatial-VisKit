@@ -99,6 +99,28 @@ export function useAuxJsonQuery(dataUrl, relativePath, options = {}) {
   });
 }
 
+/** GET optional ${dataUrl}/${relativePath}; returns null cleanly on 404 without throwing or retrying */
+export function useOptionalAuxJsonQuery(dataUrl, relativePath, options = {}) {
+  const cleanUrl = normalizeDataUrl(dataUrl);
+  const cleanPath = relativePath ? relativePath.replace(/^\//, "") : "";
+  return useQuery({
+    queryKey: ["aux_json_optional", cleanUrl, cleanPath],
+    queryFn: async () => {
+      try {
+        const res = await fetch(`${cleanUrl}/${cleanPath}`);
+        if (!res.ok) return null;
+        return await res.json();
+      } catch {
+        return null;
+      }
+    },
+    retry: false,
+    enabled:
+      Boolean(cleanUrl) && Boolean(cleanPath) && (options.enabled ?? true),
+    ...options,
+  });
+}
+
 /** GET ${dataUrl}/${relativePath} parsed as CSV (cached with TanStack Query) */
 export function useAuxCsvQuery(dataUrl, relativePath, options = {}) {
   const cleanUrl = normalizeDataUrl(dataUrl);
