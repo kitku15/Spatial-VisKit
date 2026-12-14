@@ -122,8 +122,13 @@ Export filtered single-cell tables, pseudobulk summaries, and publication-ready 
 
 <details>
 <summary>Color Settings (<code>/colors</code>)</summary>
+<img src="assets/color.png" alt="Color Settings" width="600">
 
-Customize category color palettes once and synchronize them automatically across Vitessce, Plotly charts, legends, and High-DPI exports throughout the entire app.
+Customize category color palettes once in the **Color Palette Studio** and synchronize them instantaneously across Vitessce, Plotly charts, legends, and High-DPI PNG exports throughout the entire app.
+
+- **Per-Label Customization:** Pick colors via the native color picker, exact `#HEX` codes, or quick swatch chips, with cell counts and 1-click revert (`↺`) on every label.
+- **Preset Palettes &amp; Shuffle:** Apply built-in palettes (including colorblind-friendly options) or shuffle assignments across a category.
+- **Lab Sharing (JSON):** Export (`spatial_viskit_palette.json`) and re-import custom palettes so every figure in a study shares identical colors.
 
 </details>
 
