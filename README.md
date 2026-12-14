@@ -1,6 +1,6 @@
 # Spatial-VisKit
 
-<img src="assets/logo_hor.svg" alt="Logo" width="600">
+<img src="public/logo_hor.svg" alt="Logo" width="600">
 
 An interactive, web-based visualization application for exploring single-cell spatial transcriptomics (ST) datasets (CosMx SMI & 10x Xenium). Built as the companion viewer to the **[scSpatial-Kit pipeline](https://github.com/kitku15/scST-pipeline/)**, with a **Bring-Your-Own-Data (BYOD)** HTTP(S) architecture that streams AnnData Zarr stores and precomputed analytics directly from Cloudflare R2 or any static HTTP(S) host.
 
@@ -63,6 +63,7 @@ Next.js proxies `/api/*` requests to `BACKEND_INTERNAL_URL` (default `http://127
 
 <details>
 <summary>Interactive Explorer (<code>/interactive</code>)</summary>
+<img src="assets/interactive.png" alt="Interactive Explorer" width="600">
 
 The main workspace for exploring your spatial transcriptomics dataset.
 
@@ -76,7 +77,7 @@ The main workspace for exploring your spatial transcriptomics dataset.
 
 <details>
 <summary>Cell Type Annotation (<code>/annotation</code>)</summary>
-<img src="assets/cta.png" alt="Cell Type Annotation" width="600">
+<img src="assets/annotation.png" alt="Cell Type Annotation" width="600">
 
 Compare how cells map across clustering resolutions, automated annotators (CellTypist / ScType), or manual labels.
 
@@ -88,7 +89,7 @@ Compare how cells map across clustering resolutions, automated annotators (CellT
 
 <details>
 <summary>Composition Analysis (<code>/composition</code>)</summary>
-<img src="assets/composition_analysis.png" alt="Composition Analysis" width="600">
+<img src="assets/composition.png" alt="Composition Analysis" width="600">
 
 Quantify tissue heterogeneity and cell-type abundance shifts across slides, samples, or experimental conditions.
 
@@ -99,7 +100,7 @@ Quantify tissue heterogeneity and cell-type abundance shifts across slides, samp
 
 <details>
 <summary>Multiplex Overlay (<code>/multiplex</code>)</summary>
-<img src="assets/multiplex_overlay.png" alt="Multiplex Overlay" width="600">
+<img src="assets/multiplex.png" alt="Multiplex Overlay" width="600">
 
 Visualize the spatial co-localization of up to 5 genes simultaneously.
 
@@ -110,6 +111,7 @@ Visualize the spatial co-localization of up to 5 genes simultaneously.
 
 <details>
 <summary>Data Export &amp; High-DPI Figures (<code>/export</code>)</summary>
+<img src="assets/data_export.png" alt="Data Export" width="600">
 
 Export filtered single-cell tables, pseudobulk summaries, and publication-ready spatial figures.
 
@@ -131,6 +133,7 @@ Customize category color palettes once and synchronize them automatically across
 
 <details>
 <summary>Quality Control (<code>/qc</code>)</summary>
+<img src="assets/qc.png" alt="Quality Control" width="600">
 
 A 6-tab Spatial QC dashboard combining pipeline pre-filter outputs with live post-filter Zarr diagnostics:
 
@@ -144,7 +147,7 @@ A 6-tab Spatial QC dashboard combining pipeline pre-filter outputs with live pos
 
 <details>
 <summary>Spatial Statistics (<code>/stats</code>)</summary>
-<img src="assets/spatial_stats.png" alt="Spatial Statistics" width="600">
+<img src="assets/stats.png" alt="Spatial Statistics" width="600">
 
 Explore per-sample tissue organization synchronized with an interactive spatial map:
 
@@ -176,7 +179,7 @@ Map microenvironment-level signaling between cell populations from CellPhoneDB:
 
 <details>
 <summary>Spatial CCC — LIANA+ (<code>/spatial-ccc</code>)</summary>
-<img src="assets/spatial_ccc.png" alt="Spatial CCC" width="600">
+<img src="assets/spatial-ccc.png" alt="Spatial CCC" width="600">
 
 Explore single-cell spatial ligand-receptor colocalization and NMF communication factors from LIANA+:
 
@@ -186,7 +189,7 @@ Explore single-cell spatial ligand-receptor colocalization and NMF communication
 
 <details>
 <summary>Cell Type DE Analysis (<code>/de-analysis</code>)</summary>
-<img src="assets/ct_dea.png" alt="Cell Type DE Analysis" width="600">
+<img src="assets/de-analysis.png" alt="Cell Type DE Analysis" width="600">
 
 Identify marker genes defining each cluster or cell type:
 
@@ -196,7 +199,7 @@ Identify marker genes defining each cluster or cell type:
 
 <details>
 <summary>Conditions DE Analysis (<code>/conditions-de</code>)</summary>
-<img src="assets/conditions_dea.png" alt="Conditions DE Analysis" width="600">
+<img src="assets/conditions-de.png" alt="Conditions DE Analysis" width="600">
 
 Inspect PyDESeq2 pseudobulk pairwise comparisons (e.g., Disease vs. Control) within individual cell types:
 
@@ -206,7 +209,7 @@ Inspect PyDESeq2 pseudobulk pairwise comparisons (e.g., Disease vs. Control) wit
 
 <details>
 <summary>Gene Set Enrichment Analysis (<code>/gsea</code>)</summary>
-<img src="assets/GSEA.png" alt="GSEA" width="600">
+<img src="assets/gsea.png" alt="GSEA" width="600">
 
 Run and explore fast preranked GSEA (fGSEA / GSEApy) across experimental conditions:
 
@@ -216,6 +219,7 @@ Run and explore fast preranked GSEA (fGSEA / GSEApy) across experimental conditi
 
 <details>
 <summary>Signature Explorer (<code>/signatures</code>)</summary>
+<img src="assets/signatures.png" alt="Signature Explorer" width="600">
 
 Explore custom gene-set / pathway signature scores (`Sig_*`):
 
@@ -225,6 +229,7 @@ Explore custom gene-set / pathway signature scores (`Sig_*`):
 
 <details>
 <summary>Condition Signaling — Causal (<code>/conditions-causal</code>)</summary>
+<img src="assets/conditions-causal.png" alt="Condition Signaling (Causal)" width="600">
 
 Visualize LIANA+ and Corneto causal signaling cascades linking extracellular signals to downstream transcription factors:
 
