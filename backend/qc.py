@@ -1002,6 +1002,17 @@ def compute_qc_genes(store, eff_cfg: dict) -> dict[str, Any]:
     metric_label = "Transcript Counts"
     metric_source = "var_total_counts"
 
+    def _is_valid_gene_counts(arr: np.ndarray) -> bool:
+        finite = arr[np.isfinite(arr)]
+        if finite.size == 0:
+            return False
+        if float(np.min(finite)) < 0.0 or float(np.max(finite)) <= 0.0:
+            return False
+        # Reject constant columns (e.g. n_cells_by_counts computed on a dense scaled matrix)
+        if finite.size > 1 and float(np.max(finite)) == float(np.min(finite)):
+            return False
+        return True
+
     for cand in [
         "total_counts",
         "n_counts",
@@ -1014,10 +1025,16 @@ def compute_qc_genes(store, eff_cfg: dict) -> dict[str, Any]:
             try:
                 vals = _read_zarr_col(var_group, var_cols_lower[cand])
                 if vals is not None and len(vals) == n_var:
-                    counts_arr = np.asarray(vals, dtype=np.float64)
-                    metric_label = "Transcript Counts"
-                    metric_source = f"var/{var_cols_lower[cand]}"
-                    break
+                    arr = np.asarray(vals, dtype=np.float64)
+                    if _is_valid_gene_counts(arr):
+                        counts_arr = arr
+                        metric_label = "Transcript Counts"
+                        metric_source = f"var/{var_cols_lower[cand]}"
+                        break
+                    logger.warning(
+                        f"Ignoring invalid var/{var_cols_lower[cand]} "
+                        f"(negative, zero, or constant); falling back."
+                    )
             except Exception as exc:
                 logger.warning(f"Could not read var/{var_cols_lower[cand]}: {exc}")
 
@@ -1027,10 +1044,16 @@ def compute_qc_genes(store, eff_cfg: dict) -> dict[str, Any]:
                 try:
                     vals = _read_zarr_col(var_group, var_cols_lower[cand])
                     if vals is not None and len(vals) == n_var:
-                        counts_arr = np.asarray(vals, dtype=np.float64)
-                        metric_label = "Expressing Cells (Non-Zero)"
-                        metric_source = f"var/{var_cols_lower[cand]}"
-                        break
+                        arr = np.asarray(vals, dtype=np.float64)
+                        if _is_valid_gene_counts(arr):
+                            counts_arr = arr
+                            metric_label = "Expressing Cells (Non-Zero)"
+                            metric_source = f"var/{var_cols_lower[cand]}"
+                            break
+                        logger.warning(
+                            f"Ignoring invalid var/{var_cols_lower[cand]} "
+                            f"(negative, zero, or constant); falling back."
+                        )
                 except Exception as exc:
                     logger.warning(f"Could not read var/{var_cols_lower[cand]}: {exc}")
 

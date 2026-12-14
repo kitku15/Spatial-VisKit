@@ -47,6 +47,7 @@ export default function VitessceViewer({
   const zarrUrl = `${dataUrl}/${datasetConfig?.zarr_filename}`;
   const liveVitessceStateRef = useRef({});
   const [showClusterLabels, setShowClusterLabels] = useState(false);
+  const [filterUmap, setFilterUmap] = useState(true);
 
   const [selectedSlide, setSelectedSlide] = useState("");
   const [selectedSample, setSelectedSample] = useState("");
@@ -375,15 +376,22 @@ export default function VitessceViewer({
 
     const files = [
       isFiltered
-        ? {
-            fileType: "obsEmbedding.csv",
-            url: `${apiOrigin}/api/vitessce/obs_embedding.csv?${embParams.toString()}`,
-            options: {
-              obsIndex: "obs_id",
-              obsEmbedding: ["umap_x", "umap_y"],
-            },
-            coordinationValues: { obsType: "cell", embeddingType: "UMAP" },
-          }
+        ? filterUmap
+          ? {
+              fileType: "obsEmbedding.csv",
+              url: `${apiOrigin}/api/vitessce/obs_embedding.csv?${embParams.toString()}`,
+              options: {
+                obsIndex: "obs_id",
+                obsEmbedding: ["umap_x", "umap_y"],
+              },
+              coordinationValues: { obsType: "cell", embeddingType: "UMAP" },
+            }
+          : {
+              fileType: "obsEmbedding.anndata.zarr",
+              url: `${zarrUrl}/`,
+              options: { path: `obsm/${embedding}` },
+              coordinationValues: { obsType: "cell", embeddingType: "UMAP" },
+            }
         : {
             fileType: "anndata-cells.zarr",
             url: `${zarrUrl}/`,
@@ -543,6 +551,7 @@ export default function VitessceViewer({
     dataUrl,
     configB64,
     showClusterLabels,
+    filterUmap,
     globalUpdateSignal,
   ]);
 
@@ -601,6 +610,26 @@ export default function VitessceViewer({
           </select>
         </label>
         <div className="ml-auto flex items-center gap-3">
+          <label
+            className={`text-xs font-semibold flex items-center gap-1.5 ${
+              appliedFilters.slide === "All" && appliedFilters.sample === "All"
+                ? "text-textMuted/50 cursor-not-allowed"
+                : "text-textMuted cursor-pointer"
+            }`}
+            title="When unchecked, keeps the full-cohort UMAP visible while filtering only the Spatial view to the selected Slide/Sample"
+          >
+            <input
+              type="checkbox"
+              checked={filterUmap}
+              disabled={
+                appliedFilters.slide === "All" &&
+                appliedFilters.sample === "All"
+              }
+              onChange={(e) => setFilterUmap(e.target.checked)}
+              className="accent-primary"
+            />
+            Filter UMAP
+          </label>
           <label className="text-xs font-semibold text-textMuted flex items-center gap-1.5 cursor-pointer">
             <input
               type="checkbox"
@@ -640,7 +669,7 @@ export default function VitessceViewer({
       >
         {appliedFilters.slide && compositionData ? (
           <Vitessce
-            key={`vitessce-${n}-${r}-${appliedFilters.category}-${appliedFilters.slide}-${appliedFilters.sample}`}
+            key={`vitessce-${n}-${r}-${appliedFilters.category}-${appliedFilters.slide}-${appliedFilters.sample}-${appliedFilters.slide !== "All" || appliedFilters.sample !== "All" ? (filterUmap ? "uf" : "ug") : "all"}`}
             config={config}
             theme="light"
             onConfigChange={(nextCfg) => {
