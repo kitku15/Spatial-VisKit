@@ -287,6 +287,12 @@ export default function ConditionsDE() {
     return rows;
   }, [volcanoData, fcThreshold, padjThreshold]);
 
+  const hasBaseMean = useMemo(
+    () => degRows.some((r) => Number.isFinite(r.baseMean) && r.baseMean > 0),
+    [degRows],
+  );
+  const effectivePlotType = plotType === "ma" && hasBaseMean ? "ma" : "volcano";
+
   const degCounts = useMemo(() => {
     let up = 0;
     let down = 0;
@@ -355,14 +361,14 @@ export default function ConditionsDE() {
     );
     const hover = degRows.map(
       (r) =>
-        `<b>${r.name}</b><br>Base Mean: ${r.baseMean.toFixed(2)}<br>Log2FC: ${r.logfc.toFixed(3)}<br>Adj P: ${r.pval.toExponential(2)}<br><i>Click to load in violin</i>`,
+        `<b>${r.name}</b>${hasBaseMean ? `<br>Base Mean: ${r.baseMean.toFixed(2)}` : ""}<br>Log2FC: ${r.logfc.toFixed(3)}<br>Adj P: ${r.pval.toExponential(2)}<br><i>Click to load in violin</i>`,
     );
 
     const xVals = degRows.map((r) =>
-      plotType === "volcano" ? r.logfc : Math.max(r.baseMean, 1e-3),
+      effectivePlotType === "volcano" ? r.logfc : Math.max(r.baseMean, 1e-3),
     );
     const yVals = degRows.map((r) =>
-      plotType === "volcano" ? r.negLog10P : r.logfc,
+      effectivePlotType === "volcano" ? r.negLog10P : r.logfc,
     );
 
     // Annotate top 6 Up & top 4 Down
@@ -379,8 +385,8 @@ export default function ConditionsDE() {
       .slice(0, 4);
 
     const annotations = [...topUp, ...topDown].map((r) => ({
-      x: plotType === "volcano" ? r.logfc : Math.max(r.baseMean, 1e-3),
-      y: plotType === "volcano" ? r.negLog10P : r.logfc,
+      x: effectivePlotType === "volcano" ? r.logfc : Math.max(r.baseMean, 1e-3),
+      y: effectivePlotType === "volcano" ? r.negLog10P : r.logfc,
       text: r.name,
       showarrow: true,
       arrowhead: 0,
@@ -401,7 +407,7 @@ export default function ConditionsDE() {
       font: { color: themeColors.label },
     };
 
-    if (plotType === "volcano") {
+    if (effectivePlotType === "volcano") {
       layout.xaxis = {
         title: "Log2 Fold Change",
         zeroline: true,
@@ -496,7 +502,7 @@ export default function ConditionsDE() {
       ],
       layout,
     };
-  }, [degRows, plotType, fcThreshold, padjThreshold]);
+  }, [degRows, effectivePlotType, hasBaseMean, fcThreshold, padjThreshold]);
 
   const createSingleSplitViolin = (gene) => {
     if (!config || !cellClusters || !gene || !geneExpressions[gene.safe]) {
@@ -762,24 +768,26 @@ export default function ConditionsDE() {
                 type="button"
                 onClick={() => setPlotType("volcano")}
                 className={`px-3 py-1 text-xs font-bold transition-colors ${
-                  plotType === "volcano"
+                  effectivePlotType === "volcano"
                     ? "bg-primary text-textInverse"
                     : "text-textMain hover:bg-borderLight"
                 }`}
               >
                 Volcano
               </button>
-              <button
-                type="button"
-                onClick={() => setPlotType("ma")}
-                className={`px-3 py-1 text-xs font-bold transition-colors ${
-                  plotType === "ma"
-                    ? "bg-primary text-textInverse"
-                    : "text-textMain hover:bg-borderLight"
-                }`}
-              >
-                MA Plot
-              </button>
+              {hasBaseMean && (
+                <button
+                  type="button"
+                  onClick={() => setPlotType("ma")}
+                  className={`px-3 py-1 text-xs font-bold transition-colors ${
+                    effectivePlotType === "ma"
+                      ? "bg-primary text-textInverse"
+                      : "text-textMain hover:bg-borderLight"
+                  }`}
+                >
+                  MA Plot
+                </button>
+              )}
             </div>
           </div>
           <div className="flex-1 min-h-0 mt-1">
@@ -935,12 +943,14 @@ export default function ConditionsDE() {
                     >
                       Gene
                     </th>
-                    <th
-                      className="px-2 py-1.5 cursor-pointer hover:text-primary text-right"
-                      onClick={() => toggleSort("baseMean")}
-                    >
-                      baseMean
-                    </th>
+                    {hasBaseMean && (
+                      <th
+                        className="px-2 py-1.5 cursor-pointer hover:text-primary text-right"
+                        onClick={() => toggleSort("baseMean")}
+                      >
+                        baseMean
+                      </th>
+                    )}
                     <th
                       className="px-2 py-1.5 cursor-pointer hover:text-primary text-right"
                       onClick={() => toggleSort("logfc")}
@@ -966,9 +976,11 @@ export default function ConditionsDE() {
                       <td className="px-2 py-1.5 font-mono text-textMain font-semibold">
                         {row.name}
                       </td>
-                      <td className="px-2 py-1.5 text-right font-mono text-textMuted">
-                        {row.baseMean.toFixed(1)}
-                      </td>
+                      {hasBaseMean && (
+                        <td className="px-2 py-1.5 text-right font-mono text-textMuted">
+                          {row.baseMean.toFixed(1)}
+                        </td>
+                      )}
                       <td
                         className={`px-2 py-1.5 text-right font-mono ${
                           row.logfc >= 0

@@ -42,7 +42,7 @@ export default function VitessceCCC({
   }, [embedding, datasetConfig]);
 
   const config = useMemo(() => {
-    if (!datasetConfig || !dataUrl) return null;
+    if (!datasetConfig || !dataUrl || !cellColorMap?.length) return null;
 
     const spatialEmbeddingKey = `obsm/${spatialKey}`;
     const segmentationsFile =
@@ -182,9 +182,11 @@ export default function VitessceCCC({
               },
             ];
 
+    const colorSig = cellColorMap.map((c) => `${c.name}:${c.color}`).join("|");
+
     return {
       version: "1.0.15",
-      uid: `ccc-${selectedMicroenv}-${viewMode}-${resolvedEmbedding}-${validIsolated || "all"}`,
+      uid: `ccc-${selectedMicroenv}-${viewMode}-${resolvedEmbedding}-${validIsolated || "all"}-${colorSig}`,
       name: "CCC Spatial & UMAP Focus",
       initStrategy: "auto",
       datasets: [{ uid: "ccc-dataset", files }],
