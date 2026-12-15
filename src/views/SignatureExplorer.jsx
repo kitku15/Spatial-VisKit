@@ -15,7 +15,6 @@ import { useDataset } from "../providers/viewerContext";
 import {
   useAuxJsonQuery,
   useGenesQuery,
-  useObsQuery,
   useObsNumericColumnQuery,
 } from "../hooks/useDatasetQueries";
 
@@ -50,7 +49,6 @@ export default function SignatureExplorer({
     "aux_data/signature_metadata.json",
   );
   const { data: genesData } = useGenesQuery(dataUrl);
-  const { data: obsData } = useObsQuery(dataUrl, configB64);
 
   const availableSignatures = useMemo(() => sigMeta?.x || [], [sigMeta]);
   const signatureGenes = useMemo(
@@ -67,10 +65,28 @@ export default function SignatureExplorer({
     return s;
   }, [genesData]);
 
-  const obsColumns = useMemo(
-    () => (obsData ? Object.keys(obsData).sort() : []),
-    [obsData],
-  );
+  const obsColumns = useMemo(() => {
+    const set = new Set();
+    const allObs = datasetConfig?.obs_columns || [];
+    if (datasetConfig?.primary_annotation) {
+      set.add(datasetConfig.primary_annotation);
+    }
+    for (const s of datasetConfig?.extra_obs_sets || []) {
+      const col = (s?.path || "").replace(/^obs\//, "");
+      if (col) set.add(col);
+    }
+    const prefixes = (datasetConfig?.dynamic_annotations || [])
+      .map((a) => a?.prefix)
+      .filter(Boolean);
+    for (const c of allObs) {
+      if (prefixes.some((p) => c.startsWith(`${p}_`) || c === p)) {
+        set.add(c);
+      }
+    }
+    if (datasetConfig?.slide_col) set.add(datasetConfig.slide_col);
+    if (datasetConfig?.sample_col) set.add(datasetConfig.sample_col);
+    return Array.from(set).sort();
+  }, [datasetConfig]);
 
   useEffect(() => {
     if (availableSignatures.length > 0 && !activeSignature) {

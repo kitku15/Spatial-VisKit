@@ -44,17 +44,24 @@ export function useGenesQuery(dataUrl, options = {}) {
   });
 }
 
-/** GET /api/obs */
+/** GET /api/obs (pass options.cols = ["col1", ...] to fetch only specific columns) */
 export function useObsQuery(dataUrl, configB64 = "", options = {}) {
   const cleanUrl = normalizeDataUrl(dataUrl);
+  const { cols, ...queryOptions } = options;
+  const colsParam =
+    Array.isArray(cols) && cols.length > 0 ? cols.join(",") : "";
   return useQuery({
-    queryKey: ["obs", cleanUrl, configB64 || ""],
-    queryFn: () =>
-      fetchJson(
-        `${API_BASE_URL}/api/obs?data_url=${encodeURIComponent(cleanUrl)}&config_b64=${configB64 || ""}`,
-      ),
-    enabled: Boolean(cleanUrl) && (options.enabled ?? true),
-    ...options,
+    queryKey: ["obs", cleanUrl, configB64 || "", colsParam],
+    queryFn: () => {
+      const qs = new URLSearchParams({
+        data_url: cleanUrl,
+        config_b64: configB64 || "",
+      });
+      if (colsParam) qs.set("cols", colsParam);
+      return fetchJson(`${API_BASE_URL}/api/obs?${qs.toString()}`);
+    },
+    enabled: Boolean(cleanUrl) && (queryOptions.enabled ?? true),
+    ...queryOptions,
   });
 }
 

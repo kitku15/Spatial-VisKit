@@ -306,6 +306,9 @@ export default function VitessceViewer({
       featureSelection: { FS1: null },
       featureValueColormap: { CVM1: "viridis" },
 
+      spatialZoom: { SZ1: null },
+      spatialTargetX: { SX1: null },
+      spatialTargetY: { SY1: null },
       spatialSegmentationLayer: {
         SSL1: {
           visible: true,
@@ -352,6 +355,9 @@ export default function VitessceViewer({
     };
 
     const spatialScopes = {
+      spatialZoom: "SZ1",
+      spatialTargetX: "SX1",
+      spatialTargetY: "SY1",
       spatialSegmentationLayer: "SSL1",
       obsSetColor: "OSC1",
       obsSetSelection: "OSS1",
