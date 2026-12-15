@@ -106,21 +106,16 @@ export default function VitessceViewer({
     setClickedSlice(null);
   }
 
+  const hasPendingFilterChanges =
+    selectedSlide !== appliedFilters.slide ||
+    selectedSample !== appliedFilters.sample ||
+    activeCategory !== appliedFilters.category;
+
   useEffect(() => {
     if (!setHasUnappliedChildChanges) return;
-    const isDirty =
-      selectedSlide !== appliedFilters.slide ||
-      selectedSample !== appliedFilters.sample ||
-      activeCategory !== appliedFilters.category;
-    setHasUnappliedChildChanges(isDirty);
+    setHasUnappliedChildChanges(hasPendingFilterChanges);
     return () => setHasUnappliedChildChanges(false);
-  }, [
-    selectedSlide,
-    selectedSample,
-    activeCategory,
-    appliedFilters,
-    setHasUnappliedChildChanges,
-  ]);
+  }, [hasPendingFilterChanges, setHasUnappliedChildChanges]);
 
   const handleApplyFilters = useCallback(() => {
     setAppliedFilters({
@@ -150,20 +145,18 @@ export default function VitessceViewer({
     setAvailableSlides(slides.includes("All") ? slides : ["All", ...slides]);
 
     if (slides.length > 0) {
-      const randomSlide = slides[Math.floor(Math.random() * slides.length)];
-      const samplesInSlide = metaHierarchy[randomSlide] || [];
-      const randomSample =
-        samplesInSlide.length > 0
-          ? samplesInSlide[Math.floor(Math.random() * samplesInSlide.length)]
-          : "All";
-      setSelectedSlide(randomSlide);
-      setSelectedSample(randomSample);
+      const initialSlide = slides[0];
+      const samplesInSlide = metaHierarchy[initialSlide] || [];
+      const initialSample =
+        samplesInSlide.length > 0 ? samplesInSlide[0] : "All";
+      setSelectedSlide(initialSlide);
+      setSelectedSample(initialSample);
       const initialCategory =
         dynamicAnnotations[0]?.name || extraObsSets[0]?.name || "Unknown";
       setActiveCategory(initialCategory);
       setAppliedFilters({
-        slide: randomSlide,
-        sample: randomSample,
+        slide: initialSlide,
+        sample: initialSample,
         category: initialCategory,
       });
     }
@@ -557,14 +550,14 @@ export default function VitessceViewer({
 
   return (
     <div className="flex flex-col w-full h-full relative">
-      <div className="bg-panel border-b border-borderLight px-4 py-2 flex gap-6 items-center z-10 shadow-sm">
-        <span className="font-bold text-sm text-textMain uppercase tracking-wide">
+      <div className="bg-panel border-b border-borderLight px-4 py-2 flex flex-wrap gap-x-5 gap-y-2 items-center z-10 shadow-sm">
+        <span className="font-bold text-xs text-textMain uppercase tracking-wide">
           Spatial Filters:
         </span>
-        <label className="text-sm font-semibold flex items-center gap-2 text-textMain">
+        <label className="text-xs font-semibold flex items-center gap-2 text-textMain">
           Slide:
           <select
-            className="border border-borderMain rounded px-2 py-1 bg-panel text-textMain outline-none focus:border-primary"
+            className="border border-borderMain rounded px-2 h-8 text-xs bg-panel text-textMain outline-none focus:border-primary"
             value={selectedSlide}
             onChange={handleSlideChange}
           >
@@ -575,10 +568,10 @@ export default function VitessceViewer({
             ))}
           </select>
         </label>
-        <label className="text-sm font-semibold flex items-center gap-2 text-textMain">
+        <label className="text-xs font-semibold flex items-center gap-2 text-textMain">
           Sample:
           <select
-            className="border border-borderMain rounded px-2 py-1 bg-panel text-textMain outline-none disabled:opacity-50 focus:border-primary"
+            className="border border-borderMain rounded px-2 h-8 text-xs bg-panel text-textMain outline-none disabled:opacity-50 focus:border-primary"
             value={selectedSample}
             onChange={(e) => setSelectedSample(e.target.value)}
             disabled={availableSamples.length <= 1}
@@ -590,10 +583,10 @@ export default function VitessceViewer({
             ))}
           </select>
         </label>
-        <label className="text-sm font-semibold flex items-center gap-2 border-l border-borderMain pl-6 text-textMain">
+        <label className="text-xs font-semibold flex items-center gap-2 border-l border-borderMain pl-5 text-textMain">
           Color By:
           <select
-            className="border border-primary rounded px-2 py-1 bg-primary-light text-primary-dark font-bold outline-none cursor-pointer focus:ring-1 focus:ring-primary"
+            className="border border-primary rounded px-2 h-8 text-xs bg-primary-light text-primary-dark font-bold outline-none cursor-pointer focus:ring-1 focus:ring-primary"
             value={activeCategory}
             onChange={(e) => setActiveCategory(e.target.value)}
           >
@@ -609,10 +602,20 @@ export default function VitessceViewer({
             ))}
           </select>
         </label>
-        <div className="ml-auto flex items-center gap-3">
+        {hasPendingFilterChanges && (
+          <button
+            type="button"
+            onClick={handleApplyFilters}
+            className="px-3 h-8 rounded bg-warning text-textInverse border border-warning-dark hover:bg-warning-dark text-xs font-bold shadow-sm transition-colors animate-pulse"
+            title="Apply selected Slide, Sample, and Color By filters"
+          >
+            Apply Filters
+          </button>
+        )}
+        <div className="ml-auto flex flex-wrap items-center gap-3">
           <label
             className={`text-xs font-semibold flex items-center gap-1.5 ${
-              appliedFilters.slide === "All" && appliedFilters.sample === "All"
+              selectedSlide === "All" && selectedSample === "All"
                 ? "text-textMuted/50 cursor-not-allowed"
                 : "text-textMuted cursor-pointer"
             }`}
@@ -621,10 +624,7 @@ export default function VitessceViewer({
             <input
               type="checkbox"
               checked={filterUmap}
-              disabled={
-                appliedFilters.slide === "All" &&
-                appliedFilters.sample === "All"
-              }
+              disabled={selectedSlide === "All" && selectedSample === "All"}
               onChange={(e) => setFilterUmap(e.target.checked)}
               className="accent-primary"
             />
@@ -649,13 +649,13 @@ export default function VitessceViewer({
                 defaultBg: "#ffffff",
               })
             }
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-textInverse bg-primary border border-primary rounded hover:bg-primary-dark transition-colors shadow-sm"
+            className="flex items-center gap-1.5 px-3 h-8 text-xs font-bold text-textInverse bg-primary border border-primary rounded hover:bg-primary-dark transition-colors shadow-sm"
             title="Open Publication Figure Builder (Side-by-Side, UMAP, or Spatial)"
           >
             <CameraIcon />
             Export Figure
           </button>
-          <div className="border-l border-borderMain h-6 mx-1"></div>
+          <div className="border-l border-borderMain h-6 mx-0.5"></div>
           <InfoModal
             title={tabInfo.interactive.title}
             content={tabInfo.interactive.content}

@@ -4,7 +4,8 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import Plotly from "plotly.js-dist-min";
 import factory from "react-plotly.js/factory";
-import { largeColorPalette, themeColors } from "../config/config";
+import { themeColors } from "../config/config";
+import { resolveCategoryColor } from "../utils/colorUtils";
 import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
 import { tabInfo } from "../constants/infoHelper";
@@ -331,8 +332,7 @@ export default function DEAnalysis({ customColors = {} }) {
     const map = {};
     uniqueClusters.forEach(
       (c, i) =>
-        (map[c] =
-          customColors[c] || largeColorPalette[i % largeColorPalette.length]),
+        (map[c] = resolveCategoryColor(selectedAnnotation, c, customColors, i)),
     );
     return map;
   }, [clusterLabels, selectedAnnotation, customColors]);
@@ -454,9 +454,9 @@ export default function DEAnalysis({ customColors = {} }) {
   return (
     <div className="p-6 flex flex-col gap-4 h-full bg-app overflow-y-auto">
       {/* Top Toolbar */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap gap-4 items-end">
+      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap gap-x-4 gap-y-3 items-end">
         <label className="text-sm font-semibold flex flex-col gap-1">
-          <span className="text-textMuted uppercase tracking-wide text-xs flex items-center">
+          <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
             Annotation / Clustering
             <InfoTooltip {...DE_TOOLTIPS.oneVsRest} />
           </span>
@@ -474,7 +474,7 @@ export default function DEAnalysis({ customColors = {} }) {
         </label>
 
         <label className="text-sm font-semibold flex flex-col gap-1">
-          <span className="text-primary-dark uppercase tracking-wide text-xs">
+          <span className="text-primary-dark uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
             Target Cluster (vs Rest)
           </span>
           <select
@@ -495,32 +495,33 @@ export default function DEAnalysis({ customColors = {} }) {
 
         {/* Threshold Sliders */}
         <div className="flex flex-wrap items-end gap-4 border-l border-borderMain pl-4">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-textMuted">
-            <span className="flex items-center">
+          <label className="flex flex-col gap-1">
+            <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
               Min |Log2FC|:{" "}
               <b className="text-textMain ml-1">{fcThreshold.toFixed(1)}</b>
               <InfoTooltip {...DE_TOOLTIPS.thresholds} />
             </span>
-            <input
-              type="range"
-              min="0"
-              max="3"
-              step="0.1"
-              value={fcThreshold}
-              onChange={(e) => setFcThreshold(Number(e.target.value))}
-              className="w-28 accent-primary cursor-pointer h-5"
-            />
+            <div className="h-9 flex items-center">
+              <input
+                type="range"
+                min="0"
+                max="3"
+                step="0.1"
+                value={fcThreshold}
+                onChange={(e) => setFcThreshold(Number(e.target.value))}
+                className="w-28 accent-primary cursor-pointer"
+              />
+            </div>
           </label>
 
-          <label className="flex flex-col gap-1 text-xs font-semibold text-textMuted">
-            <span>
-              Max Adj. P:{" "}
-              <b className="text-textMain">{padjThreshold.toString()}</b>
+          <label className="flex flex-col gap-1">
+            <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
+              Max Adj. P
             </span>
             <select
               value={padjThreshold}
               onChange={(e) => setPadjThreshold(Number(e.target.value))}
-              className="border border-borderMain bg-panel text-textMain px-2 h-8 rounded text-xs outline-none"
+              className="border border-borderMain bg-panel text-textMain px-2.5 h-9 rounded text-xs font-semibold outline-none focus:border-primary"
             >
               <option value={0.1}>0.10</option>
               <option value={0.05}>0.05</option>
@@ -532,24 +533,24 @@ export default function DEAnalysis({ customColors = {} }) {
         </div>
 
         {/* Live DEG KPI pills */}
-        <div className="flex items-center gap-1.5 text-xs font-bold">
-          <span className="px-2 py-1 rounded bg-danger-light text-danger-dark">
+        <div className="flex items-center gap-1.5 text-xs font-bold h-9">
+          <span className="px-2.5 h-8 inline-flex items-center rounded bg-danger-light text-danger-dark">
             Up: {degCounts.up}
           </span>
-          <span className="px-2 py-1 rounded bg-primary-light text-primary-dark">
+          <span className="px-2.5 h-8 inline-flex items-center rounded bg-primary-light text-primary-dark">
             Down: {degCounts.down}
           </span>
-          <span className="px-2 py-1 rounded bg-app border border-borderLight text-textMuted">
+          <span className="px-2.5 h-8 inline-flex items-center rounded bg-app border border-borderLight text-textMuted">
             NS: {degCounts.ns}
           </span>
         </div>
 
-        <div className="ml-auto flex items-center gap-2 h-9">
+        <div className="ml-auto flex flex-wrap items-center gap-2 min-h-[36px]">
           <button
             type="button"
             onClick={() => downloadCsv(false)}
             disabled={!degRows.length}
-            className="flex items-center gap-1.5 px-3 h-full text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary transition-colors shadow-sm disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 h-9 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary transition-colors shadow-sm disabled:opacity-50"
           >
             Export Full CSV
           </button>
@@ -896,6 +897,19 @@ export default function DEAnalysis({ customColors = {} }) {
                           className="p-6 text-center text-textMuted italic"
                         >
                           No genes match the current filters.
+                        </td>
+                      </tr>
+                    )}
+                    {filteredSortedTable.length > 250 && (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="px-3 py-2 text-center text-[11px] text-textMuted bg-app"
+                        >
+                          Showing top <b>250</b> of{" "}
+                          <b>{filteredSortedTable.length.toLocaleString()}</b>{" "}
+                          genes — use Filter or <b>Export Filtered CSV</b> to
+                          inspect all rows.
                         </td>
                       </tr>
                     )}

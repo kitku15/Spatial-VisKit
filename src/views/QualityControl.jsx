@@ -137,28 +137,41 @@ export default function QualityControl({
           </p>
         </div>
 
-        <div className="flex items-center gap-4">
-          <label className="text-sm font-semibold flex items-center gap-2">
-            <span className="text-textMuted">Slide:</span>
-            <select
-              className="border border-borderMain rounded px-3 h-9 bg-panel text-textMain font-normal outline-none focus:border-primary"
-              value={selectedSlide}
-              onChange={(e) => setSelectedSlide(e.target.value)}
+        <div className="flex items-center gap-3">
+          {effectiveTab === "genes" ? (
+            <span
+              className="px-2.5 h-9 flex items-center rounded border border-borderMain bg-app text-xs font-semibold text-textMuted"
+              title="Counts per Gene is computed across the entire dataset (all slides)"
             >
-              {availableSlides.map((s) => (
-                <option key={s} value={s}>
-                  {s === "All" ? "All Slides (Aggregate)" : s}
-                </option>
-              ))}
-            </select>
-          </label>
+              Scope: All Slides (Dataset-wide)
+            </span>
+          ) : (
+            <label className="text-sm font-semibold flex items-center gap-2">
+              <span className="text-textMuted">Slide:</span>
+              <select
+                className="border border-borderMain rounded px-3 h-9 bg-panel text-textMain font-normal outline-none focus:border-primary"
+                value={selectedSlide}
+                onChange={(e) => setSelectedSlide(e.target.value)}
+              >
+                {availableSlides.map((s) => (
+                  <option key={s} value={s}>
+                    {s === "All" ? "All Slides (Aggregate)" : s}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
 
           <InfoModal title={tabInfo.qc.title} content={tabInfo.qc.content} />
         </div>
       </div>
 
       {/* Top KPI Banner */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <div
+        className={`grid grid-cols-2 gap-3 ${
+          qcSummary?.fov_summary ? "lg:grid-cols-6" : "lg:grid-cols-5"
+        }`}
+      >
         <div className="bg-panel p-3.5 border border-borderLight rounded shadow-sm">
           <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted flex items-center">
             <span>Pre → Post Cells</span>
@@ -235,16 +248,27 @@ export default function QualityControl({
               ? `${fdrPct.toFixed(3)}%`
               : "—"}
           </div>
-          {qcSummary?.fov_summary && (
+          <div className="text-xs text-textMuted mt-0.5">
+            False-positive probe rate
+          </div>
+        </div>
+
+        {qcSummary?.fov_summary && (
+          <div className="bg-panel p-3.5 border border-borderLight rounded shadow-sm">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted flex items-center">
+              <span>FOV Diagnostics</span>
+            </div>
+            <div className="text-lg font-bold text-textMain mt-0.5">
+              {qcSummary.fov_summary.n_fovs.toLocaleString()} FOVs
+            </div>
             <div className="text-xs text-textMuted mt-0.5">
-              {qcSummary.fov_summary.n_fovs} FOVs (
               <span className="text-danger font-semibold">
                 {qcSummary.fov_summary.n_outliers} outliers
-              </span>
-              )
+              </span>{" "}
+              flagged
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Sub-tab Navigation */}

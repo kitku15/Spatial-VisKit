@@ -75,6 +75,16 @@ export default function GSEAExplorer() {
 
   const graphContainerRef = useRef(null);
   const fgRef = useRef(null);
+  const leadingEdgeRef = useRef(null);
+
+  useEffect(() => {
+    if (selectedPathwayRow && leadingEdgeRef.current) {
+      leadingEdgeRef.current.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    }
+  }, [selectedPathwayRow]);
   const [graphDim, setGraphDim] = useState({ width: 0, height: 0 });
 
   useEffect(() => {
@@ -518,8 +528,8 @@ export default function GSEAExplorer() {
           </div>
         ) : meta ? (
           <>
-            <label className="text-xs font-semibold flex flex-col gap-1">
-              <span className="text-textMuted uppercase tracking-wide">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
                 Cell Type
               </span>
               <select
@@ -542,8 +552,8 @@ export default function GSEAExplorer() {
               </select>
             </label>
 
-            <label className="text-xs font-semibold flex flex-col gap-1">
-              <span className="text-textMuted uppercase tracking-wide">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
                 Comparison
               </span>
               <select
@@ -559,8 +569,8 @@ export default function GSEAExplorer() {
               </select>
             </label>
 
-            <label className="text-xs font-semibold flex flex-col gap-1">
-              <span className="text-textMuted uppercase tracking-wide">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
                 Database
               </span>
               <select
@@ -577,7 +587,7 @@ export default function GSEAExplorer() {
             </label>
 
             <div className="flex flex-col gap-1">
-              <span className="text-textMuted uppercase tracking-wide text-xs font-semibold">
+              <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
                 Direction
               </span>
               <div className="flex bg-panel border border-borderMain rounded overflow-hidden h-9">
@@ -602,9 +612,9 @@ export default function GSEAExplorer() {
               </div>
             </div>
 
-            <div className="flex items-end gap-2 border-l border-borderMain pl-3">
-              <label className="text-xs font-semibold flex flex-col gap-1">
-                <span className="text-textMuted uppercase flex items-center">
+            <div className="flex flex-wrap items-end gap-2 bg-app/70 border border-borderLight rounded-md px-3 py-1.5">
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
                   Min Size
                   <InfoTooltip {...GSEA_TOOLTIPS.fdr} />
                 </span>
@@ -615,8 +625,10 @@ export default function GSEAExplorer() {
                   className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs"
                 />
               </label>
-              <label className="text-xs font-semibold flex flex-col gap-1">
-                <span className="text-textMuted uppercase">Max Size</span>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
+                  Max Size
+                </span>
                 <input
                   type="number"
                   value={maxSize}
@@ -624,8 +636,10 @@ export default function GSEAExplorer() {
                   className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs"
                 />
               </label>
-              <label className="text-xs font-semibold flex flex-col gap-1">
-                <span className="text-textMuted uppercase">Max FDR</span>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
+                  Max FDR
+                </span>
                 <input
                   type="number"
                   step="0.01"
@@ -634,8 +648,8 @@ export default function GSEAExplorer() {
                   className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs"
                 />
               </label>
-              <label className="text-xs font-semibold flex flex-col gap-1">
-                <span className="text-textMuted uppercase flex items-center">
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
                   Min |NES|
                   <InfoTooltip {...GSEA_TOOLTIPS.nes} />
                 </span>
@@ -647,9 +661,7 @@ export default function GSEAExplorer() {
                   className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs"
                 />
               </label>
-            </div>
 
-            <div className="ml-auto flex items-center gap-2 h-9">
               <button
                 type="button"
                 onClick={runInteractiveGSEA}
@@ -666,7 +678,9 @@ export default function GSEAExplorer() {
                     ? "Update GSEA"
                     : "Run Interactive GSEA"}
               </button>
+            </div>
 
+            <div className="ml-auto flex flex-wrap items-center gap-2 min-h-[36px]">
               <button
                 type="button"
                 onClick={downloadGseaCsv}
@@ -840,18 +854,21 @@ export default function GSEAExplorer() {
                   />
                   Labels
                 </label>
-                <input
-                  type="range"
-                  min="0.4"
-                  max="4.0"
-                  step="0.2"
-                  value={nodeSizeMultiplier}
-                  onChange={(e) =>
-                    setNodeSizeMultiplier(Number(e.target.value))
-                  }
-                  className="w-16 accent-primary cursor-pointer"
-                  title="Node Size"
-                />
+                <label className="flex items-center gap-1.5 text-textMuted font-semibold">
+                  <span>Node Size:</span>
+                  <input
+                    type="range"
+                    min="0.4"
+                    max="4.0"
+                    step="0.2"
+                    value={nodeSizeMultiplier}
+                    onChange={(e) =>
+                      setNodeSizeMultiplier(Number(e.target.value))
+                    }
+                    className="w-16 accent-primary cursor-pointer"
+                    title="Node Size"
+                  />
+                </label>
                 <button
                   type="button"
                   onClick={() => fgRef.current?.zoomToFit?.(300, 30)}
@@ -999,7 +1016,10 @@ export default function GSEAExplorer() {
 
       {/* Leading-Edge Gene Inspector Drawer */}
       {selectedPathwayRow && (
-        <div className="bg-panel border border-primary/40 shadow-md rounded-lg p-4">
+        <div
+          ref={leadingEdgeRef}
+          className="bg-panel border border-primary/40 shadow-md rounded-lg p-4"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-2 flex-wrap">
               <h4 className="font-bold text-sm text-textMain flex items-center">

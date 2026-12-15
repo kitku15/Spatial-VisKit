@@ -70,7 +70,9 @@ export default function CompositionAnalysis({ customColors = {} }) {
   const areaUm2 = extraData?.area_um2 || null;
   const hasArea = Array.isArray(areaUm2) && areaUm2.length > 0;
   const areaUnitLabel =
-    extraData?.area_unit === "px²" ? "cells / Mpx²" : "cells / mm²";
+    extraData?.area_unit === "px²"
+      ? "cells / Mpx² (occupied cell area)"
+      : "cells / mm² (occupied cell area)";
 
   const availableCols = useMemo(
     () => (mergedObs ? Object.keys(mergedObs).sort() : []),
@@ -434,9 +436,7 @@ export default function CompositionAnalysis({ customColors = {} }) {
           pointpos: 0,
           marker: {
             size: 7,
-            color:
-              customColors[xVal] ||
-              largeColorPalette[idx % largeColorPalette.length],
+            color: resolveCategoryColor(xaxisCol, xVal, customColors, idx),
             opacity: 0.85,
           },
           hovertemplate: `<b>${targetCluster}</b><br>${xaxisCol}: ${xVal}<br>%{text}<br>Value: %{y:,.1f}${unitSuffix}<extra></extra>`,
@@ -578,11 +578,11 @@ export default function CompositionAnalysis({ customColors = {} }) {
   return (
     <div className="p-6 pb-24 flex flex-col gap-5 h-full bg-app overflow-y-auto">
       {/* Step 1–3 Selection Panel */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded flex flex-wrap gap-5 items-end">
+      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded flex flex-wrap gap-x-5 gap-y-3 items-end">
         {/* Filter */}
-        <div className="flex flex-wrap gap-3 p-2.5 border border-borderLight bg-app rounded">
+        <div className="flex flex-wrap items-end gap-3 border-r border-borderMain pr-5">
           <label className="text-sm font-semibold flex flex-col gap-1">
-            <span className="text-textMuted uppercase tracking-wide text-[11px] flex items-center">
+            <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
               Filter By (Subset)
               <InfoTooltip {...COMPOSITION_TOOLTIPS.filter_by} />
             </span>
@@ -602,7 +602,7 @@ export default function CompositionAnalysis({ customColors = {} }) {
 
           {filterCol !== "None" && (
             <label className="text-sm font-semibold flex flex-col gap-1">
-              <span className="text-primary-dark uppercase tracking-wide text-[11px]">
+              <span className="text-primary-dark uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
                 Filter Value
               </span>
               <select
@@ -622,7 +622,7 @@ export default function CompositionAnalysis({ customColors = {} }) {
 
         {/* X-Axis Group */}
         <label className="text-sm font-semibold flex flex-col gap-1">
-          <span className="text-textMuted uppercase tracking-wide text-[11px] flex items-center">
+          <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
             X-Axis Group
             <InfoTooltip {...COMPOSITION_TOOLTIPS.xaxis_group} />
           </span>
@@ -641,7 +641,7 @@ export default function CompositionAnalysis({ customColors = {} }) {
 
         {/* Breakdown / Cell Types */}
         <label className="text-sm font-semibold flex flex-col gap-1">
-          <span className="text-textMuted uppercase tracking-wide text-[11px] flex items-center">
+          <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
             Breakdown / Colors
             <InfoTooltip {...COMPOSITION_TOOLTIPS.breakdown_col} />
           </span>
@@ -746,7 +746,7 @@ export default function CompositionAnalysis({ customColors = {} }) {
                     : "bg-panel text-textMain hover:bg-app"
               }`}
             >
-              Cells / mm²
+              Cells / mm² (Occupied)
             </button>
           </div>
           <InfoTooltip {...COMPOSITION_TOOLTIPS.metric_mode} />

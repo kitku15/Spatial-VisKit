@@ -423,10 +423,19 @@ export default function CellCellCommunication({
       .attr("stroke", themeColors.stroke)
       .attr("stroke-width", 0.8)
       .style("mix-blend-mode", "multiply")
+      .style("cursor", "pointer")
+      .on("click", (_, d) => {
+        setSelectedEdge({
+          source: d.sourceName,
+          target: d.targetName,
+          interaction: d.interaction,
+          value: d.source.value,
+        });
+      })
       .append("title")
       .text(
         (d) =>
-          `${d.sourceName} → ${d.targetName}\nPair: ${d.interaction}\nStrength: ${d.source.value.toFixed(2)}`,
+          `${d.sourceName} → ${d.targetName}\nPair: ${d.interaction}\nStrength: ${d.source.value.toFixed(2)}\n(Click to inspect in Multiplex)`,
       );
 
     const g = svg.append("g").selectAll("g").data(chords.groups).join("g");
@@ -467,9 +476,9 @@ export default function CellCellCommunication({
   return (
     <div className="p-6 flex flex-col gap-4 h-full bg-app overflow-y-auto">
       {/* Top Filter Toolbar (Instant Updates) */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap items-end gap-3">
+      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap items-end gap-x-3 gap-y-3">
         <label className="flex flex-col gap-1 min-w-[115px]">
-          <span className="text-xs font-semibold text-textMuted uppercase flex items-center">
+          <span className="text-[11px] font-bold tracking-wide text-textMuted uppercase flex items-center h-4">
             Microenv
             <InfoTooltip {...CCC_TOOLTIPS.microenv} />
           </span>
@@ -487,9 +496,9 @@ export default function CellCellCommunication({
         </label>
 
         {/* Directed Sender -> Receiver */}
-        <div className="flex items-end gap-1.5 border-l border-borderMain pl-3">
+        <div className="flex flex-wrap items-end gap-1.5 border-l border-borderMain pl-3">
           <label className="flex flex-col gap-1 min-w-[110px]">
-            <span className="text-xs font-semibold text-textMuted uppercase flex items-center">
+            <span className="text-[11px] font-bold tracking-wide text-textMuted uppercase flex items-center h-4">
               Sender
               <InfoTooltip {...CCC_TOOLTIPS.senderReceiver} />
             </span>
@@ -516,7 +525,7 @@ export default function CellCellCommunication({
           </button>
 
           <label className="flex flex-col gap-1 min-w-[110px]">
-            <span className="text-xs font-semibold text-textMuted uppercase">
+            <span className="text-[11px] font-bold tracking-wide text-textMuted uppercase flex items-center h-4">
               Receiver
             </span>
             <select
@@ -535,7 +544,7 @@ export default function CellCellCommunication({
 
         {/* Pair Search + Thresholds */}
         <label className="flex flex-col gap-1 min-w-[150px]">
-          <span className="text-xs font-semibold text-textMuted uppercase">
+          <span className="text-[11px] font-bold tracking-wide text-textMuted uppercase flex items-center h-4">
             Search L–R Pair
           </span>
           <input
@@ -547,26 +556,28 @@ export default function CellCellCommunication({
           />
         </label>
 
-        <div className="flex items-end gap-3 border-l border-borderMain pl-3">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-textMuted">
-            <span className="flex items-center">
+        <div className="flex flex-wrap items-end gap-3 border-l border-borderMain pl-3">
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-bold tracking-wide text-textMuted uppercase flex items-center h-4">
               Min Strength:{" "}
               <b className="text-textMain ml-1">{minStrength.toFixed(1)}</b>
               <InfoTooltip {...CCC_TOOLTIPS.strength} />
             </span>
-            <input
-              type="range"
-              min="0"
-              max={maxStrength}
-              step="0.1"
-              value={minStrength}
-              onChange={(e) => setMinStrength(Number(e.target.value))}
-              className="w-24 accent-primary cursor-pointer h-5"
-            />
+            <div className="h-9 flex items-center">
+              <input
+                type="range"
+                min="0"
+                max={maxStrength}
+                step="0.1"
+                value={minStrength}
+                onChange={(e) => setMinStrength(Number(e.target.value))}
+                className="w-24 accent-primary cursor-pointer"
+              />
+            </div>
           </label>
 
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-textMuted uppercase">
+            <span className="text-[11px] font-bold tracking-wide text-textMuted uppercase flex items-center h-4">
               Min Cells
             </span>
             <input
@@ -579,7 +590,7 @@ export default function CellCellCommunication({
           </label>
 
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-textMuted uppercase">
+            <span className="text-[11px] font-bold tracking-wide text-textMuted uppercase flex items-center h-4">
               Top N
             </span>
             <select
@@ -596,7 +607,7 @@ export default function CellCellCommunication({
           </label>
         </div>
 
-        <div className="ml-auto flex items-center gap-2 h-9">
+        <div className="ml-auto flex items-center gap-2 min-h-[36px]">
           <button
             type="button"
             onClick={exportCsv}
@@ -703,8 +714,15 @@ export default function CellCellCommunication({
                     }}
                   />
                 ) : (
-                  <div className="flex h-full items-center justify-center text-textMuted text-sm">
-                    No interactions match the current filters.
+                  <div className="flex flex-col h-full items-center justify-center text-textMuted text-sm gap-1.5 p-6 text-center">
+                    <span>No interactions match the current filters.</span>
+                    {minCells > 0 && rawData.length > 0 && (
+                      <span className="text-xs text-warning-dark font-medium">
+                        Tip: <b>Min Cells</b> is currently set to{" "}
+                        <b>{minCells}</b> — try lowering it to inspect smaller
+                        cell populations or microenvironments.
+                      </span>
+                    )}
                   </div>
                 )}
               </div>

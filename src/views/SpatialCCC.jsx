@@ -5,11 +5,8 @@ import Link from "next/link";
 import Plotly from "plotly.js-dist-min";
 import factory from "react-plotly.js/factory";
 import VitessceSpatialCCC from "../components/vitessce/VitessceSpatialCCC";
-import {
-  SPATIAL_CCC_PREFIXES,
-  themeColors,
-  largeColorPalette,
-} from "../config/config";
+import { SPATIAL_CCC_PREFIXES, themeColors } from "../config/config";
+import { resolveCategoryColor } from "../utils/colorUtils";
 import { useDataset } from "../providers/viewerContext";
 import {
   useAuxJsonQuery,
@@ -162,10 +159,13 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
           x: entries.map(([c]) => c),
           y: entries.map(([, v]) => v),
           marker: {
-            color: entries.map(
-              ([c], idx) =>
-                customColors[c] ||
-                largeColorPalette[idx % largeColorPalette.length],
+            color: entries.map(([c], idx) =>
+              resolveCategoryColor(
+                datasetConfig?.primary_annotation,
+                c,
+                customColors,
+                idx,
+              ),
             ),
           },
         },
@@ -180,7 +180,7 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
         yaxis: { title: "Mean", automargin: true },
       },
     };
-  }, [activeItem, customColors]);
+  }, [activeItem, customColors, datasetConfig]);
 
   return (
     <div className="p-6 flex flex-col gap-4 h-full bg-app">
@@ -194,8 +194,8 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
           {showSidebar ? "◀ Hide Ranking" : "▶ Ranked LR List"}
         </button>
 
-        <label className="text-xs font-semibold flex flex-col gap-1">
-          <span className="text-primary-dark uppercase tracking-wider flex items-center">
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-bold text-primary-dark uppercase tracking-wide flex items-center h-4">
             Active Spatial Target
             <InfoTooltip {...SPATIAL_CCC_TOOLTIPS.target} />
           </span>
@@ -212,9 +212,11 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
           </select>
         </label>
 
-        <div className="flex gap-3 border-l border-borderMain pl-4">
-          <label className="text-xs font-semibold flex flex-col gap-1 text-textMain">
-            <span className="text-textMuted uppercase">Slide</span>
+        <div className="flex flex-wrap gap-3 border-l border-borderMain pl-4">
+          <label className="flex flex-col gap-1 text-textMain">
+            <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
+              Slide
+            </span>
             <select
               className="border border-borderMain rounded px-2.5 h-9 bg-panel text-xs outline-none focus:border-primary"
               value={selectedSlide}
@@ -227,8 +229,10 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
               ))}
             </select>
           </label>
-          <label className="text-xs font-semibold flex flex-col gap-1 text-textMain">
-            <span className="text-textMuted uppercase">Sample</span>
+          <label className="flex flex-col gap-1 text-textMain">
+            <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
+              Sample
+            </span>
             <select
               className="border border-borderMain rounded px-2.5 h-9 bg-panel text-xs disabled:opacity-50 outline-none focus:border-primary"
               value={selectedSample}
@@ -244,7 +248,7 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
           </label>
         </div>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2 h-9">
+        <div className="ml-auto flex flex-wrap items-center gap-2 min-h-[36px]">
           {isLR && ligand && receptor && (
             <Link
               href={buildMultiplexHref([ligand, receptor])}
@@ -349,13 +353,13 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
                   placeholder="Search pair or factor..."
                   className="flex-1 border border-borderMain bg-panel px-2 h-7 rounded text-xs outline-none focus:border-primary"
                 />
-                <div className="inline-flex rounded border border-borderMain overflow-hidden text-[10px] font-bold">
+                <div className="inline-flex h-7 rounded border border-borderMain overflow-hidden text-[10px] font-bold">
                   {["ALL", "LR", "CCC"].map((t) => (
                     <button
                       key={t}
                       type="button"
                       onClick={() => setTypeFilter(t)}
-                      className={`px-1.5 py-0.5 ${
+                      className={`px-1.5 h-full flex items-center ${
                         typeFilter === t
                           ? "bg-primary text-textInverse"
                           : "bg-panel text-textMuted"

@@ -8,7 +8,7 @@ import SearchableStringSelect from "../components/ui/SearchableStringSelect";
 import InfoTooltip from "../components/ui/InfoTooltip";
 import { EXPORT_TOOLTIPS } from "../constants/exportTooltips";
 import { parseVitessceCsv } from "../utils/exportUtils";
-import { useDataset } from "../providers/viewerContext";
+import { useDataset, useViewer } from "../providers/viewerContext";
 import { useSelections } from "../providers/selectionContext";
 import {
   useExportSchemaQuery,
@@ -24,6 +24,7 @@ function buildPythonSnippet({
   lassoCount,
   selectedColumns,
   includeSpatial,
+  spatialKey = "global",
   includeUmap,
   embedding,
   selectedGenes,
@@ -127,8 +128,8 @@ function buildPythonSnippet({
     lines.push(`cols = ${colsPreview}`, "out = sub.obs[cols].copy()");
     if (includeSpatial) {
       lines.push(
-        'out["spatial_x"] = sub.obsm["global"][:, 0]',
-        'out["spatial_y"] = sub.obsm["global"][:, 1]',
+        `out["spatial_x"] = sub.obsm[${JSON.stringify(spatialKey)}][:, 0]`,
+        `out["spatial_y"] = sub.obsm[${JSON.stringify(spatialKey)}][:, 1]`,
       );
     }
     if (includeUmap) {
@@ -161,7 +162,9 @@ function buildPythonSnippet({
 
 export default function DataExport() {
   const { dataUrl, configB64 } = useDataset();
+  const { meta } = useViewer();
   const { selections: savedSelections } = useSelections();
+  const spatialKey = meta?.datasetConfig?.spatial_key || "global";
 
   const { data: schema, isLoading: isSchemaLoading } = useExportSchemaQuery(
     dataUrl,
@@ -228,6 +231,7 @@ export default function DataExport() {
 
   // Download state
   const [isExporting, setIsExporting] = useState(false);
+  const [exportNotice, setExportNotice] = useState(null); // { type: "error" | "info", text: string }
 
   // Initialize default columns & embedding once schema arrives
   const initializedColsRef = useRef(false);
@@ -312,7 +316,10 @@ export default function DataExport() {
     if (!file) return;
 
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      alert("Please upload a .csv file.");
+      setExportNotice({
+        type: "error",
+        text: "Please upload a .csv file exported from Vitessce Cell Sets.",
+      });
       e.target.value = null;
       return;
     }
@@ -322,8 +329,9 @@ export default function DataExport() {
       setSelectedSavedId("");
       setLassoCells(uniqueCells);
       setLassoSourceLabel(file.name);
+      setExportNotice(null);
     } catch (err) {
-      alert(err.message);
+      setExportNotice({ type: "error", text: err.message });
       console.error(err);
     } finally {
       e.target.value = null;
@@ -468,6 +476,7 @@ export default function DataExport() {
         lassoCount: lassoCells.length,
         selectedColumns,
         includeSpatial,
+        spatialKey,
         includeUmap,
         embedding: selectedEmbedding,
         selectedGenes,
@@ -483,6 +492,7 @@ export default function DataExport() {
       lassoCells.length,
       selectedColumns,
       includeSpatial,
+      spatialKey,
       includeUmap,
       selectedEmbedding,
       selectedGenes,
@@ -499,15 +509,36 @@ export default function DataExport() {
       setCopiedSnippet(true);
       setTimeout(() => setCopiedSnippet(false), 1800);
     } catch {
-      alert("Could not access clipboard.");
+      setExportNotice({
+        type: "error",
+        text: "Could not access clipboard in this browser context.",
+      });
     }
   };
 
   // Download handler
   const handleExport = async () => {
     if (!dataUrl) return;
+    setExportNotice(null);
     if (previewData && previewData.matched_cells === 0) {
-      alert("No cells match your current filter rules.");
+      setExportNotice({
+        type: "error",
+        text: "No cells match your current filter rules.",
+      });
+      return;
+    }
+    if (pseudobulkEnabled && !pseudobulkCol) {
+      setExportNotice({
+        type: "error",
+        text: "Pseudobulk aggregation requires a categorical grouping column.",
+      });
+      return;
+    }
+    if (pseudobulkEnabled && selectedGenes.length === 0) {
+      setExportNotice({
+        type: "error",
+        text: "Pseudobulk aggregation requires at least one gene selected in Step 4.",
+      });
       return;
     }
 
@@ -567,7 +598,10 @@ export default function DataExport() {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (error) {
-      alert(`Export Error: ${error.message}`);
+      setExportNotice({
+        type: "error",
+        text: `Export Error: ${error.message}`,
+      });
     } finally {
       setIsExporting(false);
     }
@@ -1121,28 +1155,34 @@ export default function DataExport() {
               </div>
 
               {pseudobulkEnabled ? (
-                <div className="flex items-center gap-2">
-                  <select
-                    aria-label="Pseudobulk group column"
-                    value={pseudobulkCol}
-                    onChange={(e) => setPseudobulkCol(e.target.value)}
-                    className="flex-1 border border-borderMain bg-panel px-2 h-8 rounded text-xs outline-none"
-                  >
-                    {categoricalNames.map((c) => (
-                      <option key={c} value={c}>
-                        Group by: {c}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="Pseudobulk aggregation function"
-                    value={pseudobulkAgg}
-                    onChange={(e) => setPseudobulkAgg(e.target.value)}
-                    className="border border-borderMain bg-panel px-2 h-8 rounded text-xs font-bold outline-none"
-                  >
-                    <option value="mean">Mean</option>
-                    <option value="sum">Sum</option>
-                  </select>
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Pseudobulk group column"
+                      value={pseudobulkCol}
+                      onChange={(e) => setPseudobulkCol(e.target.value)}
+                      className="flex-1 border border-borderMain bg-panel px-2 h-8 rounded text-xs outline-none"
+                    >
+                      {categoricalNames.map((c) => (
+                        <option key={c} value={c}>
+                          Group by: {c}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Pseudobulk aggregation function"
+                      value={pseudobulkAgg}
+                      onChange={(e) => setPseudobulkAgg(e.target.value)}
+                      className="border border-borderMain bg-panel px-2 h-8 rounded text-xs font-bold outline-none"
+                    >
+                      <option value="mean">Mean</option>
+                      <option value="sum">Sum</option>
+                    </select>
+                  </div>
+                  <p className="text-[11px] text-textMuted">
+                    Cell-level coordinates (XY/UMAP) are omitted in Pseudobulk
+                    mode. Select at least 1 gene in Step 4 to aggregate.
+                  </p>
                 </div>
               ) : (
                 <p className="text-[11px] text-textMuted">
@@ -1330,6 +1370,20 @@ export default function DataExport() {
               </span>
             </div>
           </div>
+
+          {exportNotice && (
+            <div className="mb-3 px-3 py-2 rounded border border-danger/40 bg-danger-light text-danger-dark text-xs font-semibold flex items-start justify-between gap-2">
+              <span>{exportNotice.text}</span>
+              <button
+                type="button"
+                onClick={() => setExportNotice(null)}
+                className="text-danger hover:opacity-75 font-bold shrink-0"
+                aria-label="Dismiss notice"
+              >
+                ✕
+              </button>
+            </div>
+          )}
 
           <button
             type="button"

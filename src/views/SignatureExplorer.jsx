@@ -7,7 +7,8 @@ import factory from "react-plotly.js/factory";
 import VitessceSignature from "../components/vitessce/VitessceSignature";
 import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
-import { themeColors, largeColorPalette } from "../config/config";
+import { themeColors } from "../config/config";
+import { resolveCategoryColor } from "../utils/colorUtils";
 import { SIGNATURE_TOOLTIPS } from "../constants/analysisTooltips";
 import { buildMultiplexHref } from "../utils/deepLinks";
 import { useDataset } from "../providers/viewerContext";
@@ -119,7 +120,15 @@ export default function SignatureExplorer({
     setOverlayFeature({ type: "signature", value: `Sig_${sigName}` });
   };
 
-  // Fetch single-cell Sig_* values when Violin tab is active
+  const isSpatialFiltered = selectedSlide !== "All" || selectedSample !== "All";
+  const filterScopeLabel =
+    selectedSample !== "All"
+      ? `Sample: ${selectedSample}`
+      : selectedSlide !== "All"
+        ? `Slide: ${selectedSlide}`
+        : "All Slides";
+
+  // Fetch single-cell Sig_* values when Violin tab is active OR when Cluster Bar is filtered
   const { data: sigViolinData, isLoading: loadingViolin } =
     useObsNumericColumnQuery(
       dataUrl,
@@ -129,13 +138,42 @@ export default function SignatureExplorer({
       selectedSample,
       configB64,
       {
-        enabled: chartTab === "violin" && Boolean(activeSignature),
+        enabled:
+          Boolean(activeSignature) &&
+          (chartTab === "violin" || (chartTab === "bar" && isSpatialFiltered)),
         retry: false,
       },
     );
 
-  // Cluster Bar chart for the active signature
+  const isBarLiveFiltered = Boolean(isSpatialFiltered && sigViolinData?.groups);
+
+  // Cluster Bar chart for the active signature (uses live filtered means when Slide/Sample is filtered)
   const clusterBarData = useMemo(() => {
+    if (isBarLiveFiltered) {
+      const pairs = Object.entries(sigViolinData.groups)
+        .map(([ct, grp]) => {
+          const vals = grp?.values || [];
+          const mean = vals.length
+            ? vals.reduce((acc, v) => acc + v, 0) / vals.length
+            : 0;
+          return { ct, val: mean };
+        })
+        .sort((a, b) => b.val - a.val);
+
+      return [
+        {
+          type: "bar",
+          x: pairs.map((p) => p.ct),
+          y: pairs.map((p) => p.val),
+          marker: {
+            color: pairs.map((p, idx) =>
+              resolveCategoryColor(violinGroupCol, p.ct, customColors, idx),
+            ),
+          },
+        },
+      ];
+    }
+
     if (!sigMeta?.x || !sigMeta?.y || !activeSignature) return null;
     const colIdx = sigMeta.x.indexOf(activeSignature);
     if (colIdx === -1) return null;
@@ -149,15 +187,26 @@ export default function SignatureExplorer({
         x: pairs.map((p) => p.ct),
         y: pairs.map((p) => p.val),
         marker: {
-          color: pairs.map(
-            (p, idx) =>
-              customColors[p.ct] ||
-              largeColorPalette[idx % largeColorPalette.length],
+          color: pairs.map((p, idx) =>
+            resolveCategoryColor(
+              datasetConfig?.primary_annotation,
+              p.ct,
+              customColors,
+              idx,
+            ),
           ),
         },
       },
     ];
-  }, [sigMeta, activeSignature, customColors]);
+  }, [
+    sigMeta,
+    activeSignature,
+    customColors,
+    isBarLiveFiltered,
+    sigViolinData,
+    violinGroupCol,
+    datasetConfig,
+  ]);
 
   const heatmapPlotData = useMemo(() => {
     if (!sigMeta) return null;
@@ -184,11 +233,15 @@ export default function SignatureExplorer({
       box: { visible: true },
       meanline: { visible: true },
       line: {
-        color:
-          customColors[g] || largeColorPalette[idx % largeColorPalette.length],
+        color: resolveCategoryColor(
+          sigViolinData?.group_col || violinGroupCol,
+          g,
+          customColors,
+          idx,
+        ),
       },
     }));
-  }, [sigViolinData, customColors]);
+  }, [sigViolinData, violinGroupCol, customColors]);
 
   const measuredSigGenes = useMemo(
     () => signatureGenes.filter((g) => measuredGeneSet.has(g.toLowerCase())),
@@ -244,39 +297,37 @@ export default function SignatureExplorer({
           ))}
         </div>
 
-        {viewMode === "Spatial" && (
-          <div className="flex gap-3 border-l border-borderMain pl-4">
-            <label className="text-xs font-semibold flex items-center gap-1.5 text-textMain">
-              Slide:
-              <select
-                className="border border-borderMain rounded px-2.5 h-9 bg-panel font-normal outline-none focus:border-primary"
-                value={selectedSlide}
-                onChange={handleSlideChange}
-              >
-                {availableSlides.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs font-semibold flex items-center gap-1.5 text-textMain">
-              Sample:
-              <select
-                className="border border-borderMain rounded px-2.5 h-9 bg-panel font-normal disabled:opacity-50 outline-none focus:border-primary"
-                value={selectedSample}
-                onChange={(e) => setSelectedSample(e.target.value)}
-                disabled={availableSamples.length <= 1}
-              >
-                {availableSamples.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        )}
+        <div className="flex flex-wrap gap-3 border-l border-borderMain pl-4">
+          <label className="text-xs font-semibold flex items-center gap-1.5 text-textMain">
+            Slide:
+            <select
+              className="border border-borderMain rounded px-2.5 h-9 bg-panel font-normal outline-none focus:border-primary"
+              value={selectedSlide}
+              onChange={handleSlideChange}
+            >
+              {availableSlides.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs font-semibold flex items-center gap-1.5 text-textMain">
+            Sample:
+            <select
+              className="border border-borderMain rounded px-2.5 h-9 bg-panel font-normal disabled:opacity-50 outline-none focus:border-primary"
+              value={selectedSample}
+              onChange={(e) => setSelectedSample(e.target.value)}
+              disabled={availableSamples.length <= 1}
+            >
+              {availableSamples.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
 
         <label className="text-xs font-semibold flex items-center gap-2 border-l border-borderMain pl-4 text-textMain">
           <span className="flex items-center">
@@ -369,20 +420,50 @@ export default function SignatureExplorer({
                 ))}
               </div>
 
-              {chartTab === "violin" && (
-                <select
-                  aria-label="Group signature violin by"
-                  value={violinGroupCol}
-                  onChange={(e) => setViolinGroupCol(e.target.value)}
-                  className="border border-borderMain bg-panel px-2 h-7 rounded text-xs"
+              <div className="flex items-center gap-2 ml-auto">
+                <span
+                  className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                    chartTab === "heatmap" ||
+                    (chartTab === "bar" && !isBarLiveFiltered)
+                      ? "bg-panel border-borderMain text-textMuted"
+                      : isSpatialFiltered
+                        ? "bg-primary-light border-primary/30 text-primary-dark"
+                        : "bg-panel border-borderMain text-textMuted"
+                  }`}
+                  title={
+                    chartTab === "heatmap"
+                      ? "Precomputed across the full dataset (all slides)"
+                      : chartTab === "bar" &&
+                          isSpatialFiltered &&
+                          !isBarLiveFiltered
+                        ? "Showing cohort-wide summary (single-cell Sig_* column unavailable for live filtering)"
+                        : "Synced with the active Slide / Sample filter above"
+                  }
                 >
-                  {obsColumns.map((c) => (
-                    <option key={c} value={c}>
-                      Group: {c}
-                    </option>
-                  ))}
-                </select>
-              )}
+                  {chartTab === "heatmap"
+                    ? "Cohort-wide (All Slides)"
+                    : chartTab === "bar" && isSpatialFiltered && loadingViolin
+                      ? "Loading filtered..."
+                      : chartTab === "bar" && !isBarLiveFiltered
+                        ? "Cohort-wide (All Slides)"
+                        : `Showing: ${filterScopeLabel}`}
+                </span>
+                {(chartTab === "violin" ||
+                  (chartTab === "bar" && isBarLiveFiltered)) && (
+                  <select
+                    aria-label="Group signature plot by"
+                    value={violinGroupCol}
+                    onChange={(e) => setViolinGroupCol(e.target.value)}
+                    className="border border-borderMain bg-panel px-2 h-7 rounded text-xs"
+                  >
+                    {obsColumns.map((c) => (
+                      <option key={c} value={c}>
+                        Group: {c}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
             </div>
 
             <div className="flex-1 p-2 flex items-center justify-center min-h-0">

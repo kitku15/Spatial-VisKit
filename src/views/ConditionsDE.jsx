@@ -303,6 +303,28 @@ export default function ConditionsDE() {
     return { up, down, ns: degRows.length - up - down };
   }, [degRows]);
 
+  // Dynamically derive Top DE Chips from the live filtered degRows so sliders stay in sync
+  const dynamicUpChips = useMemo(() => {
+    if (!degRows.length) return upChipGenes;
+    return degRows
+      .filter((r) => r.status === "UP")
+      .sort((a, b) => b.logfc * b.negLog10P - a.logfc * a.negLog10P)
+      .slice(0, 20)
+      .map((r) => r.name);
+  }, [degRows, upChipGenes]);
+
+  const dynamicDownChips = useMemo(() => {
+    if (!degRows.length) return downChipGenes;
+    return degRows
+      .filter((r) => r.status === "DOWN")
+      .sort(
+        (a, b) =>
+          Math.abs(b.logfc) * b.negLog10P - Math.abs(a.logfc) * a.negLog10P,
+      )
+      .slice(0, 20)
+      .map((r) => r.name);
+  }, [degRows, downChipGenes]);
+
   const filteredSortedTable = useMemo(() => {
     const q = tableSearch.trim().toLowerCase();
     const filtered = degRows.filter((r) => {
@@ -385,7 +407,10 @@ export default function ConditionsDE() {
       .slice(0, 4);
 
     const annotations = [...topUp, ...topDown].map((r) => ({
-      x: effectivePlotType === "volcano" ? r.logfc : Math.max(r.baseMean, 1e-3),
+      x:
+        effectivePlotType === "volcano"
+          ? r.logfc
+          : Math.log10(Math.max(r.baseMean, 1e-3)),
       y: effectivePlotType === "volcano" ? r.negLog10P : r.logfc,
       text: r.name,
       showarrow: true,
@@ -629,9 +654,9 @@ export default function ConditionsDE() {
   return (
     <div className="p-6 pb-16 flex flex-col gap-4 h-full bg-app overflow-y-auto">
       {/* Top Toolbar */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap gap-4 items-end">
+      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap gap-x-4 gap-y-3 items-end">
         <label className="text-sm font-semibold flex flex-col gap-1">
-          <span className="text-textMuted uppercase tracking-wide text-xs flex items-center">
+          <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
             Cell Type
             <InfoTooltip {...CONDITIONS_DE_TOOLTIPS.comparison} />
           </span>
@@ -655,7 +680,7 @@ export default function ConditionsDE() {
         </label>
 
         <label className="text-sm font-semibold flex flex-col gap-1">
-          <span className="text-primary-dark uppercase tracking-wide text-xs">
+          <span className="text-primary-dark uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
             Pairwise Comparison
           </span>
           <select
@@ -675,28 +700,32 @@ export default function ConditionsDE() {
         </label>
 
         {/* Threshold Sliders */}
-        <div className="flex flex-wrap items-end gap-3 border-l border-borderMain pl-4">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-textMuted">
-            <span>
+        <div className="flex flex-wrap items-end gap-4 border-l border-borderMain pl-4">
+          <label className="flex flex-col gap-1">
+            <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
               Min |Log2FC|:{" "}
-              <b className="text-textMain">{fcThreshold.toFixed(1)}</b>
+              <b className="text-textMain ml-1">{fcThreshold.toFixed(1)}</b>
             </span>
-            <input
-              type="range"
-              min="0"
-              max="3"
-              step="0.1"
-              value={fcThreshold}
-              onChange={(e) => setFcThreshold(Number(e.target.value))}
-              className="w-24 accent-primary cursor-pointer h-5"
-            />
+            <div className="h-9 flex items-center">
+              <input
+                type="range"
+                min="0"
+                max="3"
+                step="0.1"
+                value={fcThreshold}
+                onChange={(e) => setFcThreshold(Number(e.target.value))}
+                className="w-24 accent-primary cursor-pointer"
+              />
+            </div>
           </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-textMuted">
-            <span>Max Adj. P:</span>
+          <label className="flex flex-col gap-1">
+            <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
+              Max Adj. P
+            </span>
             <select
               value={padjThreshold}
               onChange={(e) => setPadjThreshold(Number(e.target.value))}
-              className="border border-borderMain bg-panel text-textMain px-2 h-8 rounded text-xs outline-none"
+              className="border border-borderMain bg-panel text-textMain px-2.5 h-9 rounded text-xs font-semibold outline-none focus:border-primary"
             >
               <option value={0.1}>0.10</option>
               <option value={0.05}>0.05</option>
@@ -707,17 +736,17 @@ export default function ConditionsDE() {
         </div>
 
         {/* Live KPI pills */}
-        <div className="flex items-center gap-1.5 text-xs font-bold">
-          <span className="px-2 py-1 rounded bg-danger-light text-danger-dark">
+        <div className="flex items-center gap-1.5 text-xs font-bold h-9">
+          <span className="px-2.5 h-8 inline-flex items-center rounded bg-danger-light text-danger-dark">
             Up ({testCond}): {degCounts.up}
           </span>
-          <span className="px-2 py-1 rounded bg-primary-light text-primary-dark">
+          <span className="px-2.5 h-8 inline-flex items-center rounded bg-primary-light text-primary-dark">
             Up ({refCond}): {degCounts.down}
           </span>
         </div>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2.5 h-9">
-          <label className="flex items-center gap-1.5 text-xs text-textMuted cursor-pointer font-semibold hover:text-textMain">
+        <div className="ml-auto flex flex-wrap items-center gap-2.5 min-h-[36px]">
+          <label className="flex items-center gap-1.5 text-xs text-textMuted cursor-pointer font-semibold hover:text-textMain h-9">
             <input
               type="checkbox"
               checked={filterZeros}
@@ -731,7 +760,7 @@ export default function ConditionsDE() {
           {selectedCellType && selectedComparison && (
             <Link
               href={buildGseaHref(selectedCellType, selectedComparison)}
-              className="px-3 h-8 flex items-center text-xs font-bold rounded bg-primary text-textInverse hover:bg-primary-dark transition shadow-sm"
+              className="px-3 h-9 flex items-center text-xs font-bold rounded bg-primary text-textInverse hover:bg-primary-dark transition shadow-sm"
               title="Run GSEA for this cell type and comparison"
             >
               Run GSEA →
@@ -742,7 +771,7 @@ export default function ConditionsDE() {
             type="button"
             onClick={() => downloadCsv(false)}
             disabled={!degRows.length}
-            className="px-3 h-8 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary transition-colors shadow-sm disabled:opacity-50"
+            className="px-3 h-9 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary transition-colors shadow-sm disabled:opacity-50"
           >
             Export CSV
           </button>
@@ -851,18 +880,22 @@ export default function ConditionsDE() {
                   className="border border-borderMain bg-panel px-2 h-7 rounded text-xs w-32 outline-none focus:border-primary"
                 />
                 <div className="inline-flex rounded border border-borderMain overflow-hidden text-[11px] font-bold">
-                  {["ALL", "UP", "DOWN"].map((dir) => (
+                  {[
+                    { id: "ALL", label: "All" },
+                    { id: "UP", label: `Up (${testCond})` },
+                    { id: "DOWN", label: `Up (${refCond})` },
+                  ].map((dir) => (
                     <button
-                      key={dir}
+                      key={dir.id}
                       type="button"
-                      onClick={() => setDirectionFilter(dir)}
+                      onClick={() => setDirectionFilter(dir.id)}
                       className={`px-2 py-0.5 transition ${
-                        directionFilter === dir
+                        directionFilter === dir.id
                           ? "bg-primary text-textInverse"
                           : "bg-panel text-textMuted hover:bg-borderLight"
                       }`}
                     >
-                      {dir}
+                      {dir.label}
                     </button>
                   ))}
                 </div>
@@ -887,11 +920,15 @@ export default function ConditionsDE() {
                 </p>
                 <div>
                   <h4 className="text-xs font-bold text-danger-dark uppercase mb-2 border-b border-borderLight pb-1">
-                    Upregulated in {testCond} ({upChipGenes.length})
+                    Upregulated in {testCond} ({dynamicUpChips.length}
+                    {degCounts.up > dynamicUpChips.length
+                      ? ` of ${degCounts.up}`
+                      : ""}
+                    )
                   </h4>
-                  {upChipGenes.length > 0 ? (
+                  {dynamicUpChips.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
-                      {upChipGenes.map((g) => (
+                      {dynamicUpChips.map((g) => (
                         <button
                           key={g}
                           type="button"
@@ -904,18 +941,23 @@ export default function ConditionsDE() {
                     </div>
                   ) : (
                     <span className="text-xs italic text-textMuted">
-                      None passed pipeline summary cutoff.
+                      None meet current |Log2FC| ≥ {fcThreshold} &amp; Adj. P ≤{" "}
+                      {padjThreshold}.
                     </span>
                   )}
                 </div>
 
                 <div>
                   <h4 className="text-xs font-bold text-primary-dark uppercase mb-2 border-b border-borderLight pb-1">
-                    Upregulated in {refCond} ({downChipGenes.length})
+                    Upregulated in {refCond} ({dynamicDownChips.length}
+                    {degCounts.down > dynamicDownChips.length
+                      ? ` of ${degCounts.down}`
+                      : ""}
+                    )
                   </h4>
-                  {downChipGenes.length > 0 ? (
+                  {dynamicDownChips.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
-                      {downChipGenes.map((g) => (
+                      {dynamicDownChips.map((g) => (
                         <button
                           key={g}
                           type="button"
@@ -928,7 +970,8 @@ export default function ConditionsDE() {
                     </div>
                   ) : (
                     <span className="text-xs italic text-textMuted">
-                      None passed pipeline summary cutoff.
+                      None meet current |Log2FC| ≥ {fcThreshold} &amp; Adj. P ≤{" "}
+                      {padjThreshold}.
                     </span>
                   )}
                 </div>
@@ -1008,6 +1051,13 @@ export default function ConditionsDE() {
                   ))}
                 </tbody>
               </table>
+            )}
+            {rightTab === "table" && filteredSortedTable.length > 250 && (
+              <div className="mt-2 px-2 py-1.5 rounded bg-app border border-borderLight text-[11px] text-textMuted text-center">
+                Showing top <b>250</b> of{" "}
+                <b>{filteredSortedTable.length.toLocaleString()}</b> genes — use
+                Search or <b>Filtered CSV</b> to inspect all rows.
+              </div>
             )}
           </div>
         </div>

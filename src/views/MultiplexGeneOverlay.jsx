@@ -760,7 +760,9 @@ export default function MultiplexGeneOverlay() {
               onChange={(e) => setSelectedSample(e.target.value)}
               disabled={availableSamples.length <= 1}
             >
-              <option value="__ALL__">-- Select a Sample --</option>
+              {selectedSample === "__ALL__" && (
+                <option value="__ALL__">-- Select a Sample --</option>
+              )}
               {availableSamples
                 .filter((s) => s !== "__ALL__")
                 .map((s) => (
@@ -844,14 +846,16 @@ export default function MultiplexGeneOverlay() {
               Background
             </label>
 
-            <button
-              type="button"
-              onClick={handleAutoContrastAll}
-              className="px-2.5 h-8 rounded border border-borderMain bg-app text-textMain hover:bg-hover font-semibold flex items-center gap-1"
-            >
-              Auto-Contrast All
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleAutoContrastAll}
+                className="px-2.5 h-8 rounded border border-borderMain bg-app text-textMain hover:bg-hover font-semibold flex items-center"
+              >
+                Auto-Contrast All
+              </button>
               <InfoTooltip {...MULTIPLEX_TOOLTIPS.auto_contrast} />
-            </button>
+            </div>
 
             <button
               type="button"
@@ -861,6 +865,8 @@ export default function MultiplexGeneOverlay() {
             >
               {exportingPng ? "Exporting..." : "Export PNG"}
             </button>
+
+            <div className="border-l border-borderMain h-6" />
 
             <InfoModal
               title={tabInfo.multiplex.title}
@@ -1130,7 +1136,9 @@ export default function MultiplexGeneOverlay() {
                     }}
                   />
                   <span className="truncate text-[11px]">
-                    Overlap: {overlapLegendItem.label}
+                    {activeChannelSpecs.length > 2
+                      ? `Overlap (Ch 1+2): ${overlapLegendItem.label}`
+                      : `Overlap: ${overlapLegendItem.label}`}
                   </span>
                 </div>
               )}
@@ -1181,15 +1189,25 @@ export default function MultiplexGeneOverlay() {
 
       {/* Phase 2: Quantitative Co-Expression, FACS Quadrant & Spatial Proximity */}
       {coExprStats && activeChannelSpecs.length >= 2 && (
-        <CoExpressionPanel
-          stats={coExprStats}
-          spec1={activeChannelSpecs[0]}
-          spec2={activeChannelSpecs[1]}
-          indices={filteredSampleIndices}
-          overlapRgb={overlapLegendItem?.rgb}
-          coPositiveOnly={coPositiveOnly}
-          onToggleCoPositiveOnly={setCoPositiveOnly}
-        />
+        <div className="flex flex-col gap-1.5">
+          {activeChannelSpecs.length > 2 && (
+            <div className="text-[11px] text-textMuted px-1">
+              Pairwise co-expression statistics compare the first two active
+              channels:{" "}
+              <b className="text-textMain">{activeChannelSpecs[0].name}</b> vs{" "}
+              <b className="text-textMain">{activeChannelSpecs[1].name}</b>.
+            </div>
+          )}
+          <CoExpressionPanel
+            stats={coExprStats}
+            spec1={activeChannelSpecs[0]}
+            spec2={activeChannelSpecs[1]}
+            indices={filteredSampleIndices}
+            overlapRgb={overlapLegendItem?.rgb}
+            coPositiveOnly={coPositiveOnly}
+            onToggleCoPositiveOnly={setCoPositiveOnly}
+          />
+        </div>
       )}
     </div>
   );

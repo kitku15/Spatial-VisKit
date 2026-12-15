@@ -4,11 +4,8 @@ import { useState, useMemo } from "react";
 import QcPlot from "./QcPlot";
 import QcInfoTooltip from "./QcInfoTooltip";
 import { QC_TOOLTIPS } from "../../constants/qcTooltips";
-import {
-  API_BASE_URL,
-  largeColorPalette,
-  themeColors,
-} from "../../config/config";
+import { API_BASE_URL, themeColors } from "../../config/config";
+import { resolveCategoryColor } from "../../utils/colorUtils";
 
 function buildDefaultThresholds(bounds) {
   if (!bounds) return {};
@@ -461,10 +458,13 @@ export default function InteractiveThresholdsTab({
     x: topLoss.map((c) => Number(c.pctLost.toFixed(2))),
     customdata: topLoss.map((c) => [c.flagged, c.total]),
     marker: {
-      color: topLoss.map(
-        (c, idx) =>
-          customColors[c.name] ||
-          largeColorPalette[idx % largeColorPalette.length],
+      color: topLoss.map((c, idx) =>
+        resolveCategoryColor(
+          interactiveData.cluster_col || "",
+          c.name,
+          customColors,
+          idx,
+        ),
       ),
     },
     hovertemplate:

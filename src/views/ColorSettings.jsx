@@ -215,24 +215,22 @@ export default function ColorSettings({
     return list;
   }, [uniqueLabels, labelSearch, sortMode, labelCounts]);
 
-  // Set flat key so all tabs (including ones using display category names) stay 100% synced
+  // Scope overrides to `${selectedCol}::${label}` so editing e.g. "0" in one
+  // clustering column doesn't silently overwrite "0" in other columns (fov, microenv, etc.)
   const handleColorChange = (label, newColor) => {
     const clean = normalizeHex(newColor);
     if (!clean) return;
     setCustomColors((prev) => {
-      const next = { ...prev, [label]: clean };
-      if (selectedCol && next[`${selectedCol}::${label}`]) {
-        delete next[`${selectedCol}::${label}`];
-      }
-      return next;
+      const key = selectedCol ? `${selectedCol}::${label}` : label;
+      return { ...prev, [key]: clean };
     });
   };
 
   const handleResetLabel = (label) => {
     setCustomColors((prev) => {
       const next = { ...prev };
-      delete next[label];
       if (selectedCol) delete next[`${selectedCol}::${label}`];
+      delete next[label];
       return next;
     });
   };
@@ -242,8 +240,8 @@ export default function ColorSettings({
     setCustomColors((prev) => {
       const next = { ...prev };
       uniqueLabels.forEach((lbl, idx) => {
-        next[lbl] = paletteColors[idx % paletteColors.length].toUpperCase();
-        if (selectedCol) delete next[`${selectedCol}::${lbl}`];
+        const key = selectedCol ? `${selectedCol}::${lbl}` : lbl;
+        next[key] = paletteColors[idx % paletteColors.length].toUpperCase();
       });
       return next;
     });
@@ -327,7 +325,8 @@ export default function ColorSettings({
       setImportStatus(`Imported ${Object.keys(cleaned).length} colors!`);
       setTimeout(() => setImportStatus(""), 3000);
     } catch (err) {
-      alert(`Import failed: ${err.message}`);
+      setImportStatus(`Import failed: ${err.message}`);
+      setTimeout(() => setImportStatus(""), 5000);
     } finally {
       e.target.value = "";
     }

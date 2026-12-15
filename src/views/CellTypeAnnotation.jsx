@@ -629,7 +629,7 @@ export default function CellTypeAnnotation({
             >
               + Add Flow Step
             </button>
-            <div className="pl-3 border-l border-borderMain flex items-center h-8">
+            <div className="pl-3 border-l border-borderMain flex items-center h-9">
               <InfoModal
                 title={tabInfo.annotation.title}
                 content={tabInfo.annotation.content}
@@ -761,8 +761,8 @@ export default function CellTypeAnnotation({
 
         {/* Contextual Controls: Min-Flow Slider (Sankey) OR Matrix Mode (Heatmap) */}
         {viewMode === "sankey" ? (
-          <div className="flex items-center gap-2">
-            <label className="flex items-center gap-2 font-semibold text-textMuted">
+          <div className="flex flex-wrap items-center gap-2 min-h-[32px]">
+            <label className="flex items-center gap-2 h-8 font-semibold text-textMuted">
               <span>Min Flow:</span>
               <input
                 type="range"
@@ -911,7 +911,7 @@ export default function CellTypeAnnotation({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
         {/* Left: Sankey OR Matrix (8/12) */}
         <div className="xl:col-span-8 bg-panel p-4 border border-borderLight shadow-sm rounded flex flex-col">
-          <div className="flex items-center justify-between mb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <h3 className="font-bold text-sm text-textMain">
               {viewMode === "sankey"
                 ? `Multi-Step Annotation Flow (${selectedCols

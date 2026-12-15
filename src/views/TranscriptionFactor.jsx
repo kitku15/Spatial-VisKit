@@ -4,7 +4,8 @@ import { useState, useEffect, useMemo } from "react";
 import Plotly from "plotly.js-dist-min";
 import factory from "react-plotly.js/factory";
 import VitessceTF from "../components/vitessce/VitessceTF";
-import { themeColors, largeColorPalette } from "../config/config";
+import { themeColors } from "../config/config";
+import { resolveCategoryColor } from "../utils/colorUtils";
 import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
 import { tabInfo } from "../constants/infoHelper";
@@ -206,10 +207,13 @@ export default function TranscriptionFactor({
           x: pairs.map((p) => p.val),
           y: pairs.map((p) => p.ct),
           marker: {
-            color: pairs.map(
-              (p, i) =>
-                customColors[p.ct] ||
-                largeColorPalette[i % largeColorPalette.length],
+            color: pairs.map((p, i) =>
+              resolveCategoryColor(
+                datasetConfig?.primary_annotation,
+                p.ct,
+                customColors,
+                i,
+              ),
             ),
           },
           text: pairs.map((p) => p.val.toFixed(2)),
@@ -217,7 +221,7 @@ export default function TranscriptionFactor({
         },
       ],
     };
-  }, [tfHeatmap, focusedTf, customColors]);
+  }, [tfHeatmap, focusedTf, customColors, datasetConfig]);
 
   // Match focusedTf to sibling tf_features (preferred when tf_in_separate_zarr) or /api/genes (`TF_<name>` or `<name>`)
   const matchedTfGene = useMemo(() => {
@@ -282,8 +286,7 @@ export default function TranscriptionFactor({
         box: { visible: true },
         meanline: { visible: true },
         line: {
-          color:
-            customColors[g] || largeColorPalette[i % largeColorPalette.length],
+          color: resolveCategoryColor(violinGroupCol, g, customColors, i),
         },
       }));
   }, [tfExpr, obsData, violinGroupCol, customColors]);
@@ -339,7 +342,7 @@ export default function TranscriptionFactor({
         </div>
 
         {viewMode === "Spatial" && (
-          <div className="flex gap-3 border-l border-borderMain pl-4">
+          <div className="flex flex-wrap gap-3 border-l border-borderMain pl-4">
             <label className="text-xs font-semibold flex items-center gap-1.5 text-textMain">
               Slide:
               <select
@@ -473,7 +476,7 @@ export default function TranscriptionFactor({
         <div className="w-full lg:w-[48%] bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col overflow-hidden min-h-[420px]">
           <div className="bg-app border-b border-borderLight px-3 py-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <div className="inline-flex rounded border border-borderMain overflow-hidden text-xs font-bold">
+              <div className="inline-flex h-7 rounded border border-borderMain overflow-hidden text-xs font-bold">
                 {[
                   { id: "heatmap", label: "Heatmap" },
                   { id: "bar", label: `TF Bar (${focusedTf || "—"})` },
@@ -483,7 +486,7 @@ export default function TranscriptionFactor({
                     key={t.id}
                     type="button"
                     onClick={() => setRightTab(t.id)}
-                    className={`px-2.5 py-1 transition ${
+                    className={`px-2.5 h-full flex items-center transition ${
                       rightTab === t.id
                         ? "bg-primary text-textInverse"
                         : "bg-panel text-textMuted hover:bg-borderLight"

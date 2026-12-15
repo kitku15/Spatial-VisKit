@@ -43,6 +43,19 @@ export default function ConditionsCausal() {
 
   const d3Container = useRef(null);
   const zoomResetRef = useRef(null);
+  const simulationRef = useRef(null);
+  const freezeLayoutRef = useRef(freezeLayout);
+
+  useEffect(() => {
+    freezeLayoutRef.current = freezeLayout;
+    const sim = simulationRef.current;
+    if (!sim) return;
+    if (freezeLayout) {
+      sim.stop();
+    } else {
+      sim.alpha(0.3).restart();
+    }
+  }, [freezeLayout]);
 
   const availableComparisons = useMemo(
     () => (metadata ? Object.keys(metadata).sort() : []),
@@ -113,6 +126,14 @@ export default function ConditionsCausal() {
     pairInfo?.file ? `aux_data/causal_ccc/${pairInfo.file}` : "",
     { enabled: Boolean(pairInfo?.file), retry: false },
   );
+
+  const networkNodeIds = useMemo(() => {
+    const ids = new Set();
+    for (const n of causalData?.network?.nodes || []) {
+      if (n?.id) ids.add(n.id);
+    }
+    return ids;
+  }, [causalData]);
 
   const filteredLrs = useMemo(() => {
     if (!causalData?.lr_interactions?.length) return [];
@@ -239,9 +260,12 @@ export default function ConditionsCausal() {
     const nodes = causalData.network.nodes.map((d) => ({ ...d }));
     const links = causalData.network.edges.map((d) => ({ ...d }));
 
-    // Highlight neighbors of focusedNodeId or nodeSearch
+    // Highlight neighbors of focusedNodeId or nodeSearch (only if node exists in network)
+    const nodeIdSet = new Set(nodes.map((n) => n.id));
+    const validFocused =
+      focusedNodeId && nodeIdSet.has(focusedNodeId) ? focusedNodeId : null;
     const activeFocus =
-      focusedNodeId ||
+      validFocused ||
       (nodeSearch.trim()
         ? nodes.find((n) =>
             n.id.toLowerCase().includes(nodeSearch.trim().toLowerCase()),
@@ -310,10 +334,11 @@ export default function ConditionsCausal() {
       .force("center", d3.forceCenter(width / 2, height / 2))
       .force("collide", d3.forceCollide().radius(22));
 
-    if (freezeLayout) {
+    if (freezeLayoutRef.current) {
       simulation.stop();
       for (let i = 0; i < 120; i++) simulation.tick();
     }
+    simulationRef.current = simulation;
 
     const link = g
       .append("g")
@@ -367,7 +392,7 @@ export default function ConditionsCausal() {
         d3
           .drag()
           .on("start", (event, d) => {
-            if (!event.active && !freezeLayout)
+            if (!event.active && !freezeLayoutRef.current)
               simulation.alphaTarget(0.3).restart();
             d.fx = d.x;
             d.fy = d.y;
@@ -377,8 +402,9 @@ export default function ConditionsCausal() {
             d.fy = event.y;
           })
           .on("end", (event, d) => {
-            if (!event.active && !freezeLayout) simulation.alphaTarget(0);
-            if (!freezeLayout) {
+            if (!event.active && !freezeLayoutRef.current)
+              simulation.alphaTarget(0);
+            if (!freezeLayoutRef.current) {
               d.fx = null;
               d.fy = null;
             }
@@ -419,11 +445,14 @@ export default function ConditionsCausal() {
       node.attr("transform", (d) => `translate(${d.x},${d.y})`);
     };
 
-    if (freezeLayout) updatePositions();
-    else simulation.on("tick", updatePositions);
+    simulation.on("tick", updatePositions);
+    if (freezeLayoutRef.current) updatePositions();
 
-    return () => simulation.stop();
-  }, [causalData, focusedNodeId, nodeSearch, freezeLayout]);
+    return () => {
+      simulation.stop();
+      if (simulationRef.current === simulation) simulationRef.current = null;
+    };
+  }, [causalData, focusedNodeId, nodeSearch]);
 
   if (loadingMeta) {
     return (
@@ -476,8 +505,10 @@ export default function ConditionsCausal() {
     <div className="p-6 flex flex-col gap-4 h-full bg-app overflow-y-auto">
       {/* Top Toolbar */}
       <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap items-end gap-4">
-        <label className="text-xs font-semibold flex flex-col gap-1">
-          <span className="text-primary-dark uppercase">Comparison</span>
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-bold text-primary-dark uppercase tracking-wide flex items-center h-4">
+            Comparison
+          </span>
           <select
             className="border border-primary bg-primary-light text-primary-dark px-2.5 h-9 rounded outline-none w-44 text-xs font-bold"
             value={selectedComparison}
@@ -490,14 +521,16 @@ export default function ConditionsCausal() {
           >
             {availableComparisons.map((c) => (
               <option key={c} value={c}>
-                {c}
+                {c.replace("_vs_", " vs ")}
               </option>
             ))}
           </select>
         </label>
 
-        <label className="text-xs font-semibold flex flex-col gap-1">
-          <span className="text-textMuted uppercase">Sender</span>
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
+            Sender
+          </span>
           <select
             className="border border-borderMain px-2.5 h-9 rounded outline-none w-40 bg-panel text-textMain text-xs"
             value={effectiveSource}
@@ -515,8 +548,10 @@ export default function ConditionsCausal() {
           </select>
         </label>
 
-        <label className="text-xs font-semibold flex flex-col gap-1">
-          <span className="text-textMuted uppercase">Receiver</span>
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
+            Receiver
+          </span>
           <select
             className="border border-borderMain px-2.5 h-9 rounded outline-none w-40 bg-panel text-textMain text-xs"
             value={effectiveTarget}
@@ -535,9 +570,11 @@ export default function ConditionsCausal() {
         </label>
 
         {/* Stat Filters & Node Search */}
-        <div className="flex items-end gap-2.5 border-l border-borderMain pl-4">
-          <label className="text-xs font-semibold flex flex-col gap-1">
-            <span className="text-textMuted uppercase">Max P-Val</span>
+        <div className="flex flex-wrap items-end gap-2.5 border-l border-borderMain pl-4">
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
+              Max P-Val
+            </span>
             <select
               value={maxPval}
               onChange={(e) => setMaxPval(Number(e.target.value))}
@@ -549,8 +586,10 @@ export default function ConditionsCausal() {
               <option value={0.01}>0.01</option>
             </select>
           </label>
-          <label className="text-xs font-semibold flex flex-col gap-1">
-            <span className="text-textMuted uppercase">Min |Wald|</span>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
+              Min |Wald|
+            </span>
             <input
               type="number"
               step="0.5"
@@ -560,8 +599,10 @@ export default function ConditionsCausal() {
               className="border border-borderMain bg-panel px-2 h-9 w-16 rounded text-xs"
             />
           </label>
-          <label className="text-xs font-semibold flex flex-col gap-1">
-            <span className="text-textMuted uppercase">Search Node/Gene</span>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
+              Search Node/Gene
+            </span>
             <input
               type="text"
               value={nodeSearch}
@@ -572,7 +613,7 @@ export default function ConditionsCausal() {
           </label>
         </div>
 
-        <div className="ml-auto flex items-center gap-2 h-9">
+        <div className="ml-auto flex flex-wrap items-center gap-2 min-h-[36px]">
           <button
             type="button"
             onClick={exportCsv}
@@ -591,10 +632,17 @@ export default function ConditionsCausal() {
       {/* Active LR Selection Banner */}
       {selectedLrPair && (
         <div className="bg-primary-light border border-primary/40 px-4 py-2 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-bold text-primary-dark">
-            Selected Signal: {selectedLrPair.ligand} → {selectedLrPair.receptor}{" "}
-            (Wald = {selectedLrPair.stat.toFixed(2)}, p ={" "}
-            {selectedLrPair.pval.toExponential(2)})
+          <span className="font-bold text-primary-dark flex flex-wrap items-center gap-2">
+            <span>
+              Selected Signal: {selectedLrPair.ligand} →{" "}
+              {selectedLrPair.receptor} (Wald = {selectedLrPair.stat.toFixed(2)}
+              , p = {selectedLrPair.pval.toExponential(2)})
+            </span>
+            {!networkNodeIds.has(selectedLrPair.receptor) && (
+              <span className="px-2 py-0.5 rounded bg-warning-light text-warning-dark border border-warning/40 text-[11px] font-semibold">
+                Receptor not in prior-knowledge network
+              </span>
+            )}
           </span>
           <div className="flex items-center gap-2">
             <Link
@@ -736,14 +784,14 @@ export default function ConditionsCausal() {
               <button
                 type="button"
                 onClick={() => setFreezeLayout((v) => !v)}
-                className="px-2 py-0.5 rounded border border-borderMain bg-panel text-textMain hover:border-primary"
+                className="px-2 h-7 flex items-center rounded border border-borderMain bg-panel text-textMain hover:border-primary"
               >
                 {freezeLayout ? "Unfreeze" : "Freeze"}
               </button>
               <button
                 type="button"
                 onClick={() => zoomResetRef.current?.()}
-                className="px-2 py-0.5 rounded border border-borderMain bg-panel text-textMain hover:border-primary"
+                className="px-2 h-7 flex items-center rounded border border-borderMain bg-panel text-textMain hover:border-primary"
               >
                 Reset Zoom
               </button>
@@ -758,7 +806,7 @@ export default function ConditionsCausal() {
                     includeLegend: false,
                   })
                 }
-                className="px-2 py-0.5 rounded border border-borderMain bg-panel text-textMain hover:border-primary"
+                className="px-2 h-7 flex items-center rounded border border-borderMain bg-panel text-textMain hover:border-primary"
               >
                 Export PNG
               </button>

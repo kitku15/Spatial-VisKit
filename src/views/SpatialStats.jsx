@@ -32,7 +32,10 @@ export default function SpatialStats({
   datasetConfig,
 }) {
   const dynamicAnnotations = datasetConfig?.dynamic_annotations || [];
-  const extraObsSets = datasetConfig?.extra_obs_sets || [];
+  const extraObsSets = useMemo(
+    () => datasetConfig?.extra_obs_sets || [],
+    [datasetConfig],
+  );
   const { dataUrl } = useDataset();
 
   const [activeTab, setActiveTab] = useState("nhood");
@@ -52,28 +55,46 @@ export default function SpatialStats({
   const [selectedSlide, setSelectedSlide] = useState("All");
   const [selectedSample, setSelectedSample] = useState("All");
 
+  const hasMuspanRoi = useMemo(() => {
+    const obsCols = datasetConfig?.obs_columns || [];
+    return (
+      obsCols.includes("muspan_region") ||
+      extraObsSets.some((s) => s.path === "obs/muspan_region")
+    );
+  }, [datasetConfig, extraObsSets]);
+
   const availableSamples = useMemo(() => {
-    if (Object.keys(hierarchy).length === 0) return ["All"];
-    if (selectedSlide === "All") {
-      return Array.from(new Set(["All", ...Object.values(hierarchy).flat()]));
-    }
-    return Array.from(new Set(["All", ...(hierarchy[selectedSlide] || [])]));
+    if (Object.keys(hierarchy).length === 0) return [];
+    const list =
+      selectedSlide === "All"
+        ? Object.values(hierarchy).flat()
+        : hierarchy[selectedSlide] || [];
+    return Array.from(new Set(list)).filter((s) => s && s !== "All");
   }, [selectedSlide, hierarchy]);
 
-  // Auto-select the first real sample on mount so users see data immediately
+  // Auto-select the first real sample on mount or when slide changes
   useEffect(() => {
-    const realSamples = availableSamples.filter((s) => s !== "All");
     if (
-      realSamples.length > 0 &&
-      (selectedSample === "All" || !realSamples.includes(selectedSample))
+      availableSamples.length > 0 &&
+      (!selectedSample ||
+        selectedSample === "All" ||
+        !availableSamples.includes(selectedSample))
     ) {
-      setSelectedSample(realSamples[0]);
+      setSelectedSample(availableSamples[0]);
     }
   }, [availableSamples, selectedSample]);
 
   const handleSlideChange = (e) => {
-    setSelectedSlide(e.target.value);
-    setSelectedSample("All");
+    const nextSlide = e.target.value;
+    setSelectedSlide(nextSlide);
+    const rawList =
+      nextSlide === "All"
+        ? Object.values(hierarchy).flat()
+        : hierarchy[nextSlide] || [];
+    const nextSamples = Array.from(new Set(rawList)).filter(
+      (s) => s && s !== "All",
+    );
+    setSelectedSample(nextSamples[0] || "");
   };
 
   const hasSample = Boolean(selectedSample && selectedSample !== "All");
@@ -843,15 +864,15 @@ export default function SpatialStats({
   return (
     <div className="p-6 flex flex-col gap-4 h-full bg-app">
       {/* Top Toolbar */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-col xl:flex-row justify-between items-center gap-4">
+      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-col xl:flex-row justify-between xl:items-center gap-4">
         <div className="flex flex-wrap gap-4 items-center">
           <h2 className="text-lg font-bold text-textMain border-r border-borderMain pr-4">
             Spatial Analytics
           </h2>
-          <label className="text-xs font-semibold flex items-center gap-2 text-textMain">
+          <label className="text-xs font-bold uppercase tracking-wide flex items-center gap-2 text-textMuted">
             Slide:
             <select
-              className="border border-borderMain rounded px-2.5 h-9 bg-panel font-normal outline-none focus:border-primary"
+              className="border border-borderMain rounded px-2.5 h-9 bg-panel text-textMain font-normal normal-case tracking-normal outline-none focus:border-primary"
               value={selectedSlide}
               onChange={handleSlideChange}
             >
@@ -862,10 +883,10 @@ export default function SpatialStats({
               ))}
             </select>
           </label>
-          <label className="text-xs font-semibold flex items-center gap-2 text-textMain">
+          <label className="text-xs font-bold uppercase tracking-wide flex items-center gap-2 text-textMuted">
             Sample:
             <select
-              className="border border-borderMain rounded px-2.5 h-9 bg-panel font-normal disabled:opacity-50 outline-none focus:border-primary"
+              className="border border-borderMain rounded px-2.5 h-9 bg-panel text-textMain font-normal normal-case tracking-normal disabled:opacity-50 outline-none focus:border-primary"
               value={selectedSample}
               onChange={(e) => setSelectedSample(e.target.value)}
               disabled={availableSamples.length <= 1}
@@ -879,10 +900,15 @@ export default function SpatialStats({
           </label>
         </div>
 
-        <div className="flex items-center gap-3 ml-auto flex-wrap justify-end">
-          <div className="flex items-center gap-2 border-r border-borderMain pr-3 h-9">
-            <span className="text-xs font-bold text-textMuted uppercase">
+        <div className="flex items-center gap-3 xl:ml-auto flex-wrap">
+          <div className="flex items-center gap-2 border-r border-borderMain pr-3">
+            <span className="text-xs font-bold text-textMuted uppercase tracking-wide flex items-center">
               Spatial Map:
+              <InfoTooltip
+                title="Spatial Map Coloring"
+                what="Changes the category used to color cells on the right-hand spatial map."
+                lookFor="Left-hand spatial statistics (Neighborhoods, PCF, Morphology, Autocorrelation) are precomputed per sample by the pipeline and remain fixed to the primary clustering."
+              />
             </span>
             <select
               className="border border-primary rounded px-2.5 h-9 text-xs bg-primary-light text-primary-dark font-semibold outline-none"
@@ -894,7 +920,10 @@ export default function SpatialStats({
                   {ann.name}
                 </option>
               ))}
-              <option value="MuSpAn ROI">MuSpAn ROI</option>
+              {hasMuspanRoi &&
+                !extraObsSets.some((s) => s.name === "MuSpAn ROI") && (
+                  <option value="MuSpAn ROI">MuSpAn ROI</option>
+                )}
               {extraObsSets.map((s) => (
                 <option key={s.name} value={s.name}>
                   {s.name}
