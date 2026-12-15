@@ -1,3 +1,4 @@
+import gzip
 import io
 import logging
 import mimetypes
@@ -8,8 +9,9 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 import zarr
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
 import hashlib
@@ -67,6 +69,28 @@ vitessce_seg_cache = TTLCache(maxsize=4, ttl=1800)
 spatial_ccc_cache = TTLCache(maxsize=32, ttl=3600)
 obs_num_cache = TTLCache(maxsize=64, ttl=3600)
 figure_data_cache = TTLCache(maxsize=24, ttl=1800)
+metadata_gzip_cache = TTLCache(maxsize=16, ttl=3600)
+genes_gzip_cache = TTLCache(maxsize=8, ttl=3600)
+obs_gzip_cache = TTLCache(maxsize=4, ttl=1800)
+locations_gzip_cache = TTLCache(maxsize=4, ttl=1800)
+
+
+def _json_gzip_response(gz_bytes: bytes, request: Request) -> Response:
+    """Serve pre-compressed JSON bytes directly when client accepts gzip."""
+    accept = request.headers.get("accept-encoding", "").lower()
+    if "gzip" in accept:
+        return Response(
+            content=gz_bytes,
+            media_type="application/json",
+            headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"},
+        )
+    return Response(
+        content=gzip.decompress(gz_bytes),
+        media_type="application/json",
+        headers={"Vary": "Accept-Encoding"},
+    )
+
+
 # Process pool isolates heavy computation from the async event loop
 executor = ProcessPoolExecutor(max_workers=2)
 
@@ -169,6 +193,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 
 
 def _get_store(data_url: str):
@@ -554,7 +579,12 @@ def post_qc_export_ids(
 
 
 @app.get("/api/metadata")
-def get_metadata(data_url: str, config_b64: str = None):
+def get_metadata(request: Request, data_url: str, config_b64: str = None):
+    cache_key = (data_url.rstrip("/"), config_b64 or "")
+    cached = metadata_gzip_cache.get(cache_key)
+    if cached is not None:
+        return _json_gzip_response(cached, request)
+
     store = _get_store(data_url)
     eff_cfg = _get_effective_config(store, config_b64)
 
@@ -586,7 +616,7 @@ def get_metadata(data_url: str, config_b64: str = None):
         list(store.zarr_store["obsm"].keys()) if "obsm" in store.zarr_store else []
     )
 
-    return {
+    payload = {
         "n_cells": len(store.obs_df),
         "n_genes": len(store.var_df),
         "obs_columns": list(store.obs_df.columns),
@@ -594,19 +624,34 @@ def get_metadata(data_url: str, config_b64: str = None):
         "hierarchy": hierarchy,
         **eff_cfg,
     }
+    gz_bytes = gzip.compress(
+        json.dumps(payload, separators=(",", ":")).encode("utf-8"), compresslevel=5
+    )
+    metadata_gzip_cache[cache_key] = gz_bytes
+    return _json_gzip_response(gz_bytes, request)
 
 
 @app.get("/api/genes")
-def get_genes(data_url: str):
+def get_genes(request: Request, data_url: str):
+    cache_key = data_url.rstrip("/")
+    cached = genes_gzip_cache.get(cache_key)
+    if cached is not None:
+        return _json_gzip_response(cached, request)
+
     store = _get_store(data_url)
     res = []
     seen = set()
     has_type = "feature_type" in store.var_df.columns
-    for g in store.var_df.index:
-        g_str = str(g)
-        ftype = store.var_df.loc[g, "feature_type"] if has_type else "Gene"
-        res.append({"original": g_str, "safe": g_str, "type": str(ftype)})
-        seen.add(g_str)
+    if has_type:
+        for g, ftype in zip(store.var_df.index, store.var_df["feature_type"]):
+            g_str = str(g)
+            res.append({"original": g_str, "safe": g_str, "type": str(ftype)})
+            seen.add(g_str)
+    else:
+        for g in store.var_df.index:
+            g_str = str(g)
+            res.append({"original": g_str, "safe": g_str, "type": "Gene"})
+            seen.add(g_str)
 
     if not store.has_main_tf_features() and store.ensure_tf_store():
         if store.tf_var_df is not None:
@@ -622,7 +667,12 @@ def get_genes(data_url: str):
                         }
                     )
                     seen.add(tf_str)
-    return res
+
+    gz_bytes = gzip.compress(
+        json.dumps(res, separators=(",", ":")).encode("utf-8"), compresslevel=5
+    )
+    genes_gzip_cache[cache_key] = gz_bytes
+    return _json_gzip_response(gz_bytes, request)
 
 
 def _slice_zarr_x_column(zarr_store, var_df, n_obs: int, gene_name: str):
@@ -726,7 +776,15 @@ def get_expression(gene_name: str, data_url: str, source: str = "auto"):
 
 
 @app.get("/api/obs")
-def get_obs(data_url: str):
+def get_obs(request: Request, data_url: str, cols: str | None = None):
+    requested_cols = (
+        tuple(c.strip() for c in cols.split(",") if c.strip()) if cols else None
+    )
+    cache_key = (data_url.rstrip("/"), requested_cols)
+    cached = obs_gzip_cache.get(cache_key)
+    if cached is not None:
+        return _json_gzip_response(cached, request)
+
     store = _get_store(data_url)
 
     ignore_cols = {
@@ -738,19 +796,32 @@ def get_obs(data_url: str):
         "centroid_x",
         "centroid_y",
     }
-    cat_cols = [
-        c
-        for c in store.obs_df.columns
-        if c.lower() not in ignore_cols
-        and store.obs_df[c].dtype in ["category", "object"]
-        and store.obs_df[c].nunique() < 100
-    ]
+    if requested_cols:
+        cat_cols = [c for c in requested_cols if c in store.obs_df.columns]
+    else:
+        cat_cols = [
+            c
+            for c in store.obs_df.columns
+            if c.lower() not in ignore_cols
+            and store.obs_df[c].dtype in ["category", "object"]
+            and store.obs_df[c].nunique() < 100
+        ]
 
-    return {c: as_str_series(store.obs_df[c]).tolist() for c in cat_cols}
+    payload = {c: as_str_series(store.obs_df[c]).tolist() for c in cat_cols}
+    gz_bytes = gzip.compress(
+        json.dumps(payload, separators=(",", ":")).encode("utf-8"), compresslevel=5
+    )
+    obs_gzip_cache[cache_key] = gz_bytes
+    return _json_gzip_response(gz_bytes, request)
 
 
 @app.get("/api/locations")
-def get_locations(data_url: str, config_b64: str = None):
+def get_locations(request: Request, data_url: str, config_b64: str = None):
+    cache_key = (data_url.rstrip("/"), config_b64 or "")
+    cached = locations_gzip_cache.get(cache_key)
+    if cached is not None:
+        return _json_gzip_response(cached, request)
+
     store = _get_store(data_url)
     eff_cfg = _get_effective_config(store, config_b64)
     spatial_key = eff_cfg.get("spatial_key")
@@ -769,23 +840,28 @@ def get_locations(data_url: str, config_b64: str = None):
     sample_col = eff_cfg.get("sample_col")
 
     slides = (
-        store.obs_df[slide_col].tolist()
+        as_str_series(store.obs_df[slide_col]).tolist()
         if slide_col and slide_col in store.obs_df.columns
         else ["All"] * len(store.obs_df)
     )
     samples = (
-        store.obs_df[sample_col].tolist()
+        as_str_series(store.obs_df[sample_col]).tolist()
         if sample_col and sample_col in store.obs_df.columns
         else ["All"] * len(store.obs_df)
     )
 
-    return {
+    payload = {
         "id": store.obs_df.index.tolist(),
-        "x": np.round(coords[:, 0], 2).tolist(),
-        "y": np.round(coords[:, 1], 2).tolist(),
+        "x": np.round(coords[:, 0].astype(np.float64), 2).tolist(),
+        "y": np.round(coords[:, 1].astype(np.float64), 2).tolist(),
         "slide": slides,
         "sample": samples,
     }
+    gz_bytes = gzip.compress(
+        json.dumps(payload, separators=(",", ":")).encode("utf-8"), compresslevel=5
+    )
+    locations_gzip_cache[cache_key] = gz_bytes
+    return _json_gzip_response(gz_bytes, request)
 
 
 @app.get("/api/composition")
