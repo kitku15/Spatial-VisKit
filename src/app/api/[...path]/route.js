@@ -37,6 +37,7 @@ async function proxyToBackend(request, { params }) {
 
   const upstream = await fetch(targetUrl, init);
 
+  const isDecoded = Boolean(upstream.headers.get("content-encoding"));
   const resHeaders = new Headers();
   for (const key of [
     "content-type",
@@ -48,6 +49,9 @@ async function proxyToBackend(request, { params }) {
     "etag",
     "last-modified",
   ]) {
+    // Node fetch() transparently decompresses gzip/br bodies, so forwarding the
+    // upstream compressed content-length would truncate the decompressed stream.
+    if (key === "content-length" && isDecoded) continue;
     const val = upstream.headers.get(key);
     if (val) resHeaders.set(key, val);
   }
