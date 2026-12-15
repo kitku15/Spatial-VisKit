@@ -24,6 +24,7 @@ import gseapy as gp
 
 from pydantic import BaseModel
 from store import (
+    as_str_series,
     discover_local_datasets,
     get_local_datasets_root,
     resolve_local_dataset_dir,
@@ -352,7 +353,7 @@ def get_composition_extra(data_url: str, config_b64: str = None):
                 obs_df[col].dtype not in ["category", "object"]
                 and obs_df[col].nunique() < 200
             ):
-                extra_cols[col] = obs_df[col].fillna("Unknown").astype(str).tolist()
+                extra_cols[col] = as_str_series(obs_df[col]).tolist()
 
     payload = {
         "area_col": area_col,
@@ -453,7 +454,7 @@ def post_annotation_export_relabel(
             status_code=400, detail=f"Column '{req.source_col}' not found in dataset."
         )
 
-    orig_vals = df[req.source_col].fillna("Unknown").astype(str)
+    orig_vals = as_str_series(df[req.source_col])
     mapped_vals = orig_vals.map(lambda v: req.mapping.get(v, v) or v)
     out_df = pd.DataFrame(
         {
@@ -745,7 +746,7 @@ def get_obs(data_url: str):
         and store.obs_df[c].nunique() < 100
     ]
 
-    return {c: store.obs_df[c].fillna("Unknown").astype(str).tolist() for c in cat_cols}
+    return {c: as_str_series(store.obs_df[c]).tolist() for c in cat_cols}
 
 
 @app.get("/api/locations")
@@ -1025,7 +1026,7 @@ def get_obs_numeric_column(
     groups_out = {}
 
     if resolved_group and resolved_group in sub_df.columns:
-        g_series = sub_df[resolved_group].fillna("Unknown").astype(str).to_numpy()
+        g_series = as_str_series(sub_df[resolved_group]).to_numpy()
         for g_name in sorted(set(g_series[valid_mask])):
             g_vals = vals[valid_mask & (g_series == g_name)]
             if len(g_vals) == 0:
@@ -1099,7 +1100,7 @@ def get_spatial_ccc_summary(
             None,
         )
     cluster_series = (
-        sub_df[cluster_col].fillna("Unknown").astype(str)
+        as_str_series(sub_df[cluster_col])
         if (cluster_col and cluster_col in sub_df.columns and n_cells > 0)
         else None
     )
@@ -1219,7 +1220,7 @@ def get_vitessce_figure_data(
 
     labels = None
     if label_col and label_col in obs_df.columns:
-        labels = obs_df[label_col].iloc[row_idx].fillna("Unknown").astype(str).tolist()
+        labels = as_str_series(obs_df[label_col].iloc[row_idx]).tolist()
 
     expr_list = None
     expr_min = 0.0

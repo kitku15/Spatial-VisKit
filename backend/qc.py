@@ -5,6 +5,8 @@ import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
 
+from store import as_str_series
+
 logger = logging.getLogger(__name__)
 
 # Multi-platform (CosMx, Xenium, Visium, Scanpy) case-insensitive column aliases
@@ -159,7 +161,7 @@ def _build_group_distributions(
 ) -> dict[str, Any] | None:
     if not group_col or group_col not in df.columns:
         return None
-    groups = df[group_col].fillna("Unknown").astype(str).to_numpy()
+    groups = as_str_series(df[group_col]).to_numpy()
     unique_groups = sorted(set(groups.tolist()))
     # Cap at 30 groups so giant cohorts don't bloat JSON
     if len(unique_groups) > 30:
@@ -550,7 +552,7 @@ def compute_qc_summary(
 
     seg_counts = None
     if cols["segmentation"] and cols["segmentation"] in df.columns:
-        vc = df[cols["segmentation"]].fillna("Unknown").astype(str).value_counts()
+        vc = as_str_series(df[cols["segmentation"]]).value_counts()
         seg_counts = {str(k): int(v) for k, v in vc.items()}
 
     probes = {
@@ -766,7 +768,7 @@ def compute_qc_interactive(
     cluster_idx = None
     cluster_names = None
     if cluster_col and cluster_col in df.columns:
-        cat = pd.Categorical(df[cluster_col].fillna("Unknown").astype(str))
+        cat = pd.Categorical(as_str_series(df[cluster_col]))
         cluster_names = [str(c) for c in cat.categories.tolist()]
         cluster_idx = cat.codes.astype(int).tolist()
 
@@ -774,7 +776,7 @@ def compute_qc_interactive(
     slide_idx = None
     slide_names = None
     if slide_col and slide_col in df.columns:
-        s_cat = pd.Categorical(df[slide_col].fillna("All").astype(str))
+        s_cat = pd.Categorical(as_str_series(df[slide_col], "All"))
         slide_names = [str(s) for s in s_cat.categories.tolist()]
         slide_idx = s_cat.codes.astype(int).tolist()
 

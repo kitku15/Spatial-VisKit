@@ -4,6 +4,8 @@ from typing import Any, Iterator
 
 import numpy as np
 import pandas as pd
+
+from store import as_str_series
 import scipy.sparse as sp
 import zarr
 
@@ -66,7 +68,7 @@ def get_export_schema(store, eff_cfg: dict) -> dict[str, Any]:
             if 0 < nunique < 150:
                 vals = sorted(
                     v
-                    for v in series.fillna("Unknown").astype(str).unique().tolist()
+                    for v in as_str_series(series).unique().tolist()
                     if v and v not in ("nan", "None")
                 )
                 categorical_cols[col] = vals
@@ -137,7 +139,7 @@ def evaluate_export_mask(
                     np.isfinite(num_arr) & (num_arr >= lo) & (num_arr <= hi)
                 )
         else:
-            str_arr = df[col].fillna("Unknown").astype(str).to_numpy()
+            str_arr = as_str_series(df[col]).to_numpy()
             if op == "!=":
                 rule_masks.append(str_arr != str(val))
             elif op == "in":
@@ -315,7 +317,7 @@ def build_export_dataframe(store, eff_cfg: dict, req) -> pd.DataFrame:
 
     # Pseudobulk aggregated export (Group x Genes/Numeric metrics)
     if req.pseudobulk_col and req.pseudobulk_col in df.columns:
-        groups = df[req.pseudobulk_col].iloc[row_indices].fillna("Unknown").astype(str)
+        groups = as_str_series(df[req.pseudobulk_col].iloc[row_indices])
         work = pd.DataFrame({"__group__": groups.to_numpy()})
 
         gene_cols = _extract_gene_vectors_float32(store, row_indices, req.genes or [])

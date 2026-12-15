@@ -1,3 +1,4 @@
+import gc
 import json
 import logging
 import os
@@ -5,11 +6,13 @@ import re
 import threading
 import time
 import traceback
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote
 
 import fsspec
+import numpy as np
 import pandas as pd
 import requests
 import urllib3
@@ -22,6 +25,17 @@ logging.basicConfig(level=logging.INFO)
 
 _LOCAL_DATA_URL_RE = re.compile(r"/api/local-data/([^/?#]+)")
 _SKIP_SCAN_DIRS = {"aux_data", "node_modules", "__pycache__", ".git", ".next"}
+
+
+def as_str_series(s: pd.Series, fill: str = "Unknown") -> pd.Series:
+    """Safely fill NA and convert a Series (including pd.Categorical) to strings."""
+    if isinstance(s.dtype, pd.CategoricalDtype):
+        if s.isna().any():
+            if fill not in s.cat.categories:
+                s = s.cat.add_categories([fill])
+            s = s.fillna(fill)
+        return s.astype(str)
+    return s.fillna(fill).astype(str)
 
 
 def get_local_datasets_root() -> Path | None:
@@ -264,17 +278,41 @@ class DataStore:
                 try:
                     item = obs_group[col]
                     if isinstance(item, zarr.Array):
-                        return col, item[:]
+                        arr = item[:]
+                        if isinstance(arr, np.ndarray):
+                            if arr.dtype == np.float64:
+                                return col, arr.astype(np.float32)
+                            if arr.dtype == np.int64 and arr.size > 0:
+                                lo, hi = int(arr.min()), int(arr.max())
+                                if -2147483648 <= lo and hi <= 2147483647:
+                                    return col, arr.astype(np.int32)
+                            elif arr.dtype == np.uint64 and arr.size > 0:
+                                if int(arr.max()) <= 4294967295:
+                                    return col, arr.astype(np.uint32)
+                            elif arr.dtype.kind in ("S", "U", "O") and arr.size > 1000:
+                                if arr.dtype.kind == "S":
+                                    arr = np.char.decode(arr, "utf-8")
+                                uniques = pd.unique(arr)
+                                if len(uniques) <= 200:
+                                    return col, pd.Categorical(arr)
+                        return col, arr
                     if isinstance(item, zarr.Group):
                         if "codes" in item and "categories" in item:
-                            codes = item["codes"][:]
+                            codes = np.asarray(item["codes"][:])
                             cats = [
                                 c.decode("utf-8") if isinstance(c, bytes) else str(c)
                                 for c in item["categories"][:]
                             ]
-                            return col, [
-                                cats[c] if c >= 0 else "Unknown" for c in codes
-                            ]
+                            if (codes < 0).any():
+                                if "Unknown" in cats:
+                                    unk_idx = cats.index("Unknown")
+                                else:
+                                    unk_idx = len(cats)
+                                    cats.append("Unknown")
+                                codes = np.where(codes >= 0, codes, unk_idx)
+                            return col, pd.Categorical.from_codes(
+                                codes, categories=cats
+                            )
                 except Exception as col_err:
                     logger.warning(f"Failed to parse column '{col}': {col_err}")
                 return col, None
@@ -370,11 +408,25 @@ class DataStore:
                 pass  # No obsm group found
 
         if self.slide_col and self.slide_col in self.obs_df.columns:
-            self.obs_df[self.slide_col] = (
-                self.obs_df[self.slide_col]
-                .astype(str)
-                .apply(lambda x: f"Slide_{x}" if x.isdigit() else x)
-            )
+            col_s = self.obs_df[self.slide_col]
+            if isinstance(col_s.dtype, pd.CategoricalDtype):
+                new_cats = [
+                    f"Slide_{x}" if str(x).isdigit() else str(x)
+                    for x in col_s.cat.categories
+                ]
+                # Deduplicate if e.g. both "1" and "Slide_1" existed
+                if len(set(new_cats)) == len(new_cats):
+                    self.obs_df[self.slide_col] = col_s.cat.rename_categories(new_cats)
+                else:
+                    self.obs_df[self.slide_col] = pd.Categorical(
+                        col_s.astype(str).map(
+                            lambda x: f"Slide_{x}" if x.isdigit() else x
+                        )
+                    )
+            else:
+                self.obs_df[self.slide_col] = pd.Categorical(
+                    col_s.astype(str).map(lambda x: f"Slide_{x}" if x.isdigit() else x)
+                )
 
     def has_main_tf_features(self) -> bool:
         """Check whether the primary Zarr /var already contains TF features."""
@@ -495,10 +547,16 @@ class DataStore:
                 )
 
 
-# Store Manager for BYOD Multi-tenant architecture
+# Store Manager for BYOD Multi-tenant architecture (bounded LRU to cap RAM)
 class StoreManager:
-    def __init__(self):
-        self.stores: dict[str, DataStore] = {}
+    def __init__(self, max_stores: int | None = None):
+        self.max_stores = max(
+            1,
+            max_stores
+            if max_stores is not None
+            else int(os.getenv("MAX_CACHED_DATASETS", "2")),
+        )
+        self.stores: OrderedDict[str, DataStore] = OrderedDict()
         self._locks_guard = threading.Lock()
         self._url_locks: dict[str, threading.Lock] = {}
 
@@ -508,20 +566,22 @@ class StoreManager:
 
         data_url = data_url.rstrip("/")
 
-        # Fast path: already cached
-        existing = self.stores.get(data_url)
-        if existing is not None:
-            return existing
+        # Fast path: already cached (refresh LRU recency)
+        with self._locks_guard:
+            existing = self.stores.get(data_url)
+            if existing is not None:
+                self.stores.move_to_end(data_url)
+                return existing
+            url_lock = self._url_locks.setdefault(data_url, threading.Lock())
 
         # Per-data_url singleflight lock prevents cold-cache stampedes when
         # multiple endpoints hit the same dataset concurrently.
-        with self._locks_guard:
-            url_lock = self._url_locks.setdefault(data_url, threading.Lock())
-
         with url_lock:
-            existing = self.stores.get(data_url)
-            if existing is not None:
-                return existing
+            with self._locks_guard:
+                existing = self.stores.get(data_url)
+                if existing is not None:
+                    self.stores.move_to_end(data_url)
+                    return existing
 
             logger.info(f"Initializing new dataset from {data_url}")
             new_store = DataStore(data_url)
@@ -529,7 +589,18 @@ class StoreManager:
 
             # ONLY cache it if it successfully loaded data!
             if new_store.obs_df is not None:
-                self.stores[data_url] = new_store
+                evicted = []
+                with self._locks_guard:
+                    self.stores[data_url] = new_store
+                    self.stores.move_to_end(data_url)
+                    while len(self.stores) > self.max_stores:
+                        evicted_url, _ = self.stores.popitem(last=False)
+                        evicted.append(evicted_url)
+                if evicted:
+                    logger.info(
+                        f"Evicted {len(evicted)} LRU dataset(s) from cache: {evicted}"
+                    )
+                    gc.collect()
             else:
                 logger.error("Dataset failed to load properly. Skipping cache.")
                 return new_store
