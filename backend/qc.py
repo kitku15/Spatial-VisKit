@@ -154,6 +154,34 @@ def _sample_values(arr: np.ndarray, max_points: int = 350) -> list[float]:
     return [round(float(x), 3) for x in sorted_vals[idx]]
 
 
+def _factorize_column(
+    series: pd.Series, fill: str = "Unknown"
+) -> tuple[np.ndarray, list[str]]:
+    """Return compact integer codes and string labels without materializing N Python strings."""
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        codes = series.cat.codes.to_numpy(dtype=np.int32, copy=False)
+        cats = [str(c) for c in series.cat.categories]
+        if (codes < 0).any():
+            if fill in cats:
+                fill_idx = cats.index(fill)
+            else:
+                fill_idx = len(cats)
+                cats.append(fill)
+            codes = np.where(codes >= 0, codes, fill_idx)
+        return codes, cats
+    raw_codes, uniques = pd.factorize(series, sort=False)
+    cats = [str(u) for u in uniques]
+    codes = raw_codes.astype(np.int32, copy=False)
+    if (codes < 0).any():
+        if fill in cats:
+            fill_idx = cats.index(fill)
+        else:
+            fill_idx = len(cats)
+            cats.append(fill)
+        codes = np.where(codes >= 0, codes, fill_idx)
+    return codes, cats
+
+
 def _build_group_distributions(
     df: pd.DataFrame,
     group_col: str | None,
@@ -161,12 +189,34 @@ def _build_group_distributions(
 ) -> dict[str, Any] | None:
     if not group_col or group_col not in df.columns:
         return None
-    groups = as_str_series(df[group_col]).to_numpy()
-    unique_groups = sorted(set(groups.tolist()))
+    codes, cats = _factorize_column(df[group_col], fill="Unknown")
+    n_cats = len(cats)
+    if n_cats == 0:
+        return None
+
+    counts = np.bincount(codes, minlength=n_cats)
+    present_codes = [c for c in range(n_cats) if counts[c] > 0]
+    if not present_codes:
+        return None
+
     # Cap at 30 groups so giant cohorts don't bloat JSON
-    if len(unique_groups) > 30:
-        counts = pd.Series(groups).value_counts()
-        unique_groups = counts.head(30).index.tolist()
+    if len(present_codes) > 30:
+        present_codes.sort(key=lambda c: int(counts[c]), reverse=True)
+        selected_codes = present_codes[:30]
+    else:
+        selected_codes = sorted(present_codes, key=lambda c: cats[c])
+
+    unique_groups = [cats[c] for c in selected_codes]
+
+    # Single-pass O(N) partition of row indices by group code
+    order = np.argsort(codes, kind="mergesort")
+    ends = np.cumsum(counts)
+    starts = np.empty_like(ends)
+    starts[0] = 0
+    if n_cats > 1:
+        starts[1:] = ends[:-1]
+
+    group_indices = {cats[c]: order[starts[c] : ends[c]] for c in selected_codes}
 
     out: dict[str, Any] = {
         "group_col": group_col,
@@ -178,18 +228,27 @@ def _build_group_distributions(
             continue
         per_group = {}
         for g in unique_groups:
-            mask = groups == g
-            vals = arr[mask]
+            vals = arr[group_indices[g]]
             valid = vals[np.isfinite(vals)]
-            if valid.size == 0:
+            n_valid = valid.size
+            if n_valid == 0:
                 continue
-            q1, med, q3 = np.percentile(valid, [25, 50, 75])
+            # Sort once: compute quartiles AND evenly-spaced violin sample from sorted array
+            sorted_vals = np.sort(valid)
+            q1 = float(sorted_vals[int(0.25 * (n_valid - 1))])
+            med = float(sorted_vals[int(0.50 * (n_valid - 1))])
+            q3 = float(sorted_vals[int(0.75 * (n_valid - 1))])
+            if n_valid <= 300:
+                samples = np.round(sorted_vals.astype(np.float64), 3).tolist()
+            else:
+                idx = np.linspace(0, n_valid - 1, 300, dtype=int)
+                samples = np.round(sorted_vals[idx].astype(np.float64), 3).tolist()
             per_group[g] = {
-                "n": int(valid.size),
+                "n": int(n_valid),
                 "median": _safe_float(med),
                 "q1": _safe_float(q1),
                 "q3": _safe_float(q3),
-                "samples": _sample_values(valid, max_points=300),
+                "samples": samples,
             }
         if per_group:
             out["metrics"][m_key] = per_group
@@ -282,8 +341,35 @@ def _build_fov_summary(
     fov_col = cols.get("fov")
     if not fov_col or fov_col not in df.columns or coords is None:
         return None
-    if len(coords) != len(df):
+    n_total = len(df)
+    if len(coords) != n_total or n_total == 0:
         return None
+
+    fov_codes, fov_cats = _factorize_column(df[fov_col], fill="Unknown")
+    if slide_col and slide_col in df.columns:
+        slide_codes, slide_cats = _factorize_column(df[slide_col], fill="All")
+    else:
+        slide_codes = np.zeros(n_total, dtype=np.int32)
+        slide_cats = ["All"]
+
+    if sample_col and sample_col in df.columns:
+        sample_codes, sample_cats = _factorize_column(df[sample_col], fill="All")
+    else:
+        sample_codes = np.zeros(n_total, dtype=np.int32)
+        sample_cats = ["All"]
+
+    n_fov_cats = max(1, len(fov_cats))
+    pair_keys = slide_codes.astype(np.int64) * n_fov_cats + fov_codes.astype(np.int64)
+    order = np.argsort(pair_keys, kind="mergesort")
+    sorted_keys = pair_keys[order]
+    boundaries = np.flatnonzero(np.diff(sorted_keys)) + 1
+    starts = np.concatenate(([0], boundaries))
+    ends = np.concatenate((boundaries, [n_total]))
+
+    x_all = np.asarray(coords[:, 0], dtype=np.float64)[order]
+    y_all = np.asarray(coords[:, 1], dtype=np.float64)[order]
+    sample_ordered = sample_codes[order]
+    n_sample_cats = max(1, len(sample_cats))
 
     counts_col = cols.get("total_counts")
     genes_col = cols.get("n_genes")
@@ -291,41 +377,23 @@ def _build_fov_summary(
     neg_col = cols.get("negprobes")
     unassigned_col = cols.get("unassigned")
 
-    work = pd.DataFrame(
-        {
-            "fov": df[fov_col].astype(str).to_numpy(),
-            "slide": (
-                df[slide_col].astype(str).to_numpy()
-                if slide_col and slide_col in df.columns
-                else np.full(len(df), "All", dtype=object)
-            ),
-            "sample": (
-                df[sample_col].astype(str).to_numpy()
-                if sample_col and sample_col in df.columns
-                else np.full(len(df), "All", dtype=object)
-            ),
-            "x": coords[:, 0].astype(np.float64),
-            "y": coords[:, 1].astype(np.float64),
-        }
-    )
-    if counts_col:
-        work["counts"] = _to_numeric(df[counts_col])
-    if genes_col:
-        work["genes"] = _to_numeric(df[genes_col])
-    if area_col:
-        work["area"] = _to_numeric(df[area_col])
-    if neg_col:
-        work["neg"] = _to_numeric(df[neg_col])
-    if unassigned_col:
-        work["unassigned"] = _to_numeric(df[unassigned_col])
+    counts_all = _to_numeric(df[counts_col])[order] if counts_col else None
+    genes_all = _to_numeric(df[genes_col])[order] if genes_col else None
+    area_all = _to_numeric(df[area_col])[order] if area_col else None
+    neg_all = _to_numeric(df[neg_col])[order] if neg_col else None
+    unassigned_all = _to_numeric(df[unassigned_col])[order] if unassigned_col else None
 
     rows: list[dict[str, Any]] = []
-    for (slide_val, fov_val), grp in work.groupby(["slide", "fov"], sort=False):
-        n_cells = int(len(grp))
+    for s_idx, e_idx in zip(starts, ends):
+        n_cells = int(e_idx - s_idx)
         if n_cells == 0:
             continue
-        xs = grp["x"].to_numpy()
-        ys = grp["y"].to_numpy()
+        pkey = int(sorted_keys[s_idx])
+        s_code = pkey // n_fov_cats
+        f_code = pkey % n_fov_cats
+
+        xs = x_all[s_idx:e_idx]
+        ys = y_all[s_idx:e_idx]
         x_min, x_max = float(np.min(xs)), float(np.max(xs))
         y_min, y_max = float(np.min(ys)), float(np.max(ys))
         x_pad = max((x_max - x_min) * 0.05, 1e-6)
@@ -337,10 +405,14 @@ def _build_fov_summary(
             | (ys >= y_max - y_pad)
         )
 
+        mode_sample_code = int(
+            np.bincount(sample_ordered[s_idx:e_idx], minlength=n_sample_cats).argmax()
+        )
+
         row: dict[str, Any] = {
-            "slide": str(slide_val),
-            "fov": str(fov_val),
-            "sample": str(grp["sample"].mode().iloc[0]) if n_cells > 0 else "All",
+            "slide": slide_cats[s_code],
+            "fov": fov_cats[f_code],
+            "sample": sample_cats[mode_sample_code],
             "n_cells": n_cells,
             "x": round(float(np.mean(xs)), 2),
             "y": round(float(np.mean(ys)), 2),
@@ -350,25 +422,33 @@ def _build_fov_summary(
             "y_max": round(y_max, 2),
             "pct_approx_border": round(float(100.0 * np.mean(border_mask)), 2),
             "median_counts": (
-                _safe_float(np.nanmedian(grp["counts"]), 1) if "counts" in grp else None
+                _safe_float(np.nanmedian(counts_all[s_idx:e_idx]), 1)
+                if counts_all is not None
+                else None
             ),
             "median_genes": (
-                _safe_float(np.nanmedian(grp["genes"]), 1) if "genes" in grp else None
+                _safe_float(np.nanmedian(genes_all[s_idx:e_idx]), 1)
+                if genes_all is not None
+                else None
             ),
             "median_area": (
-                _safe_float(np.nanmedian(grp["area"]), 1) if "area" in grp else None
+                _safe_float(np.nanmedian(area_all[s_idx:e_idx]), 1)
+                if area_all is not None
+                else None
             ),
             "mean_negprobes": (
-                _safe_float(np.nanmean(grp["neg"]), 3) if "neg" in grp else None
+                _safe_float(np.nanmean(neg_all[s_idx:e_idx]), 3)
+                if neg_all is not None
+                else None
             ),
             "neg_rate_pct": (
-                _safe_float(100.0 * np.nanmean(grp["neg"] > 0), 2)
-                if "neg" in grp
+                _safe_float(100.0 * np.nanmean(neg_all[s_idx:e_idx] > 0), 2)
+                if neg_all is not None
                 else None
             ),
             "mean_unassigned": (
-                _safe_float(np.nanmean(grp["unassigned"]), 3)
-                if "unassigned" in grp
+                _safe_float(np.nanmean(unassigned_all[s_idx:e_idx]), 3)
+                if unassigned_all is not None
                 else None
             ),
             "neighbor_zscore": None,

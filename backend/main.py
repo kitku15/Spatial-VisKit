@@ -73,6 +73,7 @@ metadata_gzip_cache = TTLCache(maxsize=16, ttl=3600)
 genes_gzip_cache = TTLCache(maxsize=8, ttl=3600)
 obs_gzip_cache = TTLCache(maxsize=4, ttl=1800)
 locations_gzip_cache = TTLCache(maxsize=4, ttl=1800)
+expression_gzip_cache = TTLCache(maxsize=64, ttl=1800)
 
 
 def _json_gzip_response(gz_bytes: bytes, request: Request) -> Response:
@@ -702,7 +703,9 @@ def _slice_zarr_x_column(zarr_store, var_df, n_obs: int, gene_name: str):
             return {
                 gene_name: {
                     "i": indices[start:end].tolist(),
-                    "v": [round(float(v), 3) for v in data[start:end]],
+                    "v": np.round(
+                        np.asarray(data[start:end], dtype=np.float64), 3
+                    ).tolist(),
                 }
             }
         else:
@@ -715,7 +718,7 @@ def _slice_zarr_x_column(zarr_store, var_df, n_obs: int, gene_name: str):
             return {
                 gene_name: {
                     "i": non_zero.tolist(),
-                    "v": [round(float(v), 3) for v in col_data[non_zero]],
+                    "v": np.round(col_data[non_zero].astype(np.float64), 3).tolist(),
                 }
             }
 
@@ -725,7 +728,7 @@ def _slice_zarr_x_column(zarr_store, var_df, n_obs: int, gene_name: str):
         return {
             gene_name: {
                 "i": non_zero.tolist(),
-                "v": [round(float(v), 3) for v in col_data[non_zero]],
+                "v": np.round(col_data[non_zero].astype(np.float64), 3).tolist(),
             }
         }
 
@@ -735,9 +738,17 @@ def _slice_zarr_x_column(zarr_store, var_df, n_obs: int, gene_name: str):
 
 
 @app.get("/api/expression/{gene_name:path}")
-def get_expression(gene_name: str, data_url: str, source: str = "auto"):
+def get_expression(
+    request: Request, gene_name: str, data_url: str, source: str = "auto"
+):
+    cache_key = (data_url.rstrip("/"), source, gene_name)
+    cached = expression_gzip_cache.get(cache_key)
+    if cached is not None:
+        return _json_gzip_response(cached, request)
+
     store = _get_store(data_url)
     try:
+        payload = None
         # When explicitly requesting TF activity scores (e.g. from /tf Single-Cell Violin),
         # prefer the sibling TF Zarr store even if the TF symbol is also measured in the RNA panel.
         if (
@@ -747,26 +758,31 @@ def get_expression(gene_name: str, data_url: str, source: str = "auto"):
             and store.tf_var_df is not None
             and gene_name in store.tf_var_df.index
         ):
-            return _slice_zarr_x_column(
+            payload = _slice_zarr_x_column(
                 store.tf_zarr_store, store.tf_var_df, len(store.obs_df), gene_name
             )
-
-        if gene_name in store.var_df.index:
-            return _slice_zarr_x_column(
+        elif gene_name in store.var_df.index:
+            payload = _slice_zarr_x_column(
                 store.zarr_store, store.var_df, len(store.obs_df), gene_name
             )
-
-        if (
+        elif (
             store.ensure_tf_store()
             and store.tf_zarr_store is not None
             and store.tf_var_df is not None
             and gene_name in store.tf_var_df.index
         ):
-            return _slice_zarr_x_column(
+            payload = _slice_zarr_x_column(
                 store.tf_zarr_store, store.tf_var_df, len(store.obs_df), gene_name
             )
+        else:
+            raise HTTPException(status_code=404, detail="Gene not found.")
 
-        raise HTTPException(status_code=404, detail="Gene not found.")
+        gz_bytes = gzip.compress(
+            json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+            compresslevel=5,
+        )
+        expression_gzip_cache[cache_key] = gz_bytes
+        return _json_gzip_response(gz_bytes, request)
 
     except HTTPException:
         raise
