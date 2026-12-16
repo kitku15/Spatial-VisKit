@@ -14,6 +14,10 @@ import { resolveCategoryColor, hexToRgb } from "../../utils/colorUtils";
 import { useDataset } from "../../providers/viewerContext";
 import { useSelections } from "../../providers/selectionContext";
 import { useCompositionQuery } from "../../hooks/useDatasetQueries";
+import {
+  useSegmentationBudget,
+  SegmentationBudgetBanner,
+} from "../../hooks/useSegmentationBudget";
 
 const createPlotlyComponent =
   typeof factory === "function" ? factory : factory.default;
@@ -234,19 +238,49 @@ export default function VitessceViewer({
     ];
   }, [currentDataCounts, colorMap, hoveredSlice, clickedSlice]);
 
+  const baseHasSegmentations = datasetConfig?.has_segmentations ?? true;
+  const isAppliedFiltered =
+    appliedFilters.slide !== "All" || appliedFilters.sample !== "All";
+  const apiOrigin =
+    API_BASE_URL ||
+    (typeof window !== "undefined" ? window.location.origin : "");
+
+  const segmentationsFile = useMemo(() => {
+    if (!dataUrl || !appliedFilters.slide || !appliedFilters.sample) return "";
+    const fp = new URLSearchParams({
+      data_url: dataUrl,
+      slide: appliedFilters.slide,
+      sample: appliedFilters.sample,
+    });
+    if (configB64) fp.set("config_b64", configB64);
+    return appliedFilters.sample !== "All"
+      ? `${dataUrl}/aux_data/segmentations/segmentations_${appliedFilters.sample}.json`
+      : appliedFilters.slide !== "All"
+        ? `${apiOrigin}/api/vitessce/obs_segmentations.json?${fp.toString()}`
+        : `${dataUrl}/aux_data/segmentations/segmentations.json`;
+  }, [
+    dataUrl,
+    appliedFilters.slide,
+    appliedFilters.sample,
+    configB64,
+    apiOrigin,
+  ]);
+
+  const segBudget = useSegmentationBudget(segmentationsFile, {
+    enabled: Boolean(baseHasSegmentations && segmentationsFile),
+    nCells: datasetConfig?.n_cells || 0,
+    isUnfiltered: !isAppliedFiltered,
+  });
+  const usePolygons = baseHasSegmentations && segBudget.allowPolygons;
+
   const config = useMemo(() => {
     if (!dataUrl || !appliedFilters.slide || !appliedFilters.sample)
       return null;
+    if (baseHasSegmentations && segBudget.isChecking) return null;
 
-    const hasSegmentations = datasetConfig?.has_segmentations ?? true;
+    const hasSegmentations = usePolygons;
     const spatialEmbeddingKey = `obsm/${spatialKey}`;
-    const isFiltered =
-      appliedFilters.slide !== "All" || appliedFilters.sample !== "All";
-
-    // Vitessce loaders pass file URLs through `new URL(...)`, so always use an absolute URL.
-    const apiOrigin =
-      API_BASE_URL ||
-      (typeof window !== "undefined" ? window.location.origin : "");
+    const isFiltered = isAppliedFiltered;
 
     const filterParams = new URLSearchParams({
       data_url: dataUrl,
@@ -257,13 +291,6 @@ export default function VitessceViewer({
 
     const embParams = new URLSearchParams(filterParams);
     embParams.set("embedding", embedding);
-
-    const segmentationsFile =
-      appliedFilters.sample !== "All"
-        ? `${dataUrl}/aux_data/segmentations/segmentations_${appliedFilters.sample}.json`
-        : appliedFilters.slide !== "All"
-          ? `${apiOrigin}/api/vitessce/obs_segmentations.json?${filterParams.toString()}`
-          : `${dataUrl}/aux_data/segmentations/segmentations.json`;
 
     const obsSetColor = Object.keys(colorMap).map((label) => ({
       path: [appliedFilters.category, label],
@@ -443,6 +470,16 @@ export default function VitessceViewer({
               coordinationValues: { obsType: "cell" },
             },
       );
+    } else if (isFiltered) {
+      files.push({
+        fileType: "obsEmbedding.csv",
+        url: `${apiOrigin}/api/vitessce/obs_locations.csv?${filterParams.toString()}`,
+        options: {
+          obsIndex: "obs_id",
+          obsEmbedding: ["x", "y"],
+        },
+        coordinationValues: { obsType: "cell", embeddingType: "SPATIAL_VIEW" },
+      });
     }
 
     const layout = [
@@ -545,13 +582,18 @@ export default function VitessceViewer({
     dynamicAnnotations,
     extraObsSets,
     spatialKey,
-    datasetConfig?.has_segmentations,
     zarrUrl,
     dataUrl,
     configB64,
     showClusterLabels,
     filterUmap,
     globalUpdateSignal,
+    baseHasSegmentations,
+    isAppliedFiltered,
+    apiOrigin,
+    segmentationsFile,
+    segBudget.isChecking,
+    usePolygons,
   ]);
 
   return (
@@ -669,13 +711,23 @@ export default function VitessceViewer({
         </div>
       </div>
 
+      {baseHasSegmentations &&
+        segBudget.exceedsBudget &&
+        !segBudget.forceLoad && (
+          <SegmentationBudgetBanner
+            fileSizeMB={segBudget.fileSizeMB}
+            budgetMB={segBudget.budgetMB}
+            onForceLoad={segBudget.triggerForceLoad}
+            hint="Select a specific Sample for cell polygons"
+          />
+        )}
       <div
         ref={vitessceRef}
         className="flex-1 w-full h-full min-h-0 relative overflow-hidden"
       >
-        {appliedFilters.slide && compositionData ? (
+        {appliedFilters.slide && compositionData && config ? (
           <Vitessce
-            key={`vitessce-${n}-${r}-${appliedFilters.category}-${appliedFilters.slide}-${appliedFilters.sample}-${appliedFilters.slide !== "All" || appliedFilters.sample !== "All" ? (filterUmap ? "uf" : "ug") : "all"}`}
+            key={`vitessce-${n}-${r}-${appliedFilters.category}-${appliedFilters.slide}-${appliedFilters.sample}-${usePolygons ? "poly" : "pts"}-${appliedFilters.slide !== "All" || appliedFilters.sample !== "All" ? (filterUmap ? "uf" : "ug") : "all"}`}
             config={config}
             theme="light"
             onConfigChange={(nextCfg) => {

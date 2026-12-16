@@ -6,6 +6,10 @@ import { API_BASE_URL } from "../../config/config";
 import { resolveCategoryColor, hexToRgb } from "../../utils/colorUtils";
 import { useDataset } from "../../providers/viewerContext";
 import { useObsQuery, useGenesQuery } from "../../hooks/useDatasetQueries";
+import {
+  useSegmentationBudget,
+  SegmentationBudgetBanner,
+} from "../../hooks/useSegmentationBudget";
 
 export default function VitessceTF({
   viewMode,
@@ -90,15 +94,40 @@ export default function VitessceTF({
       .sort();
   }, [obsData, internalColName, activeCategory]);
 
+  const slideVal = selectedSlide || "All";
+  const sampleVal = selectedSample || "All";
+  const isFiltered = slideVal !== "All" || sampleVal !== "All";
+  const apiOrigin =
+    API_BASE_URL ||
+    (typeof window !== "undefined" ? window.location.origin : "");
+
+  const segmentationsFile = useMemo(() => {
+    if (!dataUrl) return "";
+    const fp = new URLSearchParams({
+      data_url: dataUrl,
+      slide: slideVal,
+      sample: sampleVal,
+    });
+    if (configB64) fp.set("config_b64", configB64);
+    return sampleVal !== "All"
+      ? `${dataUrl}/aux_data/segmentations/segmentations_${sampleVal}.json`
+      : slideVal !== "All"
+        ? `${apiOrigin}/api/vitessce/obs_segmentations.json?${fp.toString()}`
+        : `${dataUrl}/aux_data/segmentations/segmentations.json`;
+  }, [dataUrl, slideVal, sampleVal, configB64, apiOrigin]);
+
+  const wantsPolygons =
+    viewMode === "Spatial" && (datasetConfig?.has_segmentations ?? true);
+  const segBudget = useSegmentationBudget(segmentationsFile, {
+    enabled: wantsPolygons,
+    nCells: datasetConfig?.n_cells || 0,
+    isUnfiltered: !isFiltered,
+  });
+  const usePolygons = wantsPolygons && segBudget.allowPolygons;
+
   const config = useMemo(() => {
     if (!datasetConfig || !dataUrl || !obsData || !tfList) return null;
-
-    const slideVal = selectedSlide || "All";
-    const sampleVal = selectedSample || "All";
-    const isFiltered = slideVal !== "All" || sampleVal !== "All";
-    const apiOrigin =
-      API_BASE_URL ||
-      (typeof window !== "undefined" ? window.location.origin : "");
+    if (wantsPolygons && segBudget.isChecking) return null;
 
     const filterParams = new URLSearchParams({
       data_url: dataUrl,
@@ -109,13 +138,6 @@ export default function VitessceTF({
 
     const embParams = new URLSearchParams(filterParams);
     embParams.set("embedding", embedding);
-
-    const segmentationsFile =
-      sampleVal !== "All"
-        ? `${dataUrl}/aux_data/segmentations/segmentations_${sampleVal}.json`
-        : slideVal !== "All"
-          ? `${apiOrigin}/api/vitessce/obs_segmentations.json?${filterParams.toString()}`
-          : `${dataUrl}/aux_data/segmentations/segmentations.json`;
 
     const obsSetColor =
       clusterLabels.length > 0
@@ -220,11 +242,40 @@ export default function VitessceTF({
         options: sortedObsSets,
         coordinationValues: { obsType: "cell" },
       },
-      {
-        fileType: "obsSegmentations.json",
-        url: segmentationsFile,
-        coordinationValues: { obsType: "cell" },
-      },
+      ...(usePolygons
+        ? [
+            {
+              fileType: "obsSegmentations.json",
+              url: segmentationsFile,
+              coordinationValues: { obsType: "cell" },
+            },
+          ]
+        : viewMode === "Spatial"
+          ? [
+              isFiltered
+                ? {
+                    fileType: "obsEmbedding.csv",
+                    url: `${apiOrigin}/api/vitessce/obs_locations.csv?${filterParams.toString()}`,
+                    options: {
+                      obsIndex: "obs_id",
+                      obsEmbedding: ["x", "y"],
+                    },
+                    coordinationValues: {
+                      obsType: "cell",
+                      embeddingType: "spatial_view",
+                    },
+                  }
+                : {
+                    fileType: "obsEmbedding.anndata.zarr",
+                    url: `${zarrUrl}/`,
+                    options: { path: `obsm/${spatialKey}` },
+                    coordinationValues: {
+                      obsType: "cell",
+                      embeddingType: "spatial_view",
+                    },
+                  },
+            ]
+          : []),
       {
         fileType: "obsFeatureMatrix.anndata.zarr",
         url: `${tfZarrUrl}/`,
@@ -300,8 +351,9 @@ export default function VitessceTF({
       ...(isolateCluster && obsSetSelection ? { obsSetSelection: "OSS1" } : {}),
     };
 
-    const viewComponent = viewMode === "Spatial" ? "spatial" : "scatterplot";
-    const syncUid = `tf-${resolvedTf || "none"}-${isolateCluster ? selectedLabels.join(",") : "all"}`;
+    const viewComponent =
+      viewMode === "Spatial" && usePolygons ? "spatial" : "scatterplot";
+    const syncUid = `tf-${resolvedTf || "none"}-${usePolygons ? "poly" : "pts"}-${isolateCluster ? selectedLabels.join(",") : "all"}`;
 
     return {
       version: "1.0.15",
@@ -359,8 +411,6 @@ export default function VitessceTF({
     };
   }, [
     viewMode,
-    selectedSlide,
-    selectedSample,
     n,
     r,
     embedding,
@@ -382,6 +432,14 @@ export default function VitessceTF({
     syncedTf,
     syncedCluster,
     isolateCluster,
+    slideVal,
+    sampleVal,
+    isFiltered,
+    apiOrigin,
+    segmentationsFile,
+    wantsPolygons,
+    segBudget.isChecking,
+    usePolygons,
   ]);
 
   if (!config)
@@ -392,13 +450,23 @@ export default function VitessceTF({
     );
 
   return (
-    <div className="w-full h-full relative border border-borderLight rounded overflow-hidden bg-panel">
-      {/* Allow config.uid (syncUid) changes to update Vitessce featureSelection & obsSetSelection */}
-      <Vitessce
-        key={`vitessce-tf-${viewMode}-${selectedSlide}-${selectedSample}-${internalColName}`}
-        config={config}
-        theme="light"
-      />
+    <div className="w-full h-full relative border border-borderLight rounded overflow-hidden bg-panel flex flex-col">
+      {wantsPolygons && segBudget.exceedsBudget && !segBudget.forceLoad && (
+        <SegmentationBudgetBanner
+          fileSizeMB={segBudget.fileSizeMB}
+          budgetMB={segBudget.budgetMB}
+          onForceLoad={segBudget.triggerForceLoad}
+          hint="Select a specific Sample for cell polygons"
+        />
+      )}
+      <div className="flex-1 relative min-h-0">
+        {/* Allow config.uid (syncUid) changes to update Vitessce featureSelection & obsSetSelection */}
+        <Vitessce
+          key={`vitessce-tf-${viewMode}-${usePolygons ? "poly" : "pts"}-${selectedSlide}-${selectedSample}-${internalColName}`}
+          config={config}
+          theme="light"
+        />
+      </div>
     </div>
   );
 }

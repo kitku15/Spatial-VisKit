@@ -3,6 +3,10 @@
 import { useMemo } from "react";
 import { Vitessce } from "vitessce";
 import { useDataset } from "../../providers/viewerContext";
+import {
+  useSegmentationBudget,
+  SegmentationBudgetBanner,
+} from "../../hooks/useSegmentationBudget";
 
 const hexToRgb = (hex) => {
   const r = parseInt(hex.slice(1, 3), 16);
@@ -41,14 +45,27 @@ export default function VitessceCCC({
     return umapFallback || clean || "X_umap";
   }, [embedding, datasetConfig]);
 
+  const segmentationsFile = useMemo(() => {
+    if (!dataUrl) return "";
+    return selectedMicroenv === "All"
+      ? `${dataUrl}/aux_data/segmentations/segmentations.json`
+      : `${dataUrl}/aux_data/segmentations/segmentations_microenv_${selectedMicroenv}.json`;
+  }, [dataUrl, selectedMicroenv]);
+
+  const wantsPolygons =
+    viewMode !== "UMAP" && (datasetConfig?.has_segmentations ?? true);
+  const segBudget = useSegmentationBudget(segmentationsFile, {
+    enabled: wantsPolygons,
+    nCells: datasetConfig?.n_cells || 0,
+    isUnfiltered: selectedMicroenv === "All",
+  });
+  const usePolygons = wantsPolygons && segBudget.allowPolygons;
+
   const config = useMemo(() => {
     if (!datasetConfig || !dataUrl || !cellColorMap?.length) return null;
+    if (wantsPolygons && segBudget.isChecking) return null;
 
     const spatialEmbeddingKey = `obsm/${spatialKey}`;
-    const segmentationsFile =
-      selectedMicroenv === "All"
-        ? `${dataUrl}/aux_data/segmentations/segmentations.json`
-        : `${dataUrl}/aux_data/segmentations/segmentations_microenv_${selectedMicroenv}.json`;
 
     const cellTypeName = "Cell Annotation";
     const cellTypePath = `obs/${primaryAnnotation}`;
@@ -84,11 +101,25 @@ export default function VitessceCCC({
         options: { path: `obsm/${resolvedEmbedding}` },
         coordinationValues: { obsType: "cell", embeddingType: "UMAP" },
       },
-      {
-        fileType: "obsSegmentations.json",
-        url: segmentationsFile,
-        coordinationValues: { obsType: "cell" },
-      },
+      ...(usePolygons
+        ? [
+            {
+              fileType: "obsSegmentations.json",
+              url: segmentationsFile,
+              coordinationValues: { obsType: "cell" },
+            },
+          ]
+        : [
+            {
+              fileType: "obsEmbedding.anndata.zarr",
+              url: `${zarrUrl}/`,
+              options: { path: spatialEmbeddingKey },
+              coordinationValues: {
+                obsType: "cell",
+                embeddingType: "SPATIAL_VIEW",
+              },
+            },
+          ]),
     ];
 
     const obsSetsScopes = {
@@ -97,10 +128,19 @@ export default function VitessceCCC({
       obsColorEncoding: "OCE1",
     };
 
-    const spatialScopes = {
-      spatialSegmentationLayer: "SSL1",
-      ...obsSetsScopes,
-    };
+    const spatialScopes = usePolygons
+      ? {
+          spatialSegmentationLayer: "SSL1",
+          ...obsSetsScopes,
+        }
+      : {
+          embeddingType: "ET_SPATIAL",
+          embeddingObsRadiusMode: "RM1",
+          embeddingObsRadius: "R1",
+          ...obsSetsScopes,
+        };
+
+    const spatialComponent = usePolygons ? "spatial" : "scatterplot";
 
     const umapScopes = {
       embeddingType: "ET_UMAP",
@@ -143,13 +183,15 @@ export default function VitessceCCC({
                 props: { title: "UMAP" },
               },
               {
-                component: "spatial",
+                component: spatialComponent,
                 coordinationScopes: spatialScopes,
                 x: 5,
                 y: 0,
                 w: 4,
                 h: 12,
-                props: { title: "Spatial" },
+                props: {
+                  title: usePolygons ? "Spatial" : "Spatial (Centroids)",
+                },
               },
               {
                 component: "obsSets",
@@ -163,13 +205,15 @@ export default function VitessceCCC({
             ]
           : [
               {
-                component: "spatial",
+                component: spatialComponent,
                 coordinationScopes: spatialScopes,
                 x: 0,
                 y: 0,
                 w: 9,
                 h: 12,
-                props: { title: "Spatial" },
+                props: {
+                  title: usePolygons ? "Spatial" : "Spatial (Centroids)",
+                },
               },
               {
                 component: "obsSets",
@@ -186,12 +230,12 @@ export default function VitessceCCC({
 
     return {
       version: "1.0.15",
-      uid: `ccc-${selectedMicroenv}-${viewMode}-${resolvedEmbedding}-${validIsolated || "all"}-${colorSig}`,
+      uid: `ccc-${selectedMicroenv}-${viewMode}-${usePolygons ? "poly" : "pts"}-${resolvedEmbedding}-${validIsolated || "all"}-${colorSig}`,
       name: "CCC Spatial & UMAP Focus",
       initStrategy: "auto",
       datasets: [{ uid: "ccc-dataset", files }],
       coordinationSpace: {
-        embeddingType: { ET_UMAP: "UMAP" },
+        embeddingType: { ET_UMAP: "UMAP", ET_SPATIAL: "SPATIAL_VIEW" },
         embeddingObsRadiusMode: { RM1: "manual" },
         embeddingObsRadius: { R1: dotSize },
         obsSetColor: { OSC1: obsSetColor },
@@ -222,18 +266,32 @@ export default function VitessceCCC({
     primaryAnnotation,
     dataUrl,
     zarrUrl,
+    segmentationsFile,
+    wantsPolygons,
+    segBudget.isChecking,
+    usePolygons,
   ]);
 
   if (!config)
     return <div className="p-4 text-textMuted">Loading visualization...</div>;
 
   return (
-    <div className="w-full h-full relative border border-borderLight rounded overflow-hidden shadow-inner bg-panel">
-      <Vitessce
-        key={`vitessce-ccc-${n}-${r}-${selectedMicroenv}-${viewMode}-${resolvedEmbedding}`}
-        config={config}
-        theme="light"
-      />
+    <div className="w-full h-full relative border border-borderLight rounded overflow-hidden shadow-inner bg-panel flex flex-col">
+      {wantsPolygons && segBudget.exceedsBudget && !segBudget.forceLoad && (
+        <SegmentationBudgetBanner
+          fileSizeMB={segBudget.fileSizeMB}
+          budgetMB={segBudget.budgetMB}
+          onForceLoad={segBudget.triggerForceLoad}
+          hint="Select a specific Microenvironment for cell polygons"
+        />
+      )}
+      <div className="flex-1 relative min-h-0">
+        <Vitessce
+          key={`vitessce-ccc-${n}-${r}-${selectedMicroenv}-${viewMode}-${usePolygons ? "poly" : "pts"}-${resolvedEmbedding}`}
+          config={config}
+          theme="light"
+        />
+      </div>
     </div>
   );
 }

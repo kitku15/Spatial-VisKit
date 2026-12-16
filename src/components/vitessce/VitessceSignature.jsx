@@ -5,6 +5,10 @@ import { Vitessce } from "vitessce";
 import { API_BASE_URL } from "../../config/config";
 import { useDataset } from "../../providers/viewerContext";
 import { useGenesQuery } from "../../hooks/useDatasetQueries";
+import {
+  useSegmentationBudget,
+  SegmentationBudgetBanner,
+} from "../../hooks/useSegmentationBudget";
 
 export default function VitessceSignature({
   viewMode,
@@ -32,15 +36,40 @@ export default function VitessceSignature({
     [datasetConfig],
   );
 
+  const slideVal = selectedSlide || "All";
+  const sampleVal = selectedSample || "All";
+  const isFiltered = slideVal !== "All" || sampleVal !== "All";
+  const apiOrigin =
+    API_BASE_URL ||
+    (typeof window !== "undefined" ? window.location.origin : "");
+
+  const segmentationsFile = useMemo(() => {
+    if (!dataUrl) return "";
+    const fp = new URLSearchParams({
+      data_url: dataUrl,
+      slide: slideVal,
+      sample: sampleVal,
+    });
+    if (configB64) fp.set("config_b64", configB64);
+    return sampleVal !== "All"
+      ? `${dataUrl}/aux_data/segmentations/segmentations_${sampleVal}.json`
+      : slideVal !== "All"
+        ? `${apiOrigin}/api/vitessce/obs_segmentations.json?${fp.toString()}`
+        : `${dataUrl}/aux_data/segmentations/segmentations.json`;
+  }, [dataUrl, slideVal, sampleVal, configB64, apiOrigin]);
+
+  const wantsPolygons =
+    viewMode === "Spatial" && (datasetConfig?.has_segmentations ?? true);
+  const segBudget = useSegmentationBudget(segmentationsFile, {
+    enabled: wantsPolygons,
+    nCells: datasetConfig?.n_cells || 0,
+    isUnfiltered: !isFiltered,
+  });
+  const usePolygons = wantsPolygons && segBudget.allowPolygons;
+
   const config = useMemo(() => {
     if (!datasetConfig || !dataUrl || !overlayFeature?.value) return null;
-
-    const slideVal = selectedSlide || "All";
-    const sampleVal = selectedSample || "All";
-    const isFiltered = slideVal !== "All" || sampleVal !== "All";
-    const apiOrigin =
-      API_BASE_URL ||
-      (typeof window !== "undefined" ? window.location.origin : "");
+    if (wantsPolygons && segBudget.isChecking) return null;
 
     const filterParams = new URLSearchParams({
       data_url: dataUrl,
@@ -51,13 +80,6 @@ export default function VitessceSignature({
 
     const embParams = new URLSearchParams(filterParams);
     embParams.set("embedding", embedding);
-
-    const segmentationsFile =
-      sampleVal !== "All"
-        ? `${dataUrl}/aux_data/segmentations/segmentations_${sampleVal}.json`
-        : slideVal !== "All"
-          ? `${apiOrigin}/api/vitessce/obs_segmentations.json?${filterParams.toString()}`
-          : `${dataUrl}/aux_data/segmentations/segmentations.json`;
 
     const coordinationSpace = {
       embeddingType: {
@@ -130,11 +152,40 @@ export default function VitessceSignature({
               embeddingType: "current_view",
             },
           },
-      {
-        fileType: "obsSegmentations.json",
-        url: segmentationsFile,
-        coordinationValues: { obsType: "cell" },
-      },
+      ...(usePolygons
+        ? [
+            {
+              fileType: "obsSegmentations.json",
+              url: segmentationsFile,
+              coordinationValues: { obsType: "cell" },
+            },
+          ]
+        : viewMode === "Spatial"
+          ? [
+              isFiltered
+                ? {
+                    fileType: "obsEmbedding.csv",
+                    url: `${apiOrigin}/api/vitessce/obs_locations.csv?${filterParams.toString()}`,
+                    options: {
+                      obsIndex: "obs_id",
+                      obsEmbedding: ["x", "y"],
+                    },
+                    coordinationValues: {
+                      obsType: "cell",
+                      embeddingType: "spatial_view",
+                    },
+                  }
+                : {
+                    fileType: "obsEmbedding.anndata.zarr",
+                    url: `${zarrUrl}/`,
+                    options: { path: `obsm/${spatialKey}` },
+                    coordinationValues: {
+                      obsType: "cell",
+                      embeddingType: "spatial_view",
+                    },
+                  },
+            ]
+          : []),
       overlayFeature.type === "signature" &&
       !geneNameSet.has(overlayFeature.value) &&
       obsColSet.has(overlayFeature.value)
@@ -168,7 +219,7 @@ export default function VitessceSignature({
         h: 12,
         props: { title: "UMAP" },
       });
-    } else {
+    } else if (usePolygons) {
       layout.push({
         component: "spatial",
         coordinationScopes: sharedScopes,
@@ -187,6 +238,16 @@ export default function VitessceSignature({
         h: 12,
         props: { title: "Layers" },
       });
+    } else {
+      layout.push({
+        component: "scatterplot",
+        coordinationScopes: sharedScopes,
+        x: 0,
+        y: 0,
+        w: 12,
+        h: 12,
+        props: { title: "Spatial (Centroids)" },
+      });
     }
 
     return {
@@ -199,8 +260,14 @@ export default function VitessceSignature({
     };
   }, [
     viewMode,
-    selectedSlide,
-    selectedSample,
+    slideVal,
+    sampleVal,
+    isFiltered,
+    apiOrigin,
+    segmentationsFile,
+    wantsPolygons,
+    segBudget.isChecking,
+    usePolygons,
     embedding,
     spatialKey,
     dataUrl,
@@ -222,13 +289,23 @@ export default function VitessceSignature({
   }
 
   return (
-    <div className="w-full h-full relative border border-borderLight rounded overflow-hidden bg-panel">
-      {/* The Key prop forces a clean Vitessce reboot when swapping from Signatures (obs) to Genes (X) */}
-      <Vitessce
-        key={`vitessce-sig-${viewMode}-${selectedSlide}-${selectedSample}-${overlayFeature.type}-${overlayFeature.value}`}
-        config={config}
-        theme="light"
-      />
+    <div className="w-full h-full relative border border-borderLight rounded overflow-hidden bg-panel flex flex-col">
+      {wantsPolygons && segBudget.exceedsBudget && !segBudget.forceLoad && (
+        <SegmentationBudgetBanner
+          fileSizeMB={segBudget.fileSizeMB}
+          budgetMB={segBudget.budgetMB}
+          onForceLoad={segBudget.triggerForceLoad}
+          hint="Select a specific Sample for cell polygons"
+        />
+      )}
+      <div className="flex-1 relative min-h-0">
+        {/* The Key prop forces a clean Vitessce reboot when swapping from Signatures (obs) to Genes (X) */}
+        <Vitessce
+          key={`vitessce-sig-${viewMode}-${usePolygons ? "poly" : "pts"}-${selectedSlide}-${selectedSample}-${overlayFeature.type}-${overlayFeature.value}`}
+          config={config}
+          theme="light"
+        />
+      </div>
     </div>
   );
 }
