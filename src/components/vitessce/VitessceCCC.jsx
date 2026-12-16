@@ -1,6 +1,12 @@
+"use client";
+
 import { useMemo } from "react";
 import { Vitessce } from "vitessce";
-import { API_BASE_URL, DATA_DIR } from "../../config/config";
+import { useDataset } from "../../providers/viewerContext";
+import {
+  useSegmentationBudget,
+  SegmentationBudgetBanner,
+} from "../../hooks/useSegmentationBudget";
 
 const hexToRgb = (hex) => {
   const r = parseInt(hex.slice(1, 3), 16);
@@ -12,23 +18,54 @@ const hexToRgb = (hex) => {
 export default function VitessceCCC({
   n,
   r,
+  embedding = "",
+  viewMode = "Spatial",
   selectedMicroenv,
   cellColorMap,
+  isolatedCluster = null,
   datasetConfig,
 }) {
   const spatialKey = datasetConfig?.spatial_key || "global";
+  const dotSize = datasetConfig?.vitessce_dot_size || 2;
   const primaryAnnotation =
     datasetConfig?.primary_annotation || "Final_Annotation";
-  const zarrDir = `data/${datasetConfig?.zarr_filename}`;
+  const { dataUrl } = useDataset();
+  const zarrUrl = `${dataUrl}/${datasetConfig?.zarr_filename}`;
+
+  // Resolve a valid UMAP/embedding key from obsm_keys so datasets without plain obsm/X_umap work
+  const resolvedEmbedding = useMemo(() => {
+    const clean = embedding ? embedding.replace(/^obsm\//, "") : "";
+    const obsmKeys = datasetConfig?.obsm_keys || [];
+    if (clean && (obsmKeys.length === 0 || obsmKeys.includes(clean))) {
+      return clean;
+    }
+    const umapFallback = obsmKeys.find((k) =>
+      String(k).toLowerCase().includes("umap"),
+    );
+    return umapFallback || clean || "X_umap";
+  }, [embedding, datasetConfig]);
+
+  const segmentationsFile = useMemo(() => {
+    if (!dataUrl) return "";
+    return selectedMicroenv === "All"
+      ? `${dataUrl}/aux_data/segmentations/segmentations.json`
+      : `${dataUrl}/aux_data/segmentations/segmentations_microenv_${selectedMicroenv}.json`;
+  }, [dataUrl, selectedMicroenv]);
+
+  const wantsPolygons =
+    viewMode !== "UMAP" && (datasetConfig?.has_segmentations ?? true);
+  const segBudget = useSegmentationBudget(segmentationsFile, {
+    enabled: wantsPolygons,
+    nCells: datasetConfig?.n_cells || 0,
+    isUnfiltered: selectedMicroenv === "All",
+  });
+  const usePolygons = wantsPolygons && segBudget.allowPolygons;
 
   const config = useMemo(() => {
-    if (!datasetConfig) return null;
+    if (!datasetConfig || !dataUrl || !cellColorMap?.length) return null;
+    if (wantsPolygons && segBudget.isChecking) return null;
 
     const spatialEmbeddingKey = `obsm/${spatialKey}`;
-    const segmentationsFile =
-      selectedMicroenv === "All"
-        ? `${DATA_DIR}/segmentations/segmentations.json`
-        : `${DATA_DIR}/segmentations/segmentations_microenv_${selectedMicroenv}.json`;
 
     const cellTypeName = "Cell Annotation";
     const cellTypePath = `obs/${primaryAnnotation}`;
@@ -37,108 +74,224 @@ export default function VitessceCCC({
       path: [cellTypeName, c.name],
       color: hexToRgb(c.color),
     }));
-    const obsSetSelection = cellColorMap.map((c) => [cellTypeName, c.name]);
+    const validIsolated =
+      isolatedCluster && cellColorMap.some((c) => c.name === isolatedCluster)
+        ? isolatedCluster
+        : null;
+    const obsSetSelection = validIsolated
+      ? [[cellTypeName, validIsolated]]
+      : cellColorMap.map((c) => [cellTypeName, c.name]);
 
     const files = [
       {
-        fileType: "anndata-cells.zarr",
-        url: `${API_BASE_URL}/${zarrDir}/`,
-        options: {
-          mappings: {
-            spatial_view: { key: spatialEmbeddingKey, dims: [0, 1] },
-          },
-        },
-        coordinationValues: { obsType: "cell" },
-      },
-      {
         fileType: "obsSets.anndata.zarr",
-        url: `${API_BASE_URL}/${zarrDir}/`,
-        options: [
-          { name: cellTypeName, path: cellTypePath },
-          { name: "Microenvironment", path: "obs/spatial_microenvironment" },
-        ],
+        url: `${zarrUrl}/`,
+        options: [{ name: cellTypeName, path: cellTypePath }],
         coordinationValues: { obsType: "cell" },
       },
       {
         fileType: "obsLocations.anndata.zarr",
-        url: `${API_BASE_URL}/${zarrDir}/`,
+        url: `${zarrUrl}/`,
         options: { path: spatialEmbeddingKey },
         coordinationValues: { obsType: "cell" },
       },
       {
-        fileType: "obsSegmentations.json",
-        url: `${API_BASE_URL}/${segmentationsFile}`,
-        coordinationValues: { obsType: "cell" },
+        fileType: "obsEmbedding.anndata.zarr",
+        url: `${zarrUrl}/`,
+        options: { path: `obsm/${resolvedEmbedding}` },
+        coordinationValues: { obsType: "cell", embeddingType: "UMAP" },
       },
+      ...(usePolygons
+        ? [
+            {
+              fileType: "obsSegmentations.json",
+              url: segmentationsFile,
+              coordinationValues: { obsType: "cell" },
+            },
+          ]
+        : [
+            {
+              fileType: "obsEmbedding.anndata.zarr",
+              url: `${zarrUrl}/`,
+              options: { path: spatialEmbeddingKey },
+              coordinationValues: {
+                obsType: "cell",
+                embeddingType: "SPATIAL_VIEW",
+              },
+            },
+          ]),
     ];
 
-    const spatialScopes = {
-      spatialPointLayer: "SPL1",
-      spatialSegmentationLayer: "SSL1",
+    const obsSetsScopes = {
       obsSetColor: "OSC1",
       obsSetSelection: "OSS1",
       obsColorEncoding: "OCE1",
     };
 
+    const spatialScopes = usePolygons
+      ? {
+          spatialSegmentationLayer: "SSL1",
+          ...obsSetsScopes,
+        }
+      : {
+          embeddingType: "ET_SPATIAL",
+          embeddingObsRadiusMode: "RM1",
+          embeddingObsRadius: "R1",
+          ...obsSetsScopes,
+        };
+
+    const spatialComponent = usePolygons ? "spatial" : "scatterplot";
+
+    const umapScopes = {
+      embeddingType: "ET_UMAP",
+      embeddingObsRadiusMode: "RM1",
+      embeddingObsRadius: "R1",
+      ...obsSetsScopes,
+    };
+
+    const layout =
+      viewMode === "UMAP"
+        ? [
+            {
+              component: "scatterplot",
+              coordinationScopes: umapScopes,
+              x: 0,
+              y: 0,
+              w: 9,
+              h: 12,
+              props: { title: "UMAP" },
+            },
+            {
+              component: "obsSets",
+              coordinationScopes: obsSetsScopes,
+              x: 9,
+              y: 0,
+              w: 3,
+              h: 12,
+              props: { title: "Clusters" },
+            },
+          ]
+        : viewMode === "Both"
+          ? [
+              {
+                component: "scatterplot",
+                coordinationScopes: umapScopes,
+                x: 0,
+                y: 0,
+                w: 5,
+                h: 12,
+                props: { title: "UMAP" },
+              },
+              {
+                component: spatialComponent,
+                coordinationScopes: spatialScopes,
+                x: 5,
+                y: 0,
+                w: 4,
+                h: 12,
+                props: {
+                  title: usePolygons ? "Spatial" : "Spatial (Centroids)",
+                },
+              },
+              {
+                component: "obsSets",
+                coordinationScopes: obsSetsScopes,
+                x: 9,
+                y: 0,
+                w: 3,
+                h: 12,
+                props: { title: "Clusters" },
+              },
+            ]
+          : [
+              {
+                component: spatialComponent,
+                coordinationScopes: spatialScopes,
+                x: 0,
+                y: 0,
+                w: 9,
+                h: 12,
+                props: {
+                  title: usePolygons ? "Spatial" : "Spatial (Centroids)",
+                },
+              },
+              {
+                component: "obsSets",
+                coordinationScopes: obsSetsScopes,
+                x: 9,
+                y: 0,
+                w: 3,
+                h: 12,
+                props: { title: "Clusters" },
+              },
+            ];
+
+    const colorSig = cellColorMap.map((c) => `${c.name}:${c.color}`).join("|");
+
     return {
       version: "1.0.15",
-      name: "CCC Spatial Focus",
+      uid: `ccc-${selectedMicroenv}-${viewMode}-${usePolygons ? "poly" : "pts"}-${resolvedEmbedding}-${validIsolated || "all"}-${colorSig}`,
+      name: "CCC Spatial & UMAP Focus",
       initStrategy: "auto",
       datasets: [{ uid: "ccc-dataset", files }],
       coordinationSpace: {
-        embeddingType: { ET1: "spatial_view" },
+        embeddingType: { ET_UMAP: "UMAP", ET_SPATIAL: "SPATIAL_VIEW" },
+        embeddingObsRadiusMode: { RM1: "manual" },
+        embeddingObsRadius: { R1: dotSize },
         obsSetColor: { OSC1: obsSetColor },
         obsSetSelection: {
           OSS1: obsSetSelection.length > 0 ? obsSetSelection : null,
         },
-        spatialPointLayer: { SPL1: { visible: true, opacity: 0, radius: 0 } },
         spatialSegmentationLayer: {
           SSL1: {
-            opacity: 0.5,
+            opacity: 0.9,
             radius: 1,
             visible: true,
-            stroked: true,
-            strokedColor: [100, 100, 100],
+            stroked: false,
           },
-        },
-        obsSetFilter: {
-          OSF1:
-            selectedMicroenv !== "All"
-              ? [["Microenvironment", selectedMicroenv]]
-              : null,
         },
         obsColorEncoding: { OCE1: "cellSetSelection" },
       },
-      layout: [
-        {
-          component: "spatial",
-          coordinationScopes: { ...spatialScopes, obsSetFilter: "OSF1" },
-          x: 0,
-          y: 0,
-          w: 12,
-          h: 12,
-        },
-      ],
+      layout,
     };
   }, [
     selectedMicroenv,
     cellColorMap,
     datasetConfig,
     spatialKey,
+    dotSize,
+    resolvedEmbedding,
+    isolatedCluster,
+    viewMode,
     primaryAnnotation,
-    zarrDir,
+    dataUrl,
+    zarrUrl,
+    segmentationsFile,
+    wantsPolygons,
+    segBudget.isChecking,
+    usePolygons,
   ]);
 
   if (!config)
     return <div className="p-4 text-textMuted">Loading visualization...</div>;
 
   return (
-    <div className="w-full h-full relative border border-borderLight rounded overflow-hidden shadow-inner bg-panel">
-      <Vitessce
-        key={`vitessce-ccc-${n}-${r}-${selectedMicroenv}`}
-        config={config}
-        theme="light"
-      />
+    <div className="w-full h-full relative border border-borderLight rounded overflow-hidden shadow-inner bg-panel flex flex-col">
+      {wantsPolygons && segBudget.exceedsBudget && !segBudget.forceLoad && (
+        <SegmentationBudgetBanner
+          fileSizeMB={segBudget.fileSizeMB}
+          budgetMB={segBudget.budgetMB}
+          onForceLoad={segBudget.triggerForceLoad}
+          hint="Select a specific Microenvironment for cell polygons"
+        />
+      )}
+      <div className="flex-1 relative min-h-0">
+        <Vitessce
+          key={`vitessce-ccc-${n}-${r}-${selectedMicroenv}-${viewMode}-${usePolygons ? "poly" : "pts"}-${resolvedEmbedding}`}
+          config={config}
+          theme="light"
+        />
+      </div>
     </div>
   );
 }

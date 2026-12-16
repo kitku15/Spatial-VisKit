@@ -1,11 +1,23 @@
+"use client";
+
 import { useEffect } from "react";
-import { NavLink } from "react-router-dom";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { APP_MODE, PROJECT_TITLE } from "../../config/config";
+import { useCohorts } from "../../providers/cohortContext";
+import { useSelections } from "../../providers/selectionContext";
 
 const exploreLinks = [
-  { to: "/interactive", label: "Interactive Explorer" },
+  {
+    to: "/interactive",
+    label: "Interactive Explorer",
+  },
+  { to: "/compare", label: "Cohort & ROI Compare" },
   { to: "/annotation", label: "Cell Type Annotation" },
-  { to: "/composition", label: "Composition Analysis" },
+  {
+    to: "/composition",
+    label: "Composition Analysis",
+  },
   { to: "/multiplex", label: "Multiplex Overlay" },
   { to: "/export", label: "Data Export & Filtering" },
 ];
@@ -13,14 +25,41 @@ const exploreLinks = [
 const analysisLinks = [
   { to: "/qc", label: "Quality Control" },
   { to: "/stats", label: "Spatial Statistics" },
-  { to: "/tf", label: "Transcription Factor Enrichment" },
+  {
+    to: "/tf",
+    label: "Transcription Factor Enrichment",
+  },
+  {
+    to: "/signatures",
+    label: "Gene Signature Scoring",
+  },
   { to: "/ccc", label: "Cell-Cell Communication" },
   { to: "/spatial-ccc", label: "Spatial CCC" },
-  { to: "/de-analysis", label: "Cell Type DE Analysis" },
-  { to: "/conditions-de", label: "Conditions DE Analysis" },
+  {
+    to: "/de-analysis",
+    label: "Cell Type DE Analysis",
+  },
+  {
+    to: "/conditions-de",
+    label: "Conditions DE Analysis",
+  },
   { to: "/gsea", label: "GSEA" },
-  { to: "/conditions-causal", label: "Conditions CCC" },
+  {
+    to: "/conditions-causal",
+    label: "Conditions CCC",
+  },
 ];
+
+// Drop-in replacement for react-router's NavLink (className receives isActive).
+function NavLink({ to, className, children }) {
+  const pathname = usePathname();
+  const isActive = pathname === to.split("?")[0];
+  return (
+    <Link href={to} className={className({ isActive })}>
+      {children}
+    </Link>
+  );
+}
 
 export default function Layout({
   children,
@@ -39,6 +78,16 @@ export default function Layout({
   needsUpdate,
 }) {
   const isFullMode = APP_MODE === "full";
+  const { cohorts, setIsDrawerOpen } = useCohorts();
+  const { selections } = useSelections();
+  const savedSelIds = new Set(
+    cohorts.map((c) => c.sourceSelectionId).filter(Boolean),
+  );
+  const unsavedLassoCount = selections.filter(
+    (s) => !savedSelIds.has(s.id) && s.cellIds?.length > 0,
+  ).length;
+  // Keep the ?data=&config=... query on every internal link.
+  const search = window.location.search;
 
   const navItemBase =
     "block w-full text-left px-4 py-2 text-sm transition-colors border-l-4 ";
@@ -69,11 +118,28 @@ export default function Layout({
           ☰
         </button>
         <span>{PROJECT_TITLE}</span>
-        {!isFullMode && (
-          <span className="ml-auto text-sm font-bold bg-primary px-3 py-1 rounded">
-            Lite Mode
-          </span>
-        )}
+        <div className="ml-auto flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setIsDrawerOpen(true)}
+            className={`text-sm font-bold px-3 py-1.5 rounded border transition-colors cursor-pointer flex items-center gap-2 ${
+              unsavedLassoCount > 0
+                ? "bg-warning text-textInverse border-warning-dark shadow-sm"
+                : "bg-primary/90 hover:bg-primary text-textInverse border-white/25"
+            }`}
+            title="Manage saved cohorts and lasso ROIs"
+          >
+            <span>
+              Cohorts ({cohorts.length})
+              {unsavedLassoCount > 0 ? ` • +${unsavedLassoCount} Lasso` : ""}
+            </span>
+          </button>
+          {!isFullMode && (
+            <span className="text-sm font-bold bg-primary px-3 py-1 rounded">
+              Lite Mode
+            </span>
+          )}
+        </div>
       </header>
 
       <main className="flex-1 overflow-hidden flex">
@@ -84,7 +150,7 @@ export default function Layout({
         >
           <div className="p-4 bg-borderLight flex justify-center border-b border-borderMain shrink-0">
             <img
-              src="/assets/logo_hor.svg"
+              src="/logo_hor.svg"
               alt="Project Logo"
               className="h-10 w-auto"
             />
@@ -99,7 +165,7 @@ export default function Layout({
                 {exploreLinks.map((link) => (
                   <NavLink
                     key={link.to}
-                    to={link.to}
+                    to={`${link.to}${search}`}
                     className={({ isActive }) =>
                       isActive ? activeNav : inactiveNav
                     }
@@ -121,7 +187,7 @@ export default function Layout({
                       <div
                         key={link.to}
                         className={disabledNav}
-                        title="Requires Full Pipeline Output"
+                        title="Available in Full mode"
                       >
                         {link.label}
                         <span className="text-[10px] bg-borderMain text-textInverse px-1.5 py-0.5 rounded font-bold tracking-wide">
@@ -133,7 +199,7 @@ export default function Layout({
                   return (
                     <NavLink
                       key={link.to}
-                      to={link.to}
+                      to={`${link.to}${search}`}
                       className={({ isActive }) =>
                         isActive ? activeNav : inactiveNav
                       }
@@ -157,7 +223,7 @@ export default function Layout({
                     Colors
                   </label>
                   <NavLink
-                    to="/colors"
+                    to={`/colors${search}`}
                     className={({ isActive }) =>
                       isActive
                         ? "bg-primary-light text-primary-dark border border-primary px-3 py-2 rounded text-sm font-bold text-center shadow-sm"

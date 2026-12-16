@@ -1,13 +1,27 @@
 // ./src/config.js
 
 // =========================================================
-// THESE ARE CONTROLLED BY YOUR ROOT .env FILE
+// THESE ARE CONTROLLED BY URL PARAMS OR FALLBACK TO .env
 // =========================================================
-export const APP_MODE = import.meta.env.VITE_APP_MODE || "full";
-export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+const urlParams = new URLSearchParams(window.location.search);
+
+export const APP_MODE =
+  urlParams.get("mode") ||
+  sessionStorage.getItem("byod_mode") ||
+  process.env.NEXT_PUBLIC_APP_MODE ||
+  "full";
+
 export const PROJECT_TITLE =
-  import.meta.env.VITE_PROJECT_TITLE || "Spatial Transcriptomics Explorer";
+  urlParams.get("title") ||
+  sessionStorage.getItem("byod_title") ||
+  process.env.NEXT_PUBLIC_PROJECT_TITLE ||
+  "Spatial Transcriptomics Explorer";
+
+// Default to "" (same-origin /api/* proxied via next.config.mjs rewrites).
+// Set NEXT_PUBLIC_API_BASE_URL only if deploying the frontend & backend on separate origins.
+export const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_BASE_URL || ""
+).replace(/\/$/, "");
 
 // =========================================================
 // PIPELINE CONVENTIONS (Do not change)
@@ -81,21 +95,25 @@ export const defaultCategoryPalette = [
 ];
 
 export const channelColorMap = {
+  Cyan: [0, 255, 255],
+  Magenta: [255, 0, 255],
+  Yellow: [255, 255, 0],
+  Orange: [255, 140, 0],
+  White: [255, 255, 255],
+  Blue: [0, 150, 255],
   Red: [255, 0, 0],
   Green: [0, 255, 0],
-  Blue: [0, 150, 255],
-  Magenta: [255, 0, 255],
-  Cyan: [0, 255, 255],
-  Yellow: [255, 255, 0],
 };
 
 export const defaultChannelColorNames = [
+  "Cyan",
+  "Magenta",
+  "Yellow",
+  "Orange",
+  "White",
+  "Blue",
   "Red",
   "Green",
-  "Blue",
-  "Magenta",
-  "Cyan",
-  "Yellow",
 ];
 
 export const largeColorPalette = [
