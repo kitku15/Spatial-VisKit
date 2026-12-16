@@ -4,12 +4,13 @@ export const dynamic = "force-dynamic";
 // Reading BACKEND_INTERNAL_URL at request time (instead of build-time rewrites)
 // lets the same Docker image target http://127.0.0.1:8000 locally and
 // http://backend:8000 inside Docker Compose without rebuilding.
-async function proxyToBackend(request, { params }) {
+async function proxyToBackend(request, context) {
   const backendBase = (
     process.env.BACKEND_INTERNAL_URL || "http://127.0.0.1:8000"
   ).replace(/\/$/, "");
 
-  const subPath = (params?.path || []).join("/");
+  const resolvedParams = await context.params;
+  const subPath = (resolvedParams?.path || []).join("/");
   const search = request.nextUrl.search || "";
   const targetUrl = `${backendBase}/api/${subPath}${search}`;
 

@@ -37,11 +37,19 @@ const nextConfig = {
     "@luma.gl/constants",
   ],
 
+  // Stub Vitessce v4's optional R3F/XR peer dependencies (only referenced by
+  // Vitessce's unused 3D/XR chunks) so Turbopack builds cleanly without pulling
+  // in @react-three/* alongside vanilla `three`.
+  turbopack: {
+    resolveAlias: {
+      "@react-three/fiber": "./src/utils/emptyModule.js",
+      "@react-three/drei": "./src/utils/emptyModule.js",
+      "@react-three/xr": "./src/utils/emptyModule.js",
+    },
+  },
+
   // API proxying to BACKEND_INTERNAL_URL is handled at runtime by
   // src/app/api/[...path]/route.js so the same image works locally and in Docker.
-
-  // Linting runs via `npm run lint` (flat ESLint config), not `next build`.
-  eslint: { ignoreDuringBuilds: true },
 };
 
 export default nextConfig;
