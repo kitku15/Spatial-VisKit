@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../components/ui/PlotlyChart";
 import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
 import InsightSpatialAndMarkers from "../components/annotation/InsightSpatialAndMarkers";
@@ -18,9 +17,6 @@ import {
 } from "../hooks/useDatasetQueries";
 import { computePairMetrics } from "../utils/annotationMetrics";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 const hexToRgba = (hex, alpha) => {
   if (!hex || !hex.startsWith("#") || hex.length < 7) {

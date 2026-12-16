@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback } from "react";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../components/ui/PlotlyChart";
 import { themeColors, largeColorPalette } from "../config/config";
 import { resolveCategoryColor } from "../utils/colorUtils";
 import InfoModal from "../components/ui/InfoModal";
@@ -19,9 +18,6 @@ import {
   useCompositionExtraQuery,
 } from "../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 function pickDefaultXAxis(cols) {
   for (const cand of ["DiseaseType", "Inflammation", "sample_id", "slide_id"]) {

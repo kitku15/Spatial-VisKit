@@ -1,15 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../ui/PlotlyChart";
 
 import { themeColors } from "../../config/config";
 import InfoTooltip from "../ui/InfoTooltip";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 const COLOR_A = "#2563eb";
 const COLOR_B = "#dc2626";

@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../components/ui/PlotlyChart";
 import VitessceSpatialCCC from "../components/vitessce/VitessceSpatialCCC";
 import { SPATIAL_CCC_PREFIXES, themeColors } from "../config/config";
 import { resolveCategoryColor } from "../utils/colorUtils";
@@ -22,9 +21,6 @@ import { buildMultiplexHref } from "../utils/deepLinks";
 import { tabInfo } from "../constants/infoHelper";
 import { SPATIAL_CCC_TOOLTIPS } from "../constants/analysisTooltips";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 export default function SpatialCCC({ datasetConfig, customColors = {} }) {
   const { dataUrl, configB64 } = useDataset();

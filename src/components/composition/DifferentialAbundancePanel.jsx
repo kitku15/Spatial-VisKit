@@ -1,16 +1,12 @@
 "use client";
 
 import { useState, useMemo, useCallback } from "react";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../ui/PlotlyChart";
 import { themeColors } from "../../config/config";
 import InfoTooltip from "../ui/InfoTooltip";
 import { COMPOSITION_TOOLTIPS } from "../../constants/compositionTooltips";
 import { useCompositionDiffAbundanceQuery } from "../../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 function sigStars(q) {
   if (q === null || q === undefined) return "";

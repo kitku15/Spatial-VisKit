@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../components/ui/PlotlyChart";
 import { themeColors } from "../config/config";
 import { resolveCategoryColor } from "../utils/colorUtils";
 import InfoModal from "../components/ui/InfoModal";
@@ -20,9 +19,6 @@ import {
   useGeneExpressionsQueries,
 } from "../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 function SearchableSelect({ options, value, onChange, placeholder }) {
   const [isOpen, setIsOpen] = useState(false);

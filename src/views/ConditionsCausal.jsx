@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo } from "react";
 import Link from "next/link";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../components/ui/PlotlyChart";
 import * as d3 from "d3";
 import { themeColors } from "../config/config";
 import InfoModal from "../components/ui/InfoModal";
@@ -15,9 +14,6 @@ import { CAUSAL_CCC_TOOLTIPS } from "../constants/analysisTooltips";
 import { useDataset } from "../providers/viewerContext";
 import { useAuxJsonQuery } from "../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 export default function ConditionsCausal() {
   const { dataUrl } = useDataset();

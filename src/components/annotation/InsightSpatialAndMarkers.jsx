@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../ui/PlotlyChart";
 import { themeColors } from "../../config/config";
 import InfoTooltip from "../ui/InfoTooltip";
 import { ANNOTATION_TOOLTIPS } from "../../constants/annotationTooltips";
@@ -11,9 +10,6 @@ import {
   useAuxJsonQuery,
 } from "../../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 const CONTROL_PROBE_RE =
   /^(negative|negprb|negcontrol|neg_control|systemcontrol|system_control|falsecode|blank|deprecated|unassigned)/i;

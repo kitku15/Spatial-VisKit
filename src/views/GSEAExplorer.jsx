@@ -2,9 +2,8 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
-import Plotly from "plotly.js-dist-min";
 import ForceGraph2D from "react-force-graph-2d";
-import factory from "react-plotly.js/factory";
+import Plot from "../components/ui/PlotlyChart";
 import * as d3 from "d3";
 import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
@@ -15,9 +14,6 @@ import { buildMultiplexHref } from "../utils/deepLinks";
 import { useDataset } from "../providers/viewerContext";
 import { useAuxJsonQuery } from "../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 function formatPathwayName(name) {
   let t = String(name || "")

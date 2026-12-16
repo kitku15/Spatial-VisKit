@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../components/ui/PlotlyChart";
 
 import { API_BASE_URL, themeColors } from "../config/config";
 import { useDataset, useViewer } from "../providers/viewerContext";
@@ -13,9 +12,6 @@ import CohortSelectorCard from "../components/compare/CohortSelectorCard";
 import ExploratoryDEPanel from "../components/compare/ExploratoryDEPanel";
 import InfoTooltip from "../components/ui/InfoTooltip";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 const COLOR_A = "#2563eb";
 const COLOR_B = "#dc2626";

@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
-import createPlotlyComponent from "react-plotly.js/factory";
-import Plotly from "plotly.js-dist-min";
+import Plot from "../components/ui/PlotlyChart";
 import { API_BASE_URL } from "../config/config";
 import SearchableStringSelect from "../components/ui/SearchableStringSelect";
 import InfoTooltip from "../components/ui/InfoTooltip";
@@ -16,7 +15,6 @@ import {
   useGenesQuery,
 } from "../hooks/useDatasetQueries";
 
-const Plot = createPlotlyComponent(Plotly);
 
 function buildPythonSnippet({
   filters,

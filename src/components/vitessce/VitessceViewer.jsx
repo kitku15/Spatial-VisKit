@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Vitessce } from "vitessce";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../ui/PlotlyChart";
 
 import { downloadVitessceFigure } from "../../utils/exportUtils";
 import ExportImageModal, { CameraIcon } from "../ui/ExportImageModal";
@@ -20,9 +19,6 @@ import {
   SegmentationBudgetBanner,
 } from "../../hooks/useSegmentationBudget";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 export default function VitessceViewer({
   n,

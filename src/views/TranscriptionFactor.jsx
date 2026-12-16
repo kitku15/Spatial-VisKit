@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../components/ui/PlotlyChart";
 import VitessceTF from "../components/vitessce/VitessceTF";
 import { themeColors } from "../config/config";
 import { resolveCategoryColor } from "../utils/colorUtils";
@@ -20,9 +19,6 @@ import {
   useGeneExpressionsQueries,
 } from "../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 export default function TranscriptionFactor({
   n,

@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo } from "react";
 import Link from "next/link";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../components/ui/PlotlyChart";
 import * as d3 from "d3";
 import { themeColors, largeColorPalette } from "../config/config";
 import VitessceCCC from "../components/vitessce/VitessceCCC";
@@ -18,9 +17,6 @@ import { CCC_TOOLTIPS } from "../constants/analysisTooltips";
 import { useDataset, useViewer } from "../providers/viewerContext";
 import { useAuxJsonQuery, useGenesQuery } from "../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 function extractMeasuredGenes(interactionStr, geneSetLower) {
   if (!interactionStr || !geneSetLower?.size) return [];

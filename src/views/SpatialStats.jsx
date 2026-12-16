@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../components/ui/PlotlyChart";
 import {
   themeColors,
   largeColorPalette,
@@ -19,9 +18,6 @@ import { resolveCategoryColor } from "../utils/colorUtils";
 import { useDataset } from "../providers/viewerContext";
 import { useAuxJsonQuery, useAuxCsvQuery } from "../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 const CONTROL_PROBE_RE = /^(negprb|systemcontrol|blank|negative|falsecode)/i;
 
