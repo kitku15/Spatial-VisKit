@@ -2,6 +2,7 @@
 
 import Layout from "./Layout";
 import DatasetSettingsModal from "../ui/DatasetSettingsModal";
+import CohortDrawer from "../ui/CohortDrawer";
 import { useUI, useViewer } from "../../providers/viewerContext";
 
 // Sidebar/header chrome + floating action buttons + settings modal.
@@ -65,6 +66,7 @@ export default function Shell({ children }) {
         datasetConfig={meta.datasetConfig}
         allColumns={meta.allColumns}
       />
+      <CohortDrawer />
     </Layout>
   );
 }

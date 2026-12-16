@@ -33,10 +33,24 @@ from store import (
     store_manager,
 )
 from schemas import (
+    CohortCompareRequest,
+    CohortCountRequest,
+    CohortGeoJSONExportRequest,
+    CohortMaskRequest,
+    CohortMuSpAnExportRequest,
     ExportRequest,
     ExportPreviewRequest,
     GSEARequest,
     QCExportIdsRequest,
+)
+from cohorts import (
+    compute_cohort_count,
+    compute_cohort_mask_indices,
+    compute_compare_de,
+    compute_compare_overview,
+    compute_compare_tf,
+    export_cohort_to_muspan_csv,
+    export_cohorts_to_geojson,
 )
 from export_utils import (
     get_export_schema,
@@ -63,6 +77,7 @@ qc_genes_cache = TTLCache(maxsize=32, ttl=3600)
 comp_extra_cache = TTLCache(maxsize=16, ttl=3600)
 comp_diff_cache = TTLCache(maxsize=64, ttl=3600)
 comp_spatial_cache = TTLCache(maxsize=16, ttl=3600)
+cohort_compare_cache = TTLCache(maxsize=32, ttl=1800)
 export_schema_cache = TTLCache(maxsize=16, ttl=3600)
 vitessce_csv_cache = TTLCache(maxsize=64, ttl=3600)
 vitessce_seg_cache = TTLCache(maxsize=4, ttl=1800)
@@ -1566,4 +1581,204 @@ def get_vitessce_obs_segmentations_json(
         content=payload,
         media_type="application/json",
         headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+# =============================================================================
+# Cohort & ROI Compare Endpoints (Phase 1 — Tier A Live Engine)
+# =============================================================================
+
+
+def _cohort_cache_key(
+    kind: str, data_url: str, config_b64: str | None, payload_dict: dict
+) -> str:
+    raw = json.dumps(
+        {
+            "k": kind,
+            "u": data_url.rstrip("/"),
+            "c": config_b64 or "",
+            "p": payload_dict,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+@app.post("/api/cohorts/count")
+def post_cohort_count(
+    req: CohortCountRequest,
+    data_url: str,
+    config_b64: str = None,
+):
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    return compute_cohort_count(
+        store,
+        eff_cfg,
+        req.cohort.model_dump(),
+        restrict_filter=req.restrict_filter.model_dump()
+        if req.restrict_filter
+        else None,
+    )
+
+
+@app.post("/api/cohorts/mask")
+def post_cohort_mask(
+    req: CohortMaskRequest,
+    data_url: str,
+    config_b64: str = None,
+):
+    payload = req.model_dump()
+    ck = _cohort_cache_key("mask", data_url, config_b64, payload)
+    cached = cohort_compare_cache.get(ck)
+    if cached is not None:
+        return cached
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    res = compute_cohort_mask_indices(
+        store,
+        eff_cfg,
+        payload["cohort"],
+        include_cell_ids=bool(payload.get("include_cell_ids")),
+    )
+    cohort_compare_cache[ck] = res
+    return res
+
+
+@app.post("/api/cohorts/compare/de")
+def post_cohort_compare_de(
+    req: CohortCompareRequest,
+    data_url: str,
+    config_b64: str = None,
+):
+    payload = req.model_dump()
+    ck = _cohort_cache_key("de", data_url, config_b64, payload)
+    cached = cohort_compare_cache.get(ck)
+    if cached is not None:
+        return cached
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    res = compute_compare_de(
+        store,
+        eff_cfg,
+        cohort_a=payload["cohort_a"],
+        cohort_b=payload["cohort_b"],
+        compare_vs_rest=payload["compare_vs_rest"],
+        rest_scope=payload["rest_scope"],
+        restrict_filter=payload["restrict_filter"],
+        test_level=payload.get("test_level", "auto"),
+        overlap_mode=payload.get("overlap_mode", "exclude"),
+        gene_scope=payload.get("gene_scope", "auto"),
+        min_pct=float(payload.get("min_pct", 5.0)),
+    )
+    cohort_compare_cache[ck] = res
+    return res
+
+
+@app.post("/api/cohorts/compare/overview")
+def post_cohort_compare_overview(
+    req: CohortCompareRequest,
+    data_url: str,
+    config_b64: str = None,
+):
+    payload = req.model_dump()
+    ck = _cohort_cache_key("overview", data_url, config_b64, payload)
+    cached = cohort_compare_cache.get(ck)
+    if cached is not None:
+        return cached
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    res = compute_compare_overview(
+        store,
+        eff_cfg,
+        cohort_a=payload["cohort_a"],
+        cohort_b=payload["cohort_b"],
+        compare_vs_rest=payload["compare_vs_rest"],
+        rest_scope=payload["rest_scope"],
+        restrict_filter=payload["restrict_filter"],
+        annotation_col=payload["annotation_col"],
+        test_level=payload.get("test_level", "auto"),
+        continuous_test=payload.get("continuous_test", "mannwhitney"),
+        overlap_mode=payload.get("overlap_mode", "exclude"),
+    )
+    cohort_compare_cache[ck] = res
+    return res
+
+
+@app.post("/api/cohorts/compare/tf")
+def post_cohort_compare_tf(
+    req: CohortCompareRequest,
+    data_url: str,
+    config_b64: str = None,
+):
+    payload = req.model_dump()
+    ck = _cohort_cache_key("tf", data_url, config_b64, payload)
+    cached = cohort_compare_cache.get(ck)
+    if cached is not None:
+        return cached
+
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    res = compute_compare_tf(
+        store,
+        eff_cfg,
+        cohort_a=payload["cohort_a"],
+        cohort_b=payload["cohort_b"],
+        compare_vs_rest=payload["compare_vs_rest"],
+        rest_scope=payload["rest_scope"],
+        restrict_filter=payload["restrict_filter"],
+        test_level=payload.get("test_level", "auto"),
+        overlap_mode=payload.get("overlap_mode", "exclude"),
+    )
+    cohort_compare_cache[ck] = res
+    return res
+
+
+@app.post("/api/cohorts/export_geojson")
+def post_cohort_export_geojson(
+    req: CohortGeoJSONExportRequest,
+    data_url: str,
+    config_b64: str = None,
+):
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    data = export_cohorts_to_geojson(
+        store, eff_cfg, [c.model_dump() for c in req.cohorts]
+    )
+    return Response(
+        content=data,
+        media_type="application/geo+json",
+        headers={
+            "Content-Disposition": 'attachment; filename="spatial_viskit_rois.geojson"'
+        },
+    )
+
+
+@app.post("/api/cohorts/export_muspan_csv")
+def post_cohort_export_muspan_csv(
+    req: CohortMuSpAnExportRequest,
+    data_url: str,
+    config_b64: str = None,
+):
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    data = export_cohort_to_muspan_csv(
+        store,
+        eff_cfg,
+        req.cohort.model_dump(),
+        annotation_col=req.annotation_col,
+    )
+    safe_name = "".join(
+        ch if (ch.isalnum() or ch in ("_", "-")) else "_"
+        for ch in (req.cohort.name or "roi")
+    )
+    return Response(
+        content=data,
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}_selection.csv"'
+        },
     )

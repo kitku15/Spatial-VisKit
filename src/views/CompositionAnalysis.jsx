@@ -7,11 +7,13 @@ import { themeColors, largeColorPalette } from "../config/config";
 import { resolveCategoryColor } from "../utils/colorUtils";
 import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
+import CohortFilterSelect from "../components/ui/CohortFilterSelect";
 import DifferentialAbundancePanel from "../components/composition/DifferentialAbundancePanel";
 import LinkedSpatialPreview from "../components/composition/LinkedSpatialPreview";
 import { tabInfo } from "../constants/infoHelper";
 import { COMPOSITION_TOOLTIPS } from "../constants/compositionTooltips";
 import { useDataset } from "../providers/viewerContext";
+import { useCohorts } from "../providers/cohortContext";
 import {
   useObsQuery,
   useCompositionExtraQuery,
@@ -51,6 +53,8 @@ function pickDefaultReplicate(cols, xCol) {
 
 export default function CompositionAnalysis({ customColors = {} }) {
   const { dataUrl, configB64 } = useDataset();
+  const { activeCohortMask } = useCohorts();
+  const activeRowSet = activeCohortMask?.rowSet || null;
   const { data: obsData = null, isLoading: loadingObs } = useObsQuery(
     dataUrl,
     configB64,
@@ -162,6 +166,7 @@ export default function CompositionAnalysis({ customColors = {} }) {
 
     const n = xArr.length;
     for (let i = 0; i < n; i++) {
+      if (activeRowSet && !activeRowSet.has(i)) continue;
       if (fArr && fArr[i] !== effectiveFilterVal) continue;
 
       const xVal = xArr[i];
@@ -238,6 +243,7 @@ export default function CompositionAnalysis({ customColors = {} }) {
     };
   }, [
     mergedObs,
+    activeRowSet,
     xaxisCol,
     breakdownCol,
     filterCol,
@@ -373,6 +379,7 @@ export default function CompositionAnalysis({ customColors = {} }) {
     const repData = {}; // key `${xVal}|||${repVal}` -> { xVal, repVal, total, areaUm2, counts: {} }
     const n = xArr.length;
     for (let i = 0; i < n; i++) {
+      if (activeRowSet && !activeRowSet.has(i)) continue;
       if (fArr && fArr[i] !== effectiveFilterVal) continue;
       const xVal = xArr[i];
       const bVal = bArr[i];
@@ -508,6 +515,7 @@ export default function CompositionAnalysis({ customColors = {} }) {
     xaxisCol,
     breakdownCol,
     filterCol,
+    activeRowSet,
     effectiveFilterVal,
     hasArea,
     areaUm2,
@@ -618,6 +626,14 @@ export default function CompositionAnalysis({ customColors = {} }) {
               </select>
             </label>
           )}
+        </div>
+
+        {/* Saved Cohort / Lasso Isolation */}
+        <div className="flex flex-col gap-1">
+          <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
+            Saved Cohort / ROI
+          </span>
+          <CohortFilterSelect label="" />
         </div>
 
         {/* X-Axis Group */}

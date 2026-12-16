@@ -13,6 +13,7 @@ import { API_BASE_URL, themeColors } from "../../config/config";
 import { resolveCategoryColor, hexToRgb } from "../../utils/colorUtils";
 import { useDataset } from "../../providers/viewerContext";
 import { useSelections } from "../../providers/selectionContext";
+import { useCohorts } from "../../providers/cohortContext";
 import { useCompositionQuery } from "../../hooks/useDatasetQueries";
 import {
   useSegmentationBudget,
@@ -47,7 +48,16 @@ export default function VitessceViewer({
   const dotSize = datasetConfig?.vitessce_dot_size || 2;
 
   const { dataUrl, configB64 } = useDataset();
-  const { syncVitessceSelections } = useSelections();
+  const { selections, syncVitessceSelections } = useSelections();
+  const { cohorts, setIsDrawerOpen } = useCohorts();
+  const unsavedLassoCount = useMemo(() => {
+    const savedIds = new Set(
+      cohorts.map((c) => c.sourceSelectionId).filter(Boolean),
+    );
+    return selections.filter(
+      (s) => !savedIds.has(s.id) && s.cellIds?.length > 0,
+    ).length;
+  }, [cohorts, selections]);
   const zarrUrl = `${dataUrl}/${datasetConfig?.zarr_filename}`;
   const liveVitessceStateRef = useRef({});
   const [showClusterLabels, setShowClusterLabels] = useState(false);
@@ -687,6 +697,20 @@ export default function VitessceViewer({
             />
             Cluster Labels
           </label>
+          <button
+            type="button"
+            onClick={() => setIsDrawerOpen(true)}
+            className={`flex items-center gap-1.5 px-3 h-8 text-xs font-bold rounded border transition-colors shadow-sm cursor-pointer ${
+              unsavedLassoCount > 0
+                ? "bg-warning text-textInverse border-warning-dark hover:bg-warning-dark animate-pulse"
+                : "bg-panel text-textMain border-borderMain hover:border-primary hover:text-primary"
+            }`}
+            title="Save drawn Vitessce lassos as named Cohorts or open Cohort Manager"
+          >
+            {unsavedLassoCount > 0
+              ? `Save Lasso (${unsavedLassoCount})`
+              : `Cohorts (${cohorts.length})`}
+          </button>
           <button
             type="button"
             onClick={() =>

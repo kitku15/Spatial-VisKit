@@ -10,6 +10,7 @@ import { EXPORT_TOOLTIPS } from "../constants/exportTooltips";
 import { parseVitessceCsv } from "../utils/exportUtils";
 import { useDataset, useViewer } from "../providers/viewerContext";
 import { useSelections } from "../providers/selectionContext";
+import { toCohortSpec, useCohorts } from "../providers/cohortContext";
 import {
   useExportSchemaQuery,
   useGenesQuery,
@@ -164,6 +165,7 @@ export default function DataExport() {
   const { dataUrl, configB64 } = useDataset();
   const { meta } = useViewer();
   const { selections: savedSelections } = useSelections();
+  const { cohorts: savedCohorts } = useCohorts();
   const spatialKey = meta?.datasetConfig?.spatial_key || "global";
 
   const { data: schema, isLoading: isSchemaLoading } = useExportSchemaQuery(
@@ -296,12 +298,48 @@ export default function DataExport() {
     previewSlide,
   ]);
 
-  // Step 1 handlers
-  const handleSelectSavedLasso = (id) => {
+  // Step 1 handlers (supports both Vitessce Lassos AND Saved Cohorts: filter/lasso/GeoJSON)
+  const handleSelectSavedLasso = async (id) => {
     setSelectedSavedId(id);
     if (!id) {
       setLassoCells([]);
       setLassoSourceLabel("");
+      return;
+    }
+    if (id.startsWith("cohort::")) {
+      const cid = id.slice("cohort::".length);
+      const cohort = savedCohorts.find((c) => c.id === cid);
+      if (!cohort) return;
+      if (cohort.kind === "lasso" && cohort.cell_ids?.length > 0) {
+        setLassoCells(cohort.cell_ids);
+        setLassoSourceLabel(cohort.name);
+        return;
+      }
+      try {
+        const params = new URLSearchParams({ data_url: dataUrl });
+        if (configB64) params.set("config_b64", configB64);
+        const resp = await fetch(
+          `${API_BASE_URL}/api/cohorts/mask?${params.toString()}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              cohort: toCohortSpec(cohort),
+              include_cell_ids: true,
+            }),
+          },
+        );
+        if (resp.ok) {
+          const d = await resp.json();
+          setLassoCells(d.cell_ids || []);
+          setLassoSourceLabel(cohort.name);
+        }
+      } catch (err) {
+        setExportNotice({
+          type: "error",
+          text: `Failed to resolve cohort "${cohort.name}": ${err.message}`,
+        });
+      }
       return;
     }
     const found = savedSelections.find((s) => s.id === id);
@@ -661,21 +699,37 @@ export default function DataExport() {
 
           <div className="flex flex-wrap items-center gap-3">
             <select
-              aria-label="Saved Spatial Lasso Selections"
+              aria-label="Saved Spatial Lasso Selections and Cohorts"
               value={selectedSavedId}
               onChange={(e) => handleSelectSavedLasso(e.target.value)}
               className="border border-borderMain bg-app text-textMain px-3 h-9 rounded text-sm min-w-[260px] outline-none focus:border-primary"
             >
               <option value="">
-                {savedSelections.length > 0
-                  ? `-- Choose Saved Lasso (${savedSelections.length} available) --`
-                  : "-- No Saved Lasso Selections Yet --"}
+                {savedCohorts.length + savedSelections.length > 0
+                  ? `-- Choose Saved Cohort / Lasso (${savedCohorts.length + savedSelections.length} available) --`
+                  : "-- No Saved Cohorts or Lassos Yet --"}
               </option>
-              {savedSelections.map((sel) => (
-                <option key={sel.id} value={sel.id}>
-                  {sel.name} ({sel.count.toLocaleString()} cells)
-                </option>
-              ))}
+              {savedCohorts.length > 0 && (
+                <optgroup label="Saved Cohorts (Filter / Lasso / GeoJSON)">
+                  {savedCohorts.map((c) => (
+                    <option key={c.id} value={`cohort::${c.id}`}>
+                      {c.name}
+                      {c.count != null
+                        ? ` (${c.count.toLocaleString()} cells)`
+                        : ""}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {savedSelections.length > 0 && (
+                <optgroup label="Vitessce Lassos">
+                  {savedSelections.map((sel) => (
+                    <option key={sel.id} value={sel.id}>
+                      {sel.name} ({sel.count.toLocaleString()} cells)
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
 
             <span className="text-xs font-bold text-textMuted uppercase">

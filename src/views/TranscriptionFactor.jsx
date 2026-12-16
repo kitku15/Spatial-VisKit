@@ -8,9 +8,11 @@ import { themeColors } from "../config/config";
 import { resolveCategoryColor } from "../utils/colorUtils";
 import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
+import CohortFilterSelect from "../components/ui/CohortFilterSelect";
 import { tabInfo } from "../constants/infoHelper";
 import { TF_TOOLTIPS } from "../constants/analysisTooltips";
 import { useDataset } from "../providers/viewerContext";
+import { useCohorts } from "../providers/cohortContext";
 import {
   useAuxJsonQuery,
   useGenesQuery,
@@ -32,6 +34,8 @@ export default function TranscriptionFactor({
   const dynamicAnnotations = datasetConfig?.dynamic_annotations || [];
   const extraObsSets = datasetConfig?.extra_obs_sets || [];
   const { dataUrl, configB64 } = useDataset();
+  const { activeCohortMask } = useCohorts();
+  const activeRowSet = activeCohortMask?.rowSet || null;
 
   const [viewMode, setViewMode] = useState("UMAP");
   const [activeCategory, setActiveCategory] = useState(
@@ -292,6 +296,7 @@ export default function TranscriptionFactor({
 
     const grouped = {};
     for (let i = 0; i < labels.length; i++) {
+      if (activeRowSet && !activeRowSet.has(i)) continue;
       const g = labels[i];
       if (!grouped[g]) grouped[g] = [];
       grouped[g].push(dense[i]);
@@ -310,7 +315,7 @@ export default function TranscriptionFactor({
           color: resolveCategoryColor(violinGroupCol, g, customColors, i),
         },
       }));
-  }, [tfExpr, obsData, violinGroupCol, customColors]);
+  }, [tfExpr, obsData, violinGroupCol, customColors, activeRowSet]);
 
   const toggleCellType = (ct) => {
     setSelectedCellTypes((prev) =>
@@ -415,6 +420,10 @@ export default function TranscriptionFactor({
             ))}
           </select>
         </label>
+
+        <div className="border-l border-borderMain pl-4">
+          <CohortFilterSelect label="Violin Cohort" />
+        </div>
 
         <div className="ml-auto flex items-center gap-2">
           <button

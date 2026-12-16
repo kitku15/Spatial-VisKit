@@ -4,12 +4,15 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { APP_MODE, PROJECT_TITLE } from "../../config/config";
+import { useCohorts } from "../../providers/cohortContext";
+import { useSelections } from "../../providers/selectionContext";
 
 const exploreLinks = [
   {
     to: "/interactive",
     label: "Interactive Explorer",
   },
+  { to: "/compare", label: "Cohort & ROI Compare" },
   { to: "/annotation", label: "Cell Type Annotation" },
   {
     to: "/composition",
@@ -75,6 +78,14 @@ export default function Layout({
   needsUpdate,
 }) {
   const isFullMode = APP_MODE === "full";
+  const { cohorts, setIsDrawerOpen } = useCohorts();
+  const { selections } = useSelections();
+  const savedSelIds = new Set(
+    cohorts.map((c) => c.sourceSelectionId).filter(Boolean),
+  );
+  const unsavedLassoCount = selections.filter(
+    (s) => !savedSelIds.has(s.id) && s.cellIds?.length > 0,
+  ).length;
   // Keep the ?data=&config=... query on every internal link.
   const search = window.location.search;
 
@@ -107,11 +118,28 @@ export default function Layout({
           ☰
         </button>
         <span>{PROJECT_TITLE}</span>
-        {!isFullMode && (
-          <span className="ml-auto text-sm font-bold bg-primary px-3 py-1 rounded">
-            Lite Mode
-          </span>
-        )}
+        <div className="ml-auto flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setIsDrawerOpen(true)}
+            className={`text-sm font-bold px-3 py-1.5 rounded border transition-colors cursor-pointer flex items-center gap-2 ${
+              unsavedLassoCount > 0
+                ? "bg-warning text-textInverse border-warning-dark shadow-sm"
+                : "bg-primary/90 hover:bg-primary text-textInverse border-white/25"
+            }`}
+            title="Manage saved Cohorts & Lasso ROIs (Import/Export JSON & GeoJSON)"
+          >
+            <span>
+              Cohorts ({cohorts.length})
+              {unsavedLassoCount > 0 ? ` • +${unsavedLassoCount} Lasso` : ""}
+            </span>
+          </button>
+          {!isFullMode && (
+            <span className="text-sm font-bold bg-primary px-3 py-1 rounded">
+              Lite Mode
+            </span>
+          )}
+        </div>
       </header>
 
       <main className="flex-1 overflow-hidden flex">
