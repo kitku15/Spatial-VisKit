@@ -705,7 +705,7 @@ export default function VitessceViewer({
                 ? "bg-warning text-textInverse border-warning-dark hover:bg-warning-dark animate-pulse"
                 : "bg-panel text-textMain border-borderMain hover:border-primary hover:text-primary"
             }`}
-            title="Save drawn Vitessce lassos as named Cohorts or open Cohort Manager"
+            title="Save lasso ROIs or manage cohorts"
           >
             {unsavedLassoCount > 0
               ? `Save Lasso (${unsavedLassoCount})`

@@ -175,9 +175,7 @@ export default function CohortDrawer() {
       a.download = "spatial_viskit_rois.geojson";
       a.click();
       URL.revokeObjectURL(url);
-      setStatusMsg(
-        "Exported pipeline-compatible GeoJSON (ready for Module 1 roi_geojson_path).",
-      );
+      setStatusMsg("Exported ROI GeoJSON.");
     } catch (err) {
       setStatusMsg(`GeoJSON export failed: ${err.message}`);
     } finally {
@@ -210,9 +208,7 @@ export default function CohortDrawer() {
       a.download = `${cohort.name.replace(/[^a-zA-Z0-9_-]/g, "_")}_muspan_selection.csv`;
       a.click();
       URL.revokeObjectURL(url);
-      setStatusMsg(
-        `Exported MuSpAn Selection CSV for "${cohort.name}" (ready for Module 6).`,
-      );
+      setStatusMsg(`Exported MuSpAn selection CSV for "${cohort.name}".`);
     } catch (err) {
       setStatusMsg(`MuSpAn CSV export failed: ${err.message}`);
     } finally {
@@ -279,7 +275,7 @@ export default function CohortDrawer() {
             <section className="border border-warning/60 bg-warning-light/40 rounded-lg p-3 flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-warning-dark">
-                  New Vitessce Lassos ({unsavedLassos.length})
+                  Unsaved Lasso ROIs ({unsavedLassos.length})
                 </h3>
                 <span className="text-[11px] text-textMuted">
                   From Interactive Explorer
@@ -382,7 +378,7 @@ export default function CohortDrawer() {
                         type="button"
                         onClick={() => handleExportMuSpAn(c)}
                         disabled={exportBusy}
-                        title="Export as Module 6 MuSpAn Selection CSV"
+                        title="Export selection as MuSpAn CSV"
                         className="text-[11px] font-semibold px-2 py-0.5 rounded border border-borderMain bg-panel text-textMain hover:border-primary hover:text-primary cursor-pointer"
                       >
                         MuSpAn CSV
@@ -480,7 +476,7 @@ export default function CohortDrawer() {
         {/* Footer: Import / Export Closed Loop */}
         <div className="p-4 border-t border-borderLight bg-app flex flex-col gap-2">
           <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted">
-            Share &amp; Pipeline Interop
+            Import &amp; Export
           </div>
           <div className="grid grid-cols-3 gap-2">
             <button
@@ -505,7 +501,7 @@ export default function CohortDrawer() {
               onClick={handleExportGeoJSON}
               disabled={cohorts.length === 0 || exportBusy}
               className="px-2 py-2 text-xs font-bold rounded bg-primary text-textInverse hover:bg-primary-dark disabled:opacity-40 cursor-pointer"
-              title="Export Pipeline Module 1 GeoJSON (roi_geojson_path)"
+              title="Export ROIs as GeoJSON"
             >
               Pipeline GeoJSON
             </button>

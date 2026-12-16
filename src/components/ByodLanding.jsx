@@ -46,8 +46,8 @@ export default function ByodLanding() {
         </h1>
         <p className="text-selpanel text-sm mb-6">
           {localDatasets.length > 0
-            ? "Select a local dataset on this device or enter a remote dataset URL (Cloudflare R2, AWS S3) to begin visualization."
-            : "Enter the public URL of your dataset (Cloudflare R2, AWS S3) to begin visualization."}
+            ? "Choose a local dataset or paste a dataset URL to get started."
+            : "Paste a public dataset URL to get started."}
         </p>
 
         {/* Local Datasets Library (auto-discovered from LOCAL_DATASETS_DIR; hidden on cloud) */}
@@ -100,9 +100,7 @@ export default function ByodLanding() {
           className="flex flex-col gap-4 text-left"
         >
           <label className="flex flex-col gap-1">
-            <span className="font-bold text-sm text-label">
-              Dataset URL (Cloudflare R2 / AWS S3)
-            </span>
+            <span className="font-bold text-sm text-label">Dataset URL</span>
             <input
               type="url"
               required

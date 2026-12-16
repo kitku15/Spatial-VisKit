@@ -713,13 +713,12 @@ export default function PreFilterTab({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-1.5">
               <h3 className="font-bold text-textMain text-sm">
-                GeoJSON Region / Biopsy QC Summary
+                Region &amp; Biopsy QC Summary
               </h3>
               <QcInfoTooltip
-                title="GeoJSON Region QC Summary"
-                description="Pre-filter vs. post-filter quality metrics aggregated per annotated tissue region (ROI class and optional biopsy ID) exported by pipeline Module 1."
-                good="Consistent pass rates (% Pass QC), median transcripts, and cell density across target regions; low control probe %."
-                bad="Large drops in % Pass QC or elevated control % in a specific biopsy or ROI class."
+                title="Region & Biopsy QC Summary"
+                what="Pre- and post-filter QC metrics summarized per annotated tissue region (ROI class and biopsy ID)."
+                lookFor="Consistent % Pass QC, median transcripts, and cell density across target regions; watch for sharp drops or high control % in a single biopsy."
               />
               <span className="ml-1 px-2 py-0.5 rounded bg-app border border-borderLight text-textMuted text-[11px]">
                 {activeRegionSlide}
@@ -792,7 +791,8 @@ export default function PreFilterTab({
                       % Pass QC
                       <QcInfoTooltip
                         title="Region QC Pass Rate"
-                        description="Percentage of cells inside this ROI that passed Module 1 QC filtering (n_pass_qc / n_cells)."
+                        what="Percentage of cells in this ROI that passed QC filtering."
+                        lookFor="Most healthy regions retain 70–95% of cells."
                       />
                     </span>
                   </th>
@@ -807,7 +807,8 @@ export default function PreFilterTab({
                       Cells / mm²
                       <QcInfoTooltip
                         title="Regional Cell Density"
-                        description="Number of cells divided by the annotated GeoJSON polygon area in mm²."
+                        what="Cell density within the annotated region (cells/mm²)."
+                        lookFor="Compare across biopsies to spot sparse, torn, or densely packed compartments."
                       />
                     </span>
                   </th>

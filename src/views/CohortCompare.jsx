@@ -687,7 +687,7 @@ export default function CohortCompare({ customColors = {} }) {
             <div className="ml-auto flex items-center gap-2">
               {schemaLoading && (
                 <span className="text-xs text-textMuted">
-                  Loading schema...
+                  Loading fields...
                 </span>
               )}
               <button
@@ -1336,7 +1336,7 @@ export default function CohortCompare({ customColors = {} }) {
                 <div className="bg-panel border border-borderLight rounded-lg p-4 shadow-sm flex flex-col gap-3">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-bold text-textMain">
-                      Gene Signatures (Sig_*) — Ranked by |{effectColLabel}|
+                      Gene Signatures — Ranked by |{effectColLabel}|
                     </h3>
                     <InfoTooltip
                       title="Gene Signature Comparison"
@@ -1390,7 +1390,7 @@ export default function CohortCompare({ customColors = {} }) {
               {overview.spatial_lr?.length > 0 && (
                 <div className="bg-panel border border-borderLight rounded-lg p-4 shadow-sm">
                   <h3 className="text-sm font-bold text-textMain mb-2">
-                    Top Differential Spatial Ligand-Receptor Scores (LIANA LR_*)
+                    Top Differential Spatial Ligand–Receptor Pairs
                   </h3>
                   <div className="overflow-x-auto max-h-96">
                     <table className="w-full text-xs text-left border-collapse">
@@ -1448,7 +1448,7 @@ export default function CohortCompare({ customColors = {} }) {
               {overview.spatial_ccc?.length > 0 && (
                 <div className="bg-panel border border-borderLight rounded-lg p-4 shadow-sm">
                   <h3 className="text-sm font-bold text-textMain mb-2">
-                    Spatial CCC NMF Factors (CCC_*)
+                    Spatial Communication Factors
                   </h3>
                   <table className="w-full text-xs text-left border-collapse">
                     <thead>

@@ -3,13 +3,13 @@
 export const MULTIPLEX_TOOLTIPS = {
   min_cutoff: {
     title: "Min Cutoff (Noise Floor)",
-    what: "Minimum expression value required for a cell to light up in this channel. Cells at or below this cutoff are treated as unexpressed (0% brightness).",
+    what: "Minimum expression value for a cell to light up in this channel (values at or below are 0% brightness).",
     lookFor:
       "Raise Min Cutoff slightly above 0 to suppress low-level background scatter and isolate genuinely positive cells.",
   },
   max_contrast: {
     title: "Max Contrast (Saturation Ceiling)",
-    what: "Expression level mapped to 100% channel brightness. Values above Max Contrast are clipped to full intensity.",
+    what: "Expression level mapped to 100% brightness (higher values clip to full intensity).",
     lookFor:
       "Lower Max Contrast (or click Auto-Contrast) when a few extreme outlier cells make the rest of the tissue look too dim.",
   },
@@ -21,13 +21,13 @@ export const MULTIPLEX_TOOLTIPS = {
   },
   mute_solo: {
     title: "Mute (Eye) & Solo (S) Controls",
-    what: "Mute temporarily hides a channel without losing its gene or contrast sliders. Solo (S) isolates just that single channel so you can inspect its exact spatial pattern.",
+    what: "Mute temporarily hides a channel; Solo (S) isolates just that channel to inspect its spatial pattern.",
     lookFor:
       "Flip Solo on and off between Ch1 and Ch2 to verify whether bright overlap regions are true co-expression or just one channel dominating.",
   },
   canvas_theme: {
     title: "Dark (Microscopy) vs. Light (Publication) Mode",
-    what: "Dark mode uses classic fluorescence additive RGB blending on black (Cyan + Magenta = White). Light mode uses subtractive ink blending on white (ideal for paper figures).",
+    what: "Dark mode uses additive RGB fluorescence blending on black; Light mode uses subtractive ink blending on white.",
     lookFor:
       "Use Dark mode for interactive exploration of faint signals; switch to Light mode before clicking Export PNG for print-ready slides or manuscripts.",
   },
@@ -45,7 +45,7 @@ export const MULTIPLEX_TOOLTIPS = {
   },
   copos_only: {
     title: "Highlight Co-Positive (Double+) Only",
-    what: "Shows ONLY cells that exceed the Min Cutoff in BOTH Channel 1 and Channel 2, hiding or dimming single-positive cells.",
+    what: "Shows only cells exceeding the Min Cutoff in both Channel 1 and Channel 2.",
     lookFor:
       "Instantly isolates rare double-positive populations (e.g., CD8+ GZMB+ cytotoxic T cells) without visual clutter from single-positive cells.",
   },
@@ -75,8 +75,8 @@ export const MULTIPLEX_TOOLTIPS = {
   },
   spatial_proximity: {
     title: "Spatial Proximity Check (Ch1+ → Ch2+)",
-    what: "Measures the exact nearest-neighbor Euclidean distance from each Channel 1+ cell to the closest Channel 2+ cell, compared against a random tissue baseline.",
+    what: "Nearest-neighbor Euclidean distance from each Channel 1+ cell to the closest Channel 2+ cell vs. a random tissue baseline.",
     lookFor:
-      "An enrichment ratio > 1.2× (observed median distance shorter than random) suggests Ch1+ and Ch2+ cells physically sit next to each other—supporting paracrine Ligand–Receptor signaling!",
+      "An enrichment ratio > 1.2× (observed median distance shorter than random) suggests Ch1+ and Ch2+ cells sit next to each other.",
   },
 };

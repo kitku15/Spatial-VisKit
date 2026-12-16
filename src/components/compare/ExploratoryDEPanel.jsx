@@ -122,8 +122,8 @@ export default function ExploratoryDEPanel({
               </h3>
               <InfoTooltip
                 title="Exploratory Spatial DE"
-                what="Streams gene columns from /X to compute linear-scale Log2FC, % expressed, Cohen's d, and replicate-aware Welch's t-test (BH FDR) between Cohort A and Cohort B."
-                lookFor="Designed for rapid hypothesis generation on arbitrary lassos or tissue cohorts. For formal multi-replicate condition modeling, use the pipeline's Conditions DE Analysis (PyDESeq2) tab."
+                what="Computes Log2FC, % expressed, Cohen's d, and replicate-aware Welch's t-test (BH FDR) between Cohort A and Cohort B."
+                lookFor="Best for quick hypothesis generation on lassos or ad-hoc cohorts; use Conditions DE Analysis for formal multi-replicate comparisons."
               />
             </div>
             <p className="text-[11px] text-textMuted">
@@ -169,7 +169,7 @@ export default function ExploratoryDEPanel({
               disabled={deLoading}
               className="px-4 h-8 text-xs font-bold rounded bg-primary text-textInverse hover:bg-primary-dark disabled:opacity-40 cursor-pointer shadow-sm"
             >
-              {deLoading ? "Scanning /X..." : "Run Exploratory DE"}
+              {deLoading ? "Computing DE..." : "Run Exploratory DE"}
             </button>
           </div>
         </div>
@@ -234,9 +234,7 @@ export default function ExploratoryDEPanel({
 
       {deLoading && (
         <div className="bg-panel border border-borderLight rounded-lg p-8 text-center text-xs text-textMuted">
-          Streaming gene columns from Zarr <code>/X</code> and running
-          replicate-aware Welch&apos;s t-test (typically 2–15s depending on
-          dataset size)...
+          Computing differential expression across genes (typically 2–15 s)...
         </div>
       )}
 

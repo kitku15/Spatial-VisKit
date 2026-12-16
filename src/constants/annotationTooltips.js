@@ -68,21 +68,21 @@ export const ANNOTATION_TOOLTIPS = {
       "Click a node or ribbon to pin it while you inspect its numbers, Top Marker Genes, and Spatial/UMAP location.",
   },
   spatial_umap_preview: {
-    title: "Linked Spatial & UMAP Preview (WebGL)",
-    what: "Plots the exact cells belonging to your selected Node OR split Bridge (Source → Target) on the tissue (x, y) coordinates or UMAP embedding.",
+    title: "Linked Spatial & UMAP Preview",
+    what: "Plots the exact cells belonging to your selected Node or split Bridge (Source → Target) on tissue coordinates or UMAP.",
     lookFor:
-      "For split flows (A → B), check whether those cells cluster in one anatomical region on tissue (a true sub-niche) or scatter randomly across boundaries (clustering jitter).",
+      "For split flows (A → B), check whether those cells form a distinct tissue niche or scatter along boundaries.",
   },
   top_markers: {
     title: "Top Biological Marker Genes",
-    what: "Automatically fetched from precomputed Differential Expression JSONs (aux_data/de_analysis/) for the selected cluster, with Negative/SystemControl probes filtered out.",
+    what: "Precomputed marker genes for the selected cluster, with control probes excluded.",
     lookFor:
-      "Use the top Log₂ FC genes to identify the biological cell type (e.g., EPCAM/KRT for epithelial, CD3/CD8 for T cells, CD68/C1QA for macrophages) before relabeling below.",
+      "Use top Log₂ FC genes (e.g., EPCAM/KRT, CD3/CD8, CD68/C1QA) to identify the cell type before relabeling.",
   },
   relabel_sandbox: {
     title: "Interactive Relabel & Merge Sandbox",
-    what: "Map raw cluster IDs to biological cell-type names, merge multiple clusters by giving them the same name, preview the merged Sankey live, and export cell_annotations.csv + a Python/Scanpy snippet.",
+    what: "Rename or merge clusters into cell-type labels, preview changes in the Sankey, and export a CSV or Python/Scanpy snippet.",
     lookFor:
-      "Nothing modifies your underlying Zarr file—use this sandbox to prototype cell-type annotations safely and reproduce them cleanly in Python.",
+      "Edits are non-destructive—prototype labels safely here and reproduce them in Python.",
   },
 };

@@ -127,7 +127,7 @@ export default function Layout({
                 ? "bg-warning text-textInverse border-warning-dark shadow-sm"
                 : "bg-primary/90 hover:bg-primary text-textInverse border-white/25"
             }`}
-            title="Manage saved Cohorts & Lasso ROIs (Import/Export JSON & GeoJSON)"
+            title="Manage saved cohorts and lasso ROIs"
           >
             <span>
               Cohorts ({cohorts.length})
@@ -187,7 +187,7 @@ export default function Layout({
                       <div
                         key={link.to}
                         className={disabledNav}
-                        title="Requires Full Pipeline Output"
+                        title="Available in Full mode"
                       >
                         {link.label}
                         <span className="text-[10px] bg-borderMain text-textInverse px-1.5 py-0.5 rounded font-bold tracking-wide">

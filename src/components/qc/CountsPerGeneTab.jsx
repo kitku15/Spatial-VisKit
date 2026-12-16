@@ -238,8 +238,8 @@ export default function CountsPerGeneTab({ qcGenes, isLoading, isError }) {
 
         {metricSource === "csc_indptr" && (
           <span className="text-[11px] bg-app border border-borderLight text-textMuted px-2.5 py-1 rounded">
-            Showing non-zero expressing cells per gene (raw{" "}
-            <code>var.total_counts</code> not present in Zarr)
+            Showing expressing cell counts per gene (raw transcript totals
+            unavailable)
           </span>
         )}
       </div>

@@ -444,7 +444,8 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
           <div className="flex-1 relative" ref={vitessceRef}>
             {!selectedInteraction ? (
               <div className="flex items-center justify-center h-full text-textMuted text-sm">
-                No LIANA Spatial CCC data found in Zarr store.
+                No spatial cell–cell communication data available for this
+                dataset.
               </div>
             ) : (
               <VitessceSpatialCCC

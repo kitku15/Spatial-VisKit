@@ -1,9 +1,9 @@
 export const EXPORT_TOOLTIPS = {
   lassoRoi: {
     title: "Spatial Lasso ROI",
-    what: "Restricts the exported table to cells inside a region you lassoed in the Interactive Explorer (or uploaded from a Vitessce Cell Sets CSV).",
+    what: "Restricts the export to cells inside a lasso ROI from Interactive Explorer or an uploaded Cell Sets CSV.",
     lookFor:
-      "Any selection saved via the '+' button in Interactive Explorer → Cell Sets appears automatically in the dropdown here—no CSV upload round-trip needed.",
+      "Saved cohorts and lasso ROIs appear automatically in the dropdown.",
   },
   filterLogic: {
     title: "AND / OR Filter Logic",
@@ -27,7 +27,7 @@ export const EXPORT_TOOLTIPS = {
     title: "Spatial & UMAP Coordinates",
     what: "Appends cell-level spatial coordinates (spatial_x, spatial_y) and/or 2D UMAP coordinates (UMAP_1, UMAP_2) directly as columns in your export.",
     lookFor:
-      "Enable these if you plan to re-plot spatial maps or UMAPs downstream in Python, R, ggplot2, or Prism without reloading the full Zarr store.",
+      "Include these to re-plot tissue maps or UMAPs downstream in Python, R, or Prism.",
   },
   exportFormat: {
     title: "Output File Format",

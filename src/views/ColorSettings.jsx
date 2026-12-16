@@ -344,9 +344,7 @@ export default function ColorSettings({
             <InfoTooltip {...COLOR_SETTINGS_TOOLTIPS.overrides} />
           </h2>
           <p className="text-xs text-textMuted">
-            Changes sync instantaneously across Interactive Explorer,
-            Composition, Annotation, CCC, Spatial Stats, TF, Signatures, DE, QC
-            &amp; PNG Legends.
+            Color changes update all views and exported figures immediately.
           </p>
         </div>
 

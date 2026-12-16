@@ -452,7 +452,7 @@ export default function SignatureExplorer({
                       : chartTab === "bar" &&
                           isSpatialFiltered &&
                           !isBarLiveFiltered
-                        ? "Showing cohort-wide summary (single-cell Sig_* column unavailable for live filtering)"
+                        ? "Showing dataset-wide summary (per-cell scores unavailable for live filtering)"
                         : "Synced with the active Slide / Sample filter above"
                   }
                 >
@@ -546,7 +546,7 @@ export default function SignatureExplorer({
                     data={violinPlotData}
                     layout={{
                       title: {
-                        text: `Sig_${activeSignature} by ${sigViolinData?.group_col || violinGroupCol}`,
+                        text: `${activeSignature} by ${sigViolinData?.group_col || violinGroupCol}`,
                         font: { size: 12 },
                       },
                       autosize: true,
@@ -565,7 +565,7 @@ export default function SignatureExplorer({
                   <span className="text-textMuted text-xs">
                     {loadingViolin
                       ? "Loading single-cell signature distribution..."
-                      : `No single-cell 'Sig_${activeSignature}' column found in /obs.`}
+                      : `Per-cell scores for '${activeSignature}' are not available.`}
                   </span>
                 ))}
             </div>

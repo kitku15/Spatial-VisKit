@@ -108,14 +108,14 @@ export const CCC_TOOLTIPS = {
 
 export const SPATIAL_CCC_TOOLTIPS = {
   target: {
-    title: "LIANA+ Spatial Interaction Target",
-    what: "LR_* scores measure single-cell local Ligand–Receptor co-expression weighted by physical spatial proximity. CCC_Factor* scores are NMF latent signaling programs combining many co-occurring LR pairs.",
+    title: "Spatial Interaction Target",
+    what: "Ligand–Receptor scores measure local spatial co-expression per cell; communication factors are NMF signaling programs combining co-occurring LR pairs.",
     lookFor:
-      "Use the ranked sidebar to find LR pairs with the highest mean score or % active cells, then open the Ligand + Receptor directly in Multiplex Overlay.",
+      "Use the ranked sidebar to find top LR pairs by mean score or % active cells, then open the pair in Multiplex Overlay.",
   },
   ranking: {
     title: "Ranked Spatial LR Summary",
-    what: "Aggregates each LR_* and CCC_Factor* column across the currently selected Slide/Sample, reporting Mean Score, 95th percentile, % Active Cells (>0), and the most enriched cluster.",
+    what: "Summarizes each LR pair and factor across the active slide/sample by Mean Score, 95th percentile, % Active Cells (>0), and top cluster.",
     lookFor:
       "Pairs with high p95 and moderate % Active often mark focal signaling hotspots (e.g., tumor-stroma boundary or immune niches).",
   },
@@ -201,6 +201,6 @@ export const SIGNATURE_TOOLTIPS = {
     title: "Signature Gene Inspector",
     what: "Lists the constituent genes defining the active signature. Highlighted badges indicate genes measured in this spatial panel.",
     lookFor:
-      "Click any single gene to overlay it on the Vitessce map, or click 'Inspect Top 5 in Multiplex' to check whether the signature genes co-localize in the same cells.",
+      "Click any gene to overlay it on the tissue map, or open the top 5 in Multiplex to check co-localization.",
   },
 };

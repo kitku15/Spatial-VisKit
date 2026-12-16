@@ -193,9 +193,7 @@ export default function AreaVsTranscriptsTab({ areaVsCounts }) {
       <div className="bg-panel px-4 py-3 border border-borderLight rounded shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="font-bold text-textMain text-base flex items-center">
-            <span>
-              Cell Area vs. Total Transcripts (Server-Binned 2D Density)
-            </span>
+            <span>Cell Area vs. Total Transcripts (2D Density)</span>
             <QcInfoTooltip {...QC_TOOLTIPS.biv_heatmap} />
           </h3>
           <p className="text-xs text-textMuted">

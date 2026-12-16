@@ -303,8 +303,7 @@ export default function QualityControl({
           />
         ) : (
           <div className="bg-panel p-6 border border-borderLight rounded text-sm text-danger">
-            Pre-filter QC JSONs (<code>aux_data/qc/qc_histograms.json</code>)
-            were not found for this dataset.
+            Pre-filter QC data is not available for this dataset.
           </div>
         ))}
 
@@ -315,7 +314,7 @@ export default function QualityControl({
           </div>
         ) : summaryError || !qcSummary ? (
           <div className="bg-panel p-6 border border-borderLight rounded text-sm text-danger">
-            Could not load post-filter QC summary from backend.
+            Could not load post-filter QC summary.
           </div>
         ) : (
           <DistributionsProbesTab qcSummary={qcSummary} />

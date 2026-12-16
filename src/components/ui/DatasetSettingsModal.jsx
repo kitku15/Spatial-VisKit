@@ -80,13 +80,12 @@ export default function DatasetSettingsModal({
 
         <div className="p-6 flex-1 overflow-y-auto flex flex-col gap-5 text-sm">
           <p className="text-selpanel text-xs mb-2">
-            These settings override your cloud configuration temporarily. To
-            make them permanent for all users, download the file and replace it
-            in your bucket.
+            Changes apply to your current session. Download the config file to
+            make them permanent for this dataset.
           </p>
 
           <label className="flex flex-col gap-1">
-            <span className="font-bold text-label">Vitessce Dot Size</span>
+            <span className="font-bold text-label">Cell Point Size</span>
             <input
               type="number"
               step="0.5"
@@ -100,7 +99,7 @@ export default function DatasetSettingsModal({
 
           <label className="flex flex-col gap-1">
             <span className="font-bold text-label">
-              Spatial Coordinates Key (obsm)
+              Spatial Coordinates Field
             </span>
             <input
               type="text"
@@ -161,7 +160,7 @@ export default function DatasetSettingsModal({
               onClick={handleApply}
               className="px-6 py-2 bg-primary text-white font-bold rounded hover:opacity-90 transition-opacity shadow-sm"
             >
-              Apply to URL
+              Apply Settings
             </button>
           </div>
         </div>

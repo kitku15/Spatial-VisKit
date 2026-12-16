@@ -907,7 +907,7 @@ export default function SpatialStats({
               <InfoTooltip
                 title="Spatial Map Coloring"
                 what="Changes the category used to color cells on the right-hand spatial map."
-                lookFor="Left-hand spatial statistics (Neighborhoods, PCF, Morphology, Autocorrelation) are precomputed per sample by the pipeline and remain fixed to the primary clustering."
+                lookFor="Spatial statistics are precomputed per sample on the primary clustering."
               />
             </span>
             <select

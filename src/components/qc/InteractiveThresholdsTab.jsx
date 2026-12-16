@@ -441,7 +441,7 @@ export default function InteractiveThresholdsTab({
   if (isError || !interactiveData || !evalResult) {
     return (
       <div className="bg-panel p-8 border border-borderLight rounded text-center text-danger text-sm">
-        Failed to load interactive QC data from backend.
+        Could not load interactive QC data.
       </div>
     );
   }
@@ -589,8 +589,7 @@ export default function InteractiveThresholdsTab({
               <QcInfoTooltip {...QC_TOOLTIPS.int_sliders} />
             </h3>
             <p className="text-[11px] text-textMuted">
-              Instant client-side filtering — drag to inspect spatial &amp;
-              cluster impact.
+              Drag sliders to preview spatial and cluster impact in real time.
             </p>
           </div>
 

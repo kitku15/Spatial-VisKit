@@ -482,11 +482,9 @@ export default function ConditionsCausal() {
             No Significant Condition-Altered Causal Networks Found
           </h3>
           <p className="text-xs text-textMuted max-w-lg leading-relaxed">
-            This dataset&apos;s <code>causal_metadata.json</code> contains{" "}
-            <b>0</b> Sender → Receiver pairs that passed both differential
-            Ligand–Receptor and downstream Transcription Factor significance
-            criteria. This is common in smaller targeted spatial panels or
-            comparisons with few condition-altered receptors.
+            No Sender → Receiver pairs passed both differential Ligand–Receptor
+            and downstream TF significance criteria—common in smaller targeted
+            panels.
           </p>
           <div className="flex gap-2 mt-2">
             <Link

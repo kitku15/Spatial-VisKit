@@ -208,7 +208,7 @@ export default function CohortSelectorCard({
                 </optgroup>
               )}
               {unsavedLassos.length > 0 && (
-                <optgroup label="Active Vitessce Lassos">
+                <optgroup label="Active Lasso ROIs">
                   {unsavedLassos.map((s) => (
                     <option key={s.id} value={`lasso::${s.id}`}>
                       [Lasso] {s.name} ({s.count.toLocaleString()} cells)

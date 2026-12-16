@@ -121,9 +121,9 @@ export default function ExportImageModal({
               <span className="text-xs font-bold uppercase tracking-wider text-textMuted flex items-center">
                 Resolution (DPI)
                 <InfoTooltip
-                  title="Dedicated High-DPI Canvas2D Rendering"
-                  what="Renders cells, polygons, titles, legends, and scale bars natively at 2× or 3× pixel resolution directly from your dataset coordinates and live camera view."
-                  lookFor="Use 2× for crisp publication figures and 3× for large posters without WebGL pixelation."
+                  title="High-Resolution Figure Export"
+                  what="Exports cells, polygons, titles, legends, and scale bars at 2× or 3× resolution matching your current view."
+                  lookFor="Use 2× for crisp publication figures and 3× for large posters."
                 />
               </span>
               <select
@@ -290,7 +290,7 @@ export default function ExportImageModal({
             }}
             className="px-4 py-2 rounded text-sm font-bold bg-primary text-textInverse hover:bg-primary-dark shadow-sm transition disabled:opacity-50"
           >
-            {isExporting ? "Rendering High-DPI..." : "Download PNG"}
+            {isExporting ? "Exporting PNG..." : "Download PNG"}
           </button>
         </div>
       </div>

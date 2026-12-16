@@ -109,9 +109,7 @@ export default function GSEAExplorer() {
   // Initialize from URL deep-link (?celltype=...&comparison=...) or first available
   useEffect(() => {
     if (gseaMetaError) {
-      setErrorMsg(
-        "GSEA data is not available for this dataset. This usually means the DE Analysis module was skipped during pipeline execution.",
-      );
+      setErrorMsg("GSEA results are not available for this dataset.");
       setMeta("EMPTY");
       return;
     }
@@ -201,7 +199,8 @@ export default function GSEAExplorer() {
         },
       );
 
-      if (!res.ok) throw new Error("GSEA computation failed on the backend.");
+      if (!res.ok)
+        throw new Error("GSEA computation failed. Please try again.");
       const result = await res.json();
       const normalized = Array.isArray(result)
         ? { table: [], network: { nodes: [], edges: [] } }
@@ -764,28 +763,25 @@ export default function GSEAExplorer() {
           {isComputing ? (
             <div className="flex-1 flex items-center justify-center">
               <div className="text-base font-semibold text-primary animate-pulse">
-                Running Fast GSEA (gseapy prerank)...
+                Running GSEA...
               </div>
             </div>
           ) : needsCompute ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 p-6 bg-app rounded border border-dashed border-borderMain">
               <p className="text-sm font-semibold text-textMain">
-                No precomputed GSEA file found for Cluster{" "}
-                <b>{selectedCellType}</b> (
+                No precomputed GSEA results for <b>{selectedCellType}</b> (
                 {selectedComparison.replace("_vs_", " vs ")}, {selectedDatabase}
                 ).
               </p>
               <p className="text-xs text-textMuted max-w-md">
-                Click below to run live <code>gseapy.prerank</code> on the
-                backend using your current thresholds (results are cached
-                automatically).
+                Run live enrichment with your current thresholds.
               </p>
               <button
                 type="button"
                 onClick={runInteractiveGSEA}
                 className="px-4 py-2 rounded bg-primary text-textInverse text-xs font-bold hover:bg-primary-dark shadow transition"
               >
-                Compute Interactive GSEA Now
+                Run GSEA
               </button>
             </div>
           ) : chartConfig ? (

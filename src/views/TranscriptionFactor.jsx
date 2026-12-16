@@ -713,7 +713,7 @@ export default function TranscriptionFactor({
                 <span className="text-textMuted text-xs text-center px-4">
                   {matchedTfGene
                     ? `Loading single-cell activity for ${focusedTf}...`
-                    : `Single-cell vector for '${focusedTf}' was not found in adata.X.`}
+                    : `Per-cell activity scores for '${focusedTf}' are not available.`}
                 </span>
               ))}
           </div>

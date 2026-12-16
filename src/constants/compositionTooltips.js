@@ -21,9 +21,9 @@ export const COMPOSITION_TOOLTIPS = {
   },
   metric_mode: {
     title: "Proportions (%) vs. Counts vs. Cells/mm²",
-    what: "Proportions normalize every bar to 100%; Raw Counts show absolute cell numbers; Cells/mm² divides cell counts by occupied cellular area (sum of Area.um² ÷ 10⁶).",
+    what: "Compare % of cells (normalized to 100%), raw cell counts, or density (cells/mm² of occupied tissue area).",
     lookFor:
-      "Watch for compositional bias: in Proportions (%), if one cell type (e.g., immune infiltrate) expands sharply, all other cell types appear to shrink even if their true tissue density (cells/mm²) never changed!",
+      "In Proportions (%), one expanding population makes others appear to shrink—check cells/mm² for true tissue density.",
   },
   view_stacked: {
     title: "Stacked Bar Chart",
@@ -39,9 +39,9 @@ export const COMPOSITION_TOOLTIPS = {
   },
   view_replicates: {
     title: "Grouped Box & Strip Plot (Replicates)",
-    what: "Computes each cluster's proportion, count, or density separately inside each replicate (sample_id or fov) and plots individual dots + boxplots per X-axis group.",
+    what: "Plots each replicate's proportion, count, or density as individual dots and boxplots per X-axis group.",
     lookFor:
-      "Checks biological reproducibility! A big difference in pooled stacked bars is only trustworthy if the replicate dots separate consistently rather than coming from a single outlier FOV/sample.",
+      "Verify that pooled shifts separate consistently across replicates rather than being driven by one outlier FOV or sample.",
   },
   replicate_col: {
     title: "Replicate Unit",
@@ -63,9 +63,9 @@ export const COMPOSITION_TOOLTIPS = {
   },
   diff_abundance: {
     title: "Differential Abundance (Group B vs. Group A)",
-    what: "Statistically tests which cell types or clusters are enriched or depleted in Target (Group B) relative to Reference (Group A).",
+    what: "Tests which cell types or clusters are enriched or depleted in Group B relative to Group A.",
     lookFor:
-      "Bars extending right (red) are enriched in Group B; bars extending left (blue) are depleted in Group B (higher in Group A). Click any bar to highlight that cluster on the Spatial Tissue Preview!",
+      "Red bars (right) are enriched in Group B; blue bars (left) are depleted—click any bar to highlight it on tissue.",
   },
   log2_fc: {
     title: "Log₂ Fold-Change (Log₂ FC)",
@@ -81,20 +81,20 @@ export const COMPOSITION_TOOLTIPS = {
   },
   fdr: {
     title: "Benjamini-Hochberg FDR (q-value)",
-    what: "False Discovery Rate adjusted p-value correcting for testing many clusters simultaneously. Stars: * < 0.05, ** < 0.01, *** < 0.001.",
+    what: "False Discovery Rate adjusted p-value across tested clusters (* < 0.05, ** < 0.01, *** < 0.001).",
     lookFor:
-      "Note: Pooled cell-level Fisher tests have very high power with tens of thousands of cells—always pair FDR with effect size (|Log₂ FC|) and, when ≥3 FOV/sample replicates exist, check the Replicate FDR!",
+      "Always pair FDR with effect size (|Log₂ FC|) and check Replicate FDR when ≥3 replicates exist.",
   },
   rep_test: {
     title: "Replicate Mann-Whitney U Test",
-    what: "Tests whether per-replicate cluster percentages (e.g., across FOVs or samples) differ consistently between Group B and Group A (requires ≥3 replicates per group).",
+    what: "Tests whether per-replicate cluster percentages differ consistently between Group B and Group A (requires ≥3 replicates/group).",
     lookFor:
-      "Much more conservative and reliable than pooled cell-level Fisher p-values because it accounts for spatial/sample-to-sample variability instead of treating every cell as independent.",
+      "More conservative and reliable than pooled cell-level Fisher tests because it accounts for replicate variability.",
   },
   spatial_preview: {
-    title: "Linked Spatial Tissue Preview (WebGL)",
-    what: "Highlights the currently selected cluster in its cluster color against muted slate-gray background cells on the real tissue coordinates of the active slide.",
+    title: "Linked Spatial Tissue Preview",
+    what: "Highlights the selected cluster against muted background cells on the active slide's tissue coordinates.",
     lookFor:
-      "Click any cluster in the Stacked Bar, Heatmap, Summary Table, or Differential Abundance chart to immediately see whether an enriched cluster forms a localized lesion/niche or spreads diffusely.",
+      "Click any cluster in the charts or table to see whether it forms a localized niche or spreads diffusely.",
   },
 };

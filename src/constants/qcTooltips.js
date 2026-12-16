@@ -5,41 +5,41 @@ export const QC_TOOLTIPS = {
   // ── Top KPI Banner ──────────────────────────────────────────────────────────
   kpi_pre_post: {
     title: "Pre → Post Cells",
-    what: "Total segmented cells before upstream QC filtering compared to cells kept in the active Zarr dataset.",
+    what: "Total segmented cells before QC filtering compared to cells retained after filtering.",
     lookFor:
-      "Most healthy spatial tissues retain 70–95% of cells. Very low retention (<50%) can signal aggressive thresholds, poor tissue adhesion, or empty-glass FOVs.",
+      "Healthy tissues typically retain 70–95%; <50% can signal strict thresholds, poor adhesion, or empty-glass FOVs.",
   },
   kpi_median_transcripts: {
     title: "Median Transcripts per Cell",
-    what: "The middle value (50th percentile) of total detected RNA molecules per cell, with the interquartile range (25th–75th percentile).",
+    what: "Median (50th percentile) RNA molecules per cell, shown with the interquartile range (25th–75th).",
     lookFor:
-      "Higher medians indicate stronger RNA capture. Compare across slides—a >2× drop on one slide often indicates RNA degradation or imaging batch effects.",
+      "A >2× drop on one slide often indicates RNA degradation or imaging batch effects.",
   },
   kpi_median_genes: {
     title: "Median Unique Genes per Cell",
-    what: "The middle number of distinct genes detected per cell (transcriptional complexity).",
+    what: "Median number of distinct genes detected per cell (transcriptional complexity).",
     lookFor:
-      "Should scale smoothly with total transcripts. Very low unique genes despite high transcripts suggests a few hyper-abundant genes dominating capture.",
+      "Low unique genes despite high total transcripts suggests a few abundant genes dominating capture.",
   },
   kpi_median_density: {
     title: "Median Transcript Density",
-    what: "RNA transcripts normalized by cell area (counts per 100 µm²), separating cell size from RNA concentration.",
+    what: "RNA transcripts normalized by cell area (counts per 100 µm²).",
     lookFor:
-      "True cells have consistent RNA density across sizes. Extremely low density points to over-expanded/empty segmentation polygons or tissue tears.",
+      "Very low density points to over-expanded/empty segmentation polygons or tissue tears.",
   },
   kpi_est_fdr: {
     title: "Estimated Neg-Probe FDR",
-    what: "Estimated false discovery rate: average negative control probe counts divided by average real gene transcripts, expressed as a percentage.",
+    what: "Average negative control probe counts divided by average real gene transcripts (%).",
     lookFor:
-      "Values below 1% indicate clean, specific hybridization. Values above 2–5% suggest elevated background binding or optical decoding noise.",
+      "Below 1% indicates clean hybridization; >2–5% suggests elevated background binding or decoding noise.",
   },
 
   // ── Pre-Filter Overview ─────────────────────────────────────────────────────
   pre_total_counts: {
     title: "Total Transcripts (Pre-Filter)",
-    what: "Distribution of total RNA counts per cell before pipeline filtering, with the applied minimum cutoff line.",
+    what: "Pre-filter distribution of total RNA counts per cell with the applied cutoff line.",
     lookFor:
-      "A bimodal peak near zero is normal (empty polygons/debris). The cutoff line should sit cleanly in the valley between debris and true cells.",
+      "The cutoff line should sit cleanly in the valley between empty-polygon debris near zero and true cells.",
   },
   pre_n_genes: {
     title: "Unique Genes per Cell (Pre-Filter)",
@@ -61,15 +61,15 @@ export const QC_TOOLTIPS = {
   },
   pre_mad_lines: {
     title: "MAD Lines (3× & 5× MAD)",
-    what: "Median Absolute Deviation (MAD) is a robust, outlier-resistant measure of spread. 3× MAD (strict) and 5× MAD (lenient) mark standard statistical outlier cutoffs.",
+    what: "Robust outlier reference lines at 3× MAD (strict) and 5× MAD (lenient) from the median.",
     lookFor:
-      "Use these reference lines to check whether the pipeline's fixed cutoffs align with the natural statistical tails of your tissue.",
+      "Check whether the applied cutoffs align with the natural statistical tails of your tissue.",
   },
   pre_pct_cut: {
     title: "% Removed Badge",
-    what: "Bin-estimated percentage of pre-filter cells that fall outside the pipeline's red dashed threshold line for this single metric.",
+    what: "Estimated percentage of pre-filter cells falling outside the red dashed cutoff for this metric.",
     lookFor:
-      "Helps pinpoint which individual filter removed the most cells. If one metric removes >30% alone, double-check that it isn't wiping out small real cells (e.g., T cells).",
+      "If one metric removes >30% alone, verify it isn't discarding small real cells (e.g., T cells).",
   },
   pre_log_scale: {
     title: "Log X / Log Y Toggles",
@@ -210,9 +210,9 @@ export const QC_TOOLTIPS = {
   // ── Area vs. Transcripts ────────────────────────────────────────────────────
   biv_heatmap: {
     title: "Cell Area vs. Total Transcripts (2D Density)",
-    what: "Server-binned 2D density heatmap showing how cell size (µm²) relates to total RNA counts across all cells.",
+    what: "2D density heatmap showing how cell area (µm²) relates to total RNA counts across all cells.",
     lookFor:
-      "Healthy cells form a tight diagonal cloud rising from bottom-left to top-right. Off-diagonal clusters reveal segmentation artifacts.",
+      "Healthy cells form a diagonal cloud; off-diagonal clusters reveal segmentation artifacts.",
   },
   biv_scale: {
     title: "Log₁₀ vs. Linear Scale",
@@ -228,9 +228,9 @@ export const QC_TOOLTIPS = {
   },
   biv_quadrants: {
     title: "Four Diagnostic Quadrants",
-    what: "Bottom-left: Debris/fragments (small & low RNA). Top-left: Compact/high-density cells (e.g., plasma cells). Top-right: Large or merged doublets. Bottom-right: Empty/over-expanded polygons.",
+    what: "Bottom-left: debris; Top-left: compact high-RNA cells; Top-right: large/merged doublets; Bottom-right: empty polygons.",
     lookFor:
-      "Heavy density in Bottom-right (Empty Polygons) or Top-right (Merged Doublets) indicates segmentation tuning or stricter area/density cutoffs may help.",
+      "Heavy density in Bottom-right or Top-right suggests tuning segmentation or stricter area/density cutoffs.",
   },
 
   // ── FOV Spatial Map ─────────────────────────────────────────────────────────
@@ -274,15 +274,15 @@ export const QC_TOOLTIPS = {
   // ── Interactive Thresholds ──────────────────────────────────────────────────
   int_sliders: {
     title: "Live Threshold Sliders & Presets",
-    what: "Adjust minimum/maximum cutoffs client-side to preview which cells would be flagged without modifying the underlying Zarr file.",
+    what: "Adjust cutoffs to preview flagged cells live without modifying your dataset.",
     lookFor:
-      "Try 3× MAD (strict) or 5× MAD (lenient) presets first, then watch both the Spatial Tissue Preview and Cluster-Loss chart before exporting.",
+      "Try 3× MAD (strict) or 5× MAD (lenient) presets first, then check the Tissue Preview and Cluster-Loss chart.",
   },
   int_spatial_preview: {
     title: "Live Flagged-Cell Tissue Preview",
-    what: "Plots kept cells in light gray and cells flagged by your current sliders in bright red at their real tissue coordinates.",
+    what: "Plots kept cells in light gray and cells flagged by your sliders in bright red on tissue.",
     lookFor:
-      "Good QC removes scattered noise randomly across the tissue. If red cells form a clean anatomical layer or whole structure, your threshold is too strict!",
+      "Flagged cells should scatter randomly; if red cells trace an anatomical structure, the cutoff is too strict.",
   },
   int_cluster_loss: {
     title: "Cluster-Loss Sanity Check",

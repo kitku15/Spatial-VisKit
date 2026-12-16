@@ -692,9 +692,8 @@ export default function DataExport() {
           </div>
 
           <p className="text-xs text-textMuted mb-3">
-            Select a lasso ROI saved in <b>Interactive Explorer → Cell Sets</b>{" "}
-            (auto-synced across tabs), or upload a Vitessce Cell Sets{" "}
-            <code>.csv</code> file.
+            Pick a saved cohort or lasso ROI from <b>Interactive Explorer</b>,
+            or upload a Cell Sets CSV.
           </p>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -722,7 +721,7 @@ export default function DataExport() {
                 </optgroup>
               )}
               {savedSelections.length > 0 && (
-                <optgroup label="Vitessce Lassos">
+                <optgroup label="Lasso ROIs">
                   {savedSelections.map((sel) => (
                     <option key={sel.id} value={sel.id}>
                       {sel.name} ({sel.count.toLocaleString()} cells)
@@ -737,7 +736,7 @@ export default function DataExport() {
             </span>
 
             <label className="cursor-pointer inline-flex items-center justify-center px-3.5 h-9 bg-primary-light text-primary-dark border border-primary rounded text-xs font-bold hover:bg-primary hover:text-textInverse transition shadow-sm">
-              Upload Vitessce .csv
+              Upload Cell Sets CSV
               <input
                 type="file"
                 accept=".csv"
@@ -1091,8 +1090,7 @@ export default function DataExport() {
                 4. Append Gene Expression (Optional)
               </h2>
               <p className="text-xs text-textMuted">
-                Stream gene expression columns as <code>float32</code> directly
-                from the sparse Zarr matrix.
+                Include normalized expression values for selected genes.
               </p>
             </div>
             {selectedGenes.length > 0 && (
