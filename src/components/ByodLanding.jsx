@@ -15,29 +15,6 @@ import { API_BASE_URL } from "../config/config";
 const SAMPLE_URL =
   "https://pub-e25e16386a87449cbfc5fb4e20e977f0.r2.dev/data_pCosMx_new";
 
-const QUICK_PRESETS = [
-  {
-    id: "cosmx-full",
-    title: "CosMx Full Pipeline",
-    desc: "Raw CosMx data → QC, clustering, annotation & Spatial-VisKit export",
-  },
-  {
-    id: "xenium-full",
-    title: "Xenium Full Pipeline",
-    desc: "Raw 10x Xenium data with Xenium QC thresholds & Spatial-VisKit export",
-  },
-  {
-    id: "qc-only",
-    title: "QC & Filtering Only",
-    desc: "Format data and run quality control with automatic per-sample cutoffs",
-  },
-  {
-    id: "downstream-byo",
-    title: "Start from .h5ad",
-    desc: "Skip QC/clustering and run downstream analysis on your own file",
-  },
-];
-
 function DatasetSourcePanel({
   mode,
   localDatasets,
@@ -250,7 +227,7 @@ export default function ByodLanding() {
           {/* LEFT COLUMN: Standalone Configure scSpatial-Kit Card */}
           <section className="lg:col-span-5 bg-panel border border-borderMain rounded-xl shadow-sm p-6 flex flex-col justify-between">
             <div>
-              <div className="flex items-center gap-3 mb-3">
+              <div className="flex items-center gap-3">
                 <img
                   src="/scspatialkit_icon.png"
                   alt="scSpatial-Kit"
@@ -265,35 +242,6 @@ export default function ByodLanding() {
                     <span className="font-mono text-[11px]">.toml</span> config
                     for CosMx or Xenium without hand-editing files.
                   </p>
-                </div>
-              </div>
-
-              <div className="mt-5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted mb-2">
-                  Quick-Start Templates
-                </div>
-                <div className="flex flex-col gap-2">
-                  {QUICK_PRESETS.map((p) => (
-                    <Link
-                      key={p.id}
-                      href={`/configure?preset=${p.id}`}
-                      className="group p-2.5 rounded-lg border border-borderLight bg-app hover:border-primary hover:bg-primary-light/40 transition-all flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-textMain group-hover:text-primary-dark">
-                          {p.title}
-                        </div>
-                        <div className="text-[11px] text-textMuted leading-snug mt-0.5">
-                          {p.desc}
-                        </div>
-                      </div>
-                      <ArrowRight
-                        size={14}
-                        className="text-textMuted group-hover:text-primary shrink-0 group-hover:translate-x-0.5 transition-transform"
-                        aria-hidden="true"
-                      />
-                    </Link>
-                  ))}
                 </div>
               </div>
             </div>
