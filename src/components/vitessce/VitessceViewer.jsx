@@ -74,6 +74,20 @@ export default function VitessceViewer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isFullscreen]);
 
+  // Force Vitessce's react-grid-layout & Deck.gl to re-measure container width
+  // after entering or exiting fullscreen (container flips between w-screen and w-full).
+  useEffect(() => {
+    const fireResize = () => window.dispatchEvent(new Event("resize"));
+    const rafId = requestAnimationFrame(fireResize);
+    const t1 = setTimeout(fireResize, 120);
+    const t2 = setTimeout(fireResize, 320);
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [fullscreenMode]);
+
   const [selectedSlide, setSelectedSlide] = useState("");
   const [selectedSample, setSelectedSample] = useState("");
   const [activeCategory, setActiveCategory] = useState(
