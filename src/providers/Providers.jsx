@@ -2,6 +2,7 @@
 
 import "./canvasPatch";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { APP_MODE } from "../config/config";
 import { useMetadata } from "../hooks/useMetadata";
@@ -170,7 +171,12 @@ function ViewerStateProvider({ dataUrl, configB64, children }) {
 }
 
 function DatasetGate({ children }) {
+  const pathname = usePathname();
   const { dataUrl, configB64 } = useDataset();
+  // Standalone utility routes (like /configure) do not require a ?data= URL.
+  if (pathname?.startsWith("/configure")) {
+    return children;
+  }
   // No data URL in the address bar or session: show the BYOD landing page.
   if (!dataUrl) return <ByodLanding />;
   return (
