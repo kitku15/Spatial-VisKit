@@ -380,8 +380,9 @@ export const PRESETS = {
   },
   "qc-only": {
     id: "qc-only",
-    label: "QC Only (Adaptive MAD)",
-    description: "Format & quality-control only using per-sample MAD cutoffs",
+    label: "QC & Filtering Only",
+    description:
+      "Format data and run quality control with automatic per-sample cutoffs",
     build: () => {
       const cfg = createBaseConfig();
       cfg.project.analysis_name = "CosMx_QC_check";

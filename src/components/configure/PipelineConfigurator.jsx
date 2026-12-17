@@ -445,7 +445,7 @@ export default function PipelineConfigurator() {
         </Link>
         <div className="flex items-center gap-2.5">
           <img
-            src="/scspatialkit_logo.svg"
+            src="/scspatialkit_icon.png"
             alt="scSpatial-Kit"
             className="h-7 w-7 rounded bg-white p-0.5 object-contain"
           />
@@ -954,8 +954,10 @@ export default function PipelineConfigurator() {
                       }
                       className="w-full border border-borderMain rounded-md px-2.5 py-1.5 text-xs bg-app text-textMain outline-none focus:border-primary cursor-pointer"
                     >
-                      <option value="hard">Hard Cutoffs</option>
-                      <option value="mad">Per-Sample MAD (Adaptive)</option>
+                      <option value="hard">Fixed Cutoffs (Hard)</option>
+                      <option value="mad">
+                        Automatic Per-Sample Cutoffs (MAD)
+                      </option>
                     </select>
                     <FieldHint
                       text="Adaptive MAD adjusts per sample using median ± k·MAD."
