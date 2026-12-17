@@ -12,7 +12,6 @@ import CohortSelectorCard from "../components/compare/CohortSelectorCard";
 import ExploratoryDEPanel from "../components/compare/ExploratoryDEPanel";
 import InfoTooltip from "../components/ui/InfoTooltip";
 
-
 const COLOR_A = "#2563eb";
 const COLOR_B = "#dc2626";
 
@@ -105,7 +104,7 @@ export default function CohortCompare({ customColors = {} }) {
   const { dataUrl, configB64 } = useDataset();
   const { meta } = useViewer();
   const { selections } = useSelections();
-  const { cohorts, addCohort, setIsDrawerOpen } = useCohorts();
+  const { cohorts, addCohort } = useCohorts();
 
   const [schema, setSchema] = useState(null);
   const [schemaLoading, setSchemaLoading] = useState(false);
@@ -574,15 +573,6 @@ export default function CohortCompare({ customColors = {} }) {
             Replicate-aware statistical comparison across cell-type composition,
             QC, morphometrics, gene signatures, spatial LR, and TF activity.
           </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setIsDrawerOpen(true)}
-            className="px-3 h-8 text-xs font-semibold rounded border border-borderMain bg-panel text-textMain hover:border-primary hover:text-primary cursor-pointer"
-          >
-            Manage Cohorts / Import GeoJSON ({cohorts.length})
-          </button>
         </div>
       </div>
 

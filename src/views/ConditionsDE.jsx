@@ -18,7 +18,6 @@ import {
   useGeneExpressionsQueries,
 } from "../hooks/useDatasetQueries";
 
-
 function SearchableSelect({ options, value, onChange, placeholder }) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -729,16 +728,6 @@ export default function ConditionsDE() {
               <option value={0.001}>0.001</option>
             </select>
           </label>
-        </div>
-
-        {/* Live KPI pills */}
-        <div className="flex items-center gap-1.5 text-xs font-bold h-9">
-          <span className="px-2.5 h-8 inline-flex items-center rounded bg-danger-light text-danger-dark">
-            Up ({testCond}): {degCounts.up}
-          </span>
-          <span className="px-2.5 h-8 inline-flex items-center rounded bg-primary-light text-primary-dark">
-            Up ({refCond}): {degCounts.down}
-          </span>
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-2.5 min-h-[36px]">

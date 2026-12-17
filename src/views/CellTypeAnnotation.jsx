@@ -17,7 +17,6 @@ import {
 } from "../hooks/useDatasetQueries";
 import { computePairMetrics } from "../utils/annotationMetrics";
 
-
 const hexToRgba = (hex, alpha) => {
   if (!hex || !hex.startsWith("#") || hex.length < 7) {
     return `rgba(100, 116, 139, ${alpha})`;
@@ -621,7 +620,7 @@ export default function CellTypeAnnotation({
             <button
               type="button"
               onClick={addColumn}
-              className="bg-success-light text-success-dark border border-success px-3.5 h-9 rounded text-xs hover:bg-success hover:text-textInverse transition flex items-center justify-center font-bold"
+              className="bg-primary-light text-primary-dark border border-primary/40 px-3.5 h-9 rounded text-xs hover:bg-primary hover:text-textInverse transition flex items-center justify-center font-bold cursor-pointer"
             >
               + Add Flow Step
             </button>

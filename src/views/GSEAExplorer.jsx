@@ -14,7 +14,6 @@ import { buildMultiplexHref } from "../utils/deepLinks";
 import { useDataset } from "../providers/viewerContext";
 import { useAuxJsonQuery } from "../hooks/useDatasetQueries";
 
-
 function formatPathwayName(name) {
   let t = String(name || "")
     .replace(/HALLMARK_|KEGG_|REACTOME_/gi, "")
@@ -607,75 +606,74 @@ export default function GSEAExplorer() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-end gap-2 bg-app/70 border border-borderLight rounded-md px-3 py-1.5">
-              <label className="flex flex-col gap-1">
-                <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
-                  Min Size
-                  <InfoTooltip {...GSEA_TOOLTIPS.fdr} />
-                </span>
-                <input
-                  type="number"
-                  value={minSize}
-                  onChange={(e) => setMinSize(e.target.value)}
-                  className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
-                  Max Size
-                </span>
-                <input
-                  type="number"
-                  value={maxSize}
-                  onChange={(e) => setMaxSize(e.target.value)}
-                  className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
-                  Max FDR
-                </span>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={padjThreshold}
-                  onChange={(e) => setPadjThreshold(e.target.value)}
-                  className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
-                  Min |NES|
-                  <InfoTooltip {...GSEA_TOOLTIPS.nes} />
-                </span>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={nesThreshold}
-                  onChange={(e) => setNesThreshold(e.target.value)}
-                  className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs"
-                />
-              </label>
+            <div
+              className="hidden xl:block h-9 border-l border-borderMain mx-0.5"
+              aria-hidden="true"
+            />
 
-              <button
-                type="button"
-                onClick={runInteractiveGSEA}
-                disabled={isComputing}
-                className={`px-4 h-9 rounded text-xs font-bold shadow-sm transition-all disabled:opacity-50 ${
-                  isDirty || needsCompute
-                    ? "bg-warning text-textInverse border border-warning-dark hover:bg-warning-dark shadow-md"
-                    : "bg-primary text-textInverse hover:bg-primary-dark"
-                }`}
-              >
-                {isComputing
-                  ? "Computing..."
-                  : isDirty
-                    ? "Update GSEA"
-                    : "Run Interactive GSEA"}
-              </button>
-            </div>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
+                Min Size
+                <InfoTooltip {...GSEA_TOOLTIPS.fdr} />
+              </span>
+              <input
+                type="number"
+                value={minSize}
+                onChange={(e) => setMinSize(e.target.value)}
+                className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs tabular-nums"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
+                Max Size
+              </span>
+              <input
+                type="number"
+                value={maxSize}
+                onChange={(e) => setMaxSize(e.target.value)}
+                className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs tabular-nums"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
+                Max FDR
+              </span>
+              <input
+                type="number"
+                step="0.01"
+                value={padjThreshold}
+                onChange={(e) => setPadjThreshold(e.target.value)}
+                className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs tabular-nums"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
+                Min |NES|
+                <InfoTooltip {...GSEA_TOOLTIPS.nes} />
+              </span>
+              <input
+                type="number"
+                step="0.1"
+                value={nesThreshold}
+                onChange={(e) => setNesThreshold(e.target.value)}
+                className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs tabular-nums"
+              />
+            </label>
 
-            <div className="ml-auto flex flex-wrap items-center gap-2 min-h-[36px]">
+            <button
+              type="button"
+              onClick={runInteractiveGSEA}
+              disabled={isComputing}
+              className="px-4 h-9 rounded text-xs font-bold shadow-sm transition-colors disabled:opacity-50 bg-primary text-textInverse hover:bg-primary-dark cursor-pointer"
+            >
+              {isComputing
+                ? "Computing..."
+                : isDirty
+                  ? "Update GSEA"
+                  : "Run Interactive GSEA"}
+            </button>
+
+            <div className="ml-auto flex items-center gap-2 h-9">
               <button
                 type="button"
                 onClick={downloadGseaCsv}
