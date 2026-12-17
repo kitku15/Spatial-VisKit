@@ -486,7 +486,7 @@ export default function Layout({
           </div>
         </aside>
 
-        <div className="flex-1 bg-app overflow-hidden">{children}</div>
+        <div className="flex-1 min-w-0 bg-app overflow-hidden">{children}</div>
       </main>
     </div>
   );

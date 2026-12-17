@@ -661,8 +661,8 @@ export default function VitessceViewer({
     <div
       className={
         isFullscreen
-          ? "fixed inset-0 z-40 flex flex-col w-screen h-screen bg-panel"
-          : "flex flex-col w-full h-full relative"
+          ? "fixed inset-0 z-40 flex flex-col bg-panel overflow-hidden"
+          : "flex flex-col w-full h-full min-w-0 relative overflow-hidden"
       }
     >
       <div className="bg-panel border-b border-borderLight px-4 py-2 flex flex-wrap gap-x-5 gap-y-2 items-center z-10 shadow-sm">
