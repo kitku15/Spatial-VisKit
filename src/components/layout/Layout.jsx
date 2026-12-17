@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { CircleHelp, Layers, PanelLeft } from "lucide-react";
 import { APP_MODE, PROJECT_TITLE } from "../../config/config";
 import { useCohorts } from "../../providers/cohortContext";
 import { useSelections } from "../../providers/selectionContext";
@@ -55,7 +56,11 @@ function NavLink({ to, className, children }) {
   const pathname = usePathname();
   const isActive = pathname === to.split("?")[0];
   return (
-    <Link href={to} className={className({ isActive })}>
+    <Link
+      href={to}
+      aria-current={isActive ? "page" : undefined}
+      className={className({ isActive })}
+    >
       {children}
     </Link>
   );
@@ -100,6 +105,9 @@ export default function Layout({
     navItemBase +
     "text-textMuted border-transparent opacity-50 cursor-not-allowed font-medium flex justify-between items-center";
 
+  const headerRef = useRef(null);
+  const shortcutsRef = useRef(null);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       window.dispatchEvent(new Event("resize"));
@@ -107,28 +115,90 @@ export default function Layout({
     return () => clearTimeout(timer);
   }, [sidebarOpen]);
 
+  // Close native <details> header popovers on outside pointerdown
+  useEffect(() => {
+    const onPointerDown = (event) => {
+      headerRef.current
+        ?.querySelectorAll("details.svk-popover[open]")
+        .forEach((popover) => {
+          if (!popover.contains(event.target)) popover.open = false;
+        });
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, []);
+
+  // Global keyboard shortcuts: H (focus mode / sidebar), C (cohorts), ? (help), Esc (close)
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target;
+      const tag = target?.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "SELECT" ||
+        tag === "TEXTAREA" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+
+      if (event.key === "Escape") {
+        setIsDrawerOpen(false);
+        headerRef.current
+          ?.querySelectorAll("details.svk-popover[open]")
+          .forEach((popover) => {
+            popover.open = false;
+          });
+        return;
+      }
+
+      if (event.key === "h" || event.key === "H") {
+        event.preventDefault();
+        setSidebarOpen((prev) => !prev);
+      } else if (event.key === "c" || event.key === "C") {
+        event.preventDefault();
+        setIsDrawerOpen((prev) => !prev);
+      } else if (event.key === "?") {
+        event.preventDefault();
+        if (shortcutsRef.current) {
+          shortcutsRef.current.open = !shortcutsRef.current.open;
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [setSidebarOpen, setIsDrawerOpen]);
+
   return (
     <div className="flex flex-col h-screen bg-app">
-      <header className="bg-header text-3xl p-3 flex items-center gap-4 text-textInverse font-semibold shrink-0">
+      <header
+        ref={headerRef}
+        className="bg-header text-3xl p-3 flex items-center gap-4 text-textInverse font-semibold shrink-0"
+      >
         <button
+          type="button"
           onClick={() => setSidebarOpen((prev) => !prev)}
-          className="text-2xl flex items-center justify-center w-10 h-10 rounded hover:bg-primary transition-colors focus:outline-none cursor-pointer"
-          title="Toggle Sidebar"
+          aria-pressed={!sidebarOpen}
+          aria-label={sidebarOpen ? "Hide sidebar (H)" : "Show sidebar (H)"}
+          className="flex items-center justify-center w-10 h-10 rounded hover:bg-primary transition-colors cursor-pointer"
+          title={sidebarOpen ? "Hide Sidebar (H)" : "Show Sidebar (H)"}
         >
-          ☰
+          <PanelLeft size={20} aria-hidden="true" />
         </button>
         <span>{PROJECT_TITLE}</span>
         <div className="ml-auto flex items-center gap-3">
           <button
             type="button"
             onClick={() => setIsDrawerOpen(true)}
-            className={`text-sm font-bold px-3 py-1.5 rounded border transition-colors cursor-pointer flex items-center gap-2 ${
+            className={`text-sm font-bold px-3 py-1.5 rounded border transition-colors cursor-pointer flex items-center gap-2 tabular-nums ${
               unsavedLassoCount > 0
                 ? "bg-warning text-textInverse border-warning-dark shadow-sm"
                 : "bg-primary/90 hover:bg-primary text-textInverse border-white/25"
             }`}
-            title="Manage saved cohorts and lasso ROIs"
+            title="Manage saved cohorts and lasso ROIs (C)"
           >
+            <Layers size={15} aria-hidden="true" />
             <span>
               Cohorts ({cohorts.length})
               {unsavedLassoCount > 0 ? ` • +${unsavedLassoCount} Lasso` : ""}
@@ -139,6 +209,48 @@ export default function Layout({
               Lite Mode
             </span>
           )}
+          <details ref={shortcutsRef} className="svk-popover relative">
+            <summary
+              className="flex items-center justify-center w-9 h-9 rounded border border-white/20 hover:bg-white/15 transition-colors cursor-pointer text-textInverse"
+              title="Keyboard shortcuts (?)"
+              aria-label="Keyboard shortcuts"
+            >
+              <CircleHelp size={18} aria-hidden="true" />
+            </summary>
+            <div className="absolute right-0 mt-2 w-64 rounded-lg bg-panel text-textMain border border-borderMain shadow-xl p-3.5 z-50 text-left font-normal">
+              <div className="text-xs font-bold uppercase tracking-wider text-textMuted mb-2.5 pb-1.5 border-b border-borderLight">
+                Keyboard Shortcuts
+              </div>
+              <dl className="flex flex-col gap-2 text-xs">
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-textMain">Toggle sidebar / focus mode</dt>
+                  <dd className="px-1.5 py-0.5 rounded bg-app border border-borderMain font-mono text-[11px] font-semibold text-textMain">
+                    H
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-textMain">Open / close Cohorts</dt>
+                  <dd className="px-1.5 py-0.5 rounded bg-app border border-borderMain font-mono text-[11px] font-semibold text-textMain">
+                    C
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-textMain">Keyboard shortcuts</dt>
+                  <dd className="px-1.5 py-0.5 rounded bg-app border border-borderMain font-mono text-[11px] font-semibold text-textMain">
+                    ?
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-textMain">
+                    Close drawers &amp; popovers
+                  </dt>
+                  <dd className="px-1.5 py-0.5 rounded bg-app border border-borderMain font-mono text-[11px] font-semibold text-textMain">
+                    Esc
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </details>
         </div>
       </header>
 

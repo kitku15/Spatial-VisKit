@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ArrowRight, Database, Microscope } from "lucide-react";
 import { API_BASE_URL } from "../config/config";
 
 // BYOD Landing Page: shown when no ?data= URL is present (or restorable).
@@ -40,7 +41,11 @@ export default function ByodLanding() {
 
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
-      <div className="bg-paper p-8 rounded-lg shadow-lg border border-stroke max-w-xl w-full text-center">
+      <div className="bg-paper p-8 rounded-xl shadow-lg border border-stroke max-w-xl w-full text-center">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary-light text-primary-dark text-xs font-semibold mb-3 border border-primary/20">
+          <Microscope size={14} aria-hidden="true" />
+          <span>Spatial-VisKit</span>
+        </div>
         <h1 className="text-2xl font-bold text-label mb-2">
           Spatial Transcriptomics Explorer
         </h1>
@@ -53,30 +58,37 @@ export default function ByodLanding() {
         {/* Local Datasets Library (auto-discovered from LOCAL_DATASETS_DIR; hidden on cloud) */}
         {localDatasets.length > 0 && (
           <div className="mb-6 text-left">
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center justify-between mb-2.5">
               <span className="font-bold text-sm text-label">
                 Local Datasets on This Device
               </span>
-              <span className="text-xs text-selpanel">
+              <span className="text-xs text-selpanel tabular-nums">
                 {localDatasets.length} found
               </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-60 overflow-y-auto pr-1">
               {localDatasets.map((ds) => (
                 <button
                   key={ds.id}
                   type="button"
                   onClick={() => openLocalDataset(ds)}
-                  className="text-left p-3 rounded border border-stroke bg-background hover:border-primary hover:bg-primary/5 transition flex flex-col gap-1 shadow-sm"
+                  className="group text-left p-3.5 rounded-lg border border-stroke bg-background hover:border-primary hover:bg-primary-light/40 hover:shadow-md transition-all flex flex-col gap-1.5 shadow-sm cursor-pointer"
                 >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary-light text-primary-dark border border-primary/20">
+                      <Database size={10} aria-hidden="true" />
+                      Local · {inputMode === "full" ? "Full" : "Lite"}
+                    </span>
+                  </div>
                   <span className="font-bold text-sm text-label truncate">
                     {ds.name}
                   </span>
                   <span className="text-[11px] text-selpanel truncate font-mono">
                     {ds.path_label}
                   </span>
-                  <span className="text-[11px] text-primary font-semibold mt-0.5">
-                    Open locally →
+                  <span className="inline-flex items-center gap-1 text-[11px] text-primary font-semibold mt-1 group-hover:translate-x-0.5 transition-transform">
+                    Open locally
+                    <ArrowRight size={12} aria-hidden="true" />
                   </span>
                 </button>
               ))}
