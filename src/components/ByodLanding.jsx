@@ -215,6 +215,17 @@ export default function ByodLanding() {
   const [localDatasets, setLocalDatasets] = useState([]);
   const [modalMode, setModalMode] = useState(null); // "lite" | "full" | null
   const [hoveredStage, setHoveredStage] = useState(null); // "configure" | "lite" | "full" | null
+  const [activeStage, setActiveStage] = useState(null); // "configure" | "lite" | "full" | null
+
+  // Dismiss active stage popover on Escape
+  useEffect(() => {
+    if (!activeStage || modalMode) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setActiveStage(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeStage, modalMode]);
 
   useEffect(() => {
     let active = true;
@@ -251,134 +262,186 @@ export default function ByodLanding() {
   };
 
   return (
-    <div className="min-h-screen bg-app text-textMain flex flex-col px-5 sm:px-8 py-4 lg:py-5 overflow-x-hidden">
-      {/* Top Editorial Header */}
-      <header className="w-full max-w-[1360px] mx-auto flex flex-col sm:flex-row sm:items-start justify-between gap-4 z-20 relative">
-        <div>
-          <img
-            src="/logo_hor.svg"
-            alt="Spatial-VisKit"
-            className="h-9 sm:h-10 w-auto mb-1.5"
-          />
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-textMain tracking-tight">
-            How would you like to get started?
-          </h1>
-          <p className="text-sm text-textMuted mt-1">
-            Configure a pipeline run or open a dataset to explore.
-          </p>
-        </div>
-
+    <div
+      onClick={() => activeStage && setActiveStage(null)}
+      className="min-h-screen bg-app text-textMain flex flex-col px-5 sm:px-8 py-4 lg:py-5 overflow-x-hidden"
+    >
+      {/* Top-Left Editorial Header with Relocated Sample Dataset Pill */}
+      <header className="w-full max-w-[1360px] mx-auto z-20 relative">
+        <img
+          src="/logo_hor.svg"
+          alt="Spatial-VisKit"
+          className="h-9 sm:h-10 w-auto mb-1.5"
+        />
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-textMain tracking-tight">
+          How would you like to get started?
+        </h1>
+        <p className="text-sm text-textMuted mt-1">
+          Configure a pipeline run or open a dataset to explore.
+        </p>
         <button
           type="button"
-          onClick={() =>
-            openRemoteDataset(SAMPLE_URL, "full", "Sample Dataset (CosMx)")
-          }
-          className="inline-flex items-center justify-center gap-1.5 self-start px-4 py-2 rounded-lg border border-accent bg-panel text-accent-dark hover:bg-accent hover:text-textInverse text-xs font-bold transition-colors shadow-sm cursor-pointer shrink-0"
+          onClick={(e) => {
+            e.stopPropagation();
+            openRemoteDataset(SAMPLE_URL, "full", "Sample Dataset (CosMx)");
+          }}
+          className="inline-flex items-center gap-1.5 mt-2.5 px-3 py-1 rounded-full border border-borderMain bg-panel/80 hover:border-primary hover:text-primary text-xs font-semibold text-textMuted transition-colors cursor-pointer"
         >
-          <Sparkles size={14} aria-hidden="true" />
+          <Sparkles size={12} aria-hidden="true" className="text-primary" />
           Try Sample Dataset
+          <ArrowRight size={12} aria-hidden="true" />
         </button>
       </header>
 
       {/* ================================================================
-          DESKTOP (lg+): EDITORIAL LIGHT-AND-SHADOW DIAGONAL NARRATIVE
+          DESKTOP (lg+): CLEAN INTERACTIVE LIGHT-AND-SHADOW CANVAS
           ================================================================ */}
       <main className="hidden lg:flex flex-1 items-center justify-center w-full max-w-[1360px] mx-auto">
-        <div className="relative w-full aspect-[1200/580] max-h-[calc(100vh-145px)] min-h-[450px]">
-          {/* Background SVG Narrative Scene (z-0, non-blocking) */}
-          <div className="absolute inset-0 z-0 pointer-events-none">
-            <LightBeamScene hoveredStage={hoveredStage} />
+        <div className="relative w-full aspect-[1200/560] max-h-[calc(100vh-160px)] min-h-[450px]">
+          {/* Interactive SVG Scene (all 3 stages clickable) */}
+          <div className="absolute inset-0 z-0">
+            <LightBeamScene
+              hoveredStage={hoveredStage}
+              activeStage={activeStage}
+              onHoverStage={setHoveredStage}
+              onSelectStage={(stage) =>
+                setActiveStage((prev) => (prev === stage ? null : stage))
+              }
+            />
           </div>
 
-          {/* Stage 1 Card — Mid-Left above the flashlight */}
-          <section
-            onMouseEnter={() => setHoveredStage("configure")}
-            onMouseLeave={() => setHoveredStage(null)}
-            className="absolute left-[1%] top-[20%] w-[285px] xl:w-[305px] z-10 bg-panel/95 backdrop-blur-sm border border-borderMain hover:border-primary rounded-xl shadow-md hover:shadow-lg transition-all p-4 flex flex-col gap-3"
-          >
-            <div className="flex items-start gap-2.5">
-              <img
-                src="/scspatialkit_icon.png"
-                alt="scSpatial-Kit"
-                className="h-10 w-10 rounded-full bg-white p-0.5 ring-2 ring-white border border-borderLight shadow-sm object-contain shrink-0"
-              />
-              <div className="min-w-0">
-                <h2 className="text-sm font-bold text-textMain leading-snug">
-                  Configure scSpatial-Kit
-                </h2>
-                <p className="text-[11px] text-textMuted mt-0.5 leading-relaxed">
-                  Build a ready-to-run{" "}
-                  <span className="font-mono text-[10px]">.toml</span> config
-                  for CosMx or Xenium without hand-editing files.
-                </p>
-              </div>
-            </div>
-            <Link
-              href="/configure"
-              className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg bg-primary text-textInverse font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm"
+          {/* Stage 1 Popover — Shown only when Flashlight is clicked */}
+          {activeStage === "configure" && (
+            <section
+              role="dialog"
+              aria-label="Configure scSpatial-Kit"
+              onClick={(e) => e.stopPropagation()}
+              className="absolute left-[4%] top-[18%] w-[300px] z-20 bg-panel/95 backdrop-blur-sm border border-primary/50 rounded-xl shadow-xl p-4 flex flex-col gap-3"
             >
-              Open Pipeline Configurator
-              <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-          </section>
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <img
+                    src="/scspatialkit_icon.png"
+                    alt="scSpatial-Kit"
+                    className="h-9 w-9 rounded-full bg-white p-0.5 ring-2 ring-white border border-borderLight shadow-sm object-contain shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-bold text-textMain leading-snug">
+                      Configure scSpatial-Kit
+                    </h2>
+                    <p className="text-[11px] text-textMuted mt-0.5 leading-relaxed">
+                      Build a ready-to-run{" "}
+                      <span className="font-mono text-[10px]">.toml</span>{" "}
+                      config for CosMx or Xenium without hand-editing files.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveStage(null)}
+                  aria-label="Close"
+                  className="p-1 rounded-md text-textMuted hover:text-textMain hover:bg-app transition-colors cursor-pointer shrink-0"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <Link
+                href="/configure"
+                className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg bg-primary text-textInverse font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm"
+              >
+                Open Pipeline Configurator
+                <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            </section>
+          )}
 
-          {/* Stage 2 Card — Bottom-Center cleanly below the small cat */}
-          <section
-            onMouseEnter={() => setHoveredStage("lite")}
-            onMouseLeave={() => setHoveredStage(null)}
-            className="absolute left-[45%] -translate-x-1/2 bottom-[2%] w-[300px] xl:w-[320px] z-10 bg-panel/95 backdrop-blur-sm border border-borderMain hover:border-primary rounded-xl shadow-md hover:shadow-lg transition-all p-4 flex flex-col gap-2.5"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-textMuted">
-                  Lite Mode
-                </span>
-                <h2 className="text-sm font-bold text-textMain leading-snug">
-                  Explore My Own Dataset
-                </h2>
-                <p className="text-[11px] text-textMuted mt-0.5 leading-snug">
-                  Open a standalone AnnData Zarr dataset.
-                </p>
+          {/* Stage 2 Popover — Shown only when Small Black Cat is clicked */}
+          {activeStage === "lite" && (
+            <section
+              role="dialog"
+              aria-label="Explore My Own Dataset (Lite Mode)"
+              onClick={(e) => e.stopPropagation()}
+              className="absolute left-[45.5%] -translate-x-1/2 top-[79.5%] w-[315px] z-20 bg-panel/95 backdrop-blur-sm border border-primary/50 rounded-xl shadow-xl p-4 flex flex-col gap-2.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-textMuted">
+                    Lite Mode
+                  </span>
+                  <h2 className="text-sm font-bold text-textMain leading-snug">
+                    Explore My Own Dataset
+                  </h2>
+                  <p className="text-[11px] text-textMuted mt-0.5 leading-snug">
+                    Open a standalone AnnData Zarr dataset from a remote URL or
+                    local device.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveStage(null)}
+                  aria-label="Close"
+                  className="p-1 rounded-md text-textMuted hover:text-textMain hover:bg-app transition-colors cursor-pointer shrink-0"
+                >
+                  <X size={14} />
+                </button>
               </div>
               <button
                 type="button"
-                onClick={() => setModalMode("lite")}
-                className="shrink-0 px-3 py-1.5 rounded-lg bg-primary text-textInverse hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                onClick={() => {
+                  setActiveStage(null);
+                  setModalMode("lite");
+                }}
+                className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg bg-primary text-textInverse hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer"
               >
                 Load Dataset
+                <ArrowRight size={14} aria-hidden="true" />
               </button>
-            </div>
-          </section>
+            </section>
+          )}
 
-          {/* Stage 3 Card — Upper-Right beside the projected shadow */}
-          <section
-            onMouseEnter={() => setHoveredStage("full")}
-            onMouseLeave={() => setHoveredStage(null)}
-            className="absolute right-[1%] top-[24%] w-[275px] xl:w-[295px] z-10 bg-panel/95 backdrop-blur-sm border border-borderMain hover:border-primary rounded-xl shadow-md hover:shadow-lg transition-all p-4 flex flex-col gap-2.5"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-accent-dark">
-                  Full Mode
-                </span>
-                <h2 className="text-sm font-bold text-textMain leading-snug">
-                  Explore Pipeline Outputs
-                </h2>
-                <p className="text-[11px] text-textMuted mt-0.5 leading-snug">
-                  Open a full scSpatial-Kit output bundle exported for
-                  Spatial-VisKit.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setModalMode("full")}
-              className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg bg-primary text-textInverse hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer"
+          {/* Stage 3 Popover — Shown only when Large Shadow Cat is clicked */}
+          {activeStage === "full" && (
+            <section
+              role="dialog"
+              aria-label="Explore Pipeline Outputs (Full Mode)"
+              onClick={(e) => e.stopPropagation()}
+              className="absolute right-[1%] top-[6%] w-[290px] z-20 bg-panel/95 backdrop-blur-sm border border-primary/50 rounded-xl shadow-xl p-4 flex flex-col gap-2.5"
             >
-              Load Outputs
-              <ArrowRight size={14} aria-hidden="true" />
-            </button>
-          </section>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-accent-dark">
+                    Full Mode
+                  </span>
+                  <h2 className="text-sm font-bold text-textMain leading-snug">
+                    Explore Pipeline Outputs
+                  </h2>
+                  <p className="text-[11px] text-textMuted mt-0.5 leading-snug">
+                    Open a full scSpatial-Kit output bundle exported for
+                    Spatial-VisKit.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveStage(null)}
+                  aria-label="Close"
+                  className="p-1 rounded-md text-textMuted hover:text-textMain hover:bg-app transition-colors cursor-pointer shrink-0"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveStage(null);
+                  setModalMode("full");
+                }}
+                className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg bg-primary text-textInverse hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer"
+              >
+                Load Outputs
+                <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </section>
+          )}
         </div>
       </main>
 

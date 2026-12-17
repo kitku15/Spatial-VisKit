@@ -1,412 +1,641 @@
 "use client";
 
 /**
- * Editorial light-and-shadow flat-vector SVG scene for the Spatial-VisKit landing page:
- *   Stage 1 (left):   Matte-black flashlight with berry-pink lens casting a soft diagonal beam
- *   Stage 2 (center): Matte-black sitting cat silhouette speckled with pink spatial dots (RAW SPATIAL DATA)
- *   Stage 3 (right):  Large projected cat shadow filled with spatial cluster dots (REVEALED VISUALIZATION)
+ * Editorial light-and-shadow flat-vector SVG scene for the Spatial-VisKit landing page.
+ *
+ * Uses a SINGLE shared side-profile sitting cat silhouette (`#svk-cat-silhouette`)
+ * for both the small foreground matte-black cat (Stage 2) and the large projected
+ * shadow cat (Stage 3), ensuring exact 1:1 geometric correspondence.
+ *
+ * All 3 elements + their minimalist labels are interactive buttons (`onSelectStage`).
  */
 
-// Deterministic spatial dots inside the small black cat (Stage 2)
-const RAW_CAT_DOTS = [
-  { cx: 525, cy: 298, r: 2.2, c: "#f06292", o: 0.95 },
-  { cx: 541, cy: 289, r: 1.7, c: "#ffd9da", o: 0.85 },
-  { cx: 533, cy: 312, r: 2.6, c: "#d81b60", o: 0.95 },
-  { cx: 552, cy: 318, r: 1.8, c: "#f06292", o: 0.85 },
-  { cx: 520, cy: 326, r: 2.0, c: "#d81b60", o: 0.9 },
-  { cx: 544, cy: 334, r: 2.4, c: "#eb638b", o: 0.9 },
-  { cx: 528, cy: 344, r: 1.6, c: "#ffd9da", o: 0.8 },
-  { cx: 556, cy: 342, r: 2.1, c: "#d81b60", o: 0.85 },
-  { cx: 537, cy: 324, r: 1.5, c: "#ffffff", o: 0.7 },
-  { cx: 518, cy: 310, r: 1.5, c: "#f06292", o: 0.8 },
-  { cx: 548, cy: 303, r: 1.9, c: "#d81b60", o: 0.9 },
-  { cx: 535, cy: 277, r: 1.6, c: "#f06292", o: 0.85 },
+// Single shared side-profile sitting cat path in normalized 0..110 x 0..135 coordinates (facing right)
+const CAT_SILHOUETTE_PATH = `
+  M 20 128
+  C 11 127, 4 119, 4 107
+  C 4 95, 11 86, 17 86
+  C 21 86, 22 90, 19 93
+  C 15 96, 13 102, 14 109
+  C 15 116, 20 120, 26 120
+  C 24 104, 28 84, 39 68
+  C 46 57, 50 47, 51 37
+  C 48 31, 48 23, 51 17
+  L 53 7
+  C 54 4, 57 4, 59 7
+  L 64 15
+  C 66 15, 68 15, 70 15
+  L 74 8
+  C 76 5, 79 5, 79 9
+  L 79 19
+  C 83 22, 85 26, 86 29
+  C 90 31, 92 33, 91 36
+  C 90 38, 86 39, 83 40
+  C 82 43, 79 45, 75 46
+  C 78 55, 80 68, 79 84
+  C 79 98, 78 111, 80 121
+  C 83 122, 86 124, 86 127
+  C 86 128, 84 128, 81 128
+  L 66 128
+  C 64 128, 63 126, 63 124
+  L 63 114
+  C 58 118, 52 121, 47 123
+  L 54 124
+  C 57 124, 58 126, 58 128
+  Z
+`;
+
+// Subtle pinpoint raw-transcript specks inside the matte-black cat (local 0..110 x 0..135)
+const RAW_TRANSCRIPT_SPECKS = [
+  { cx: 64, cy: 33, r: 1.35, c: "#f48fb1", o: 0.9 },
+  { cx: 58, cy: 56, r: 1.6, c: "#d81b60", o: 0.95 },
+  { cx: 69, cy: 66, r: 1.25, c: "#ffd9da", o: 0.85 },
+  { cx: 47, cy: 84, r: 1.75, c: "#d81b60", o: 0.9 },
+  { cx: 63, cy: 92, r: 1.35, c: "#eb638b", o: 0.9 },
+  { cx: 41, cy: 106, r: 1.5, c: "#f48fb1", o: 0.8 },
 ];
 
-// Deterministic spatial cluster dots inside the large projected cat shadow (Stage 3)
-// Muted slate, berry-rose, and warm amber tones echoing the Spatial-VisKit cat logo
-const SHADOW_CLUSTER_DOTS = [
-  // Head & ears region (slate + rose cluster)
-  { cx: 745, cy: 105, r: 3.4, c: "#64748b", o: 0.55 },
-  { cx: 756, cy: 118, r: 2.6, c: "#94a3b8", o: 0.5 },
-  { cx: 738, cy: 128, r: 4.1, c: "#64748b", o: 0.45 },
-  { cx: 816, cy: 102, r: 3.0, c: "#64748b", o: 0.5 },
-  { cx: 804, cy: 118, r: 4.4, c: "#94a3b8", o: 0.48 },
-  { cx: 782, cy: 132, r: 3.2, c: "#d81b60", o: 0.35 },
-  { cx: 768, cy: 148, r: 4.8, c: "#64748b", o: 0.42 },
-  { cx: 794, cy: 145, r: 2.8, c: "#d81b60", o: 0.4 },
-  { cx: 812, cy: 138, r: 3.5, c: "#94a3b8", o: 0.45 },
-  { cx: 752, cy: 162, r: 3.0, c: "#d97706", o: 0.38 },
-  { cx: 778, cy: 168, r: 5.0, c: "#64748b", o: 0.42 },
-  { cx: 802, cy: 166, r: 3.6, c: "#eb638b", o: 0.4 },
-  { cx: 822, cy: 160, r: 2.5, c: "#64748b", o: 0.45 },
-  // Upper torso (mixed rose, amber & slate clusters)
-  { cx: 732, cy: 196, r: 3.8, c: "#d97706", o: 0.38 },
-  { cx: 748, cy: 208, r: 4.6, c: "#d81b60", o: 0.36 },
-  { cx: 766, cy: 198, r: 3.2, c: "#64748b", o: 0.44 },
-  { cx: 784, cy: 212, r: 5.2, c: "#94a3b8", o: 0.42 },
-  { cx: 806, cy: 202, r: 3.8, c: "#d97706", o: 0.4 },
-  { cx: 826, cy: 214, r: 4.2, c: "#64748b", o: 0.44 },
-  { cx: 718, cy: 226, r: 3.0, c: "#64748b", o: 0.4 },
-  { cx: 740, cy: 234, r: 4.4, c: "#eb638b", o: 0.4 },
-  { cx: 762, cy: 228, r: 3.0, c: "#d97706", o: 0.42 },
-  { cx: 792, cy: 236, r: 4.0, c: "#d81b60", o: 0.38 },
-  { cx: 814, cy: 232, r: 5.0, c: "#64748b", o: 0.42 },
-  { cx: 838, cy: 238, r: 3.2, c: "#94a3b8", o: 0.44 },
-  // Mid & lower torso
-  { cx: 706, cy: 262, r: 4.2, c: "#64748b", o: 0.4 },
-  { cx: 726, cy: 268, r: 3.4, c: "#d81b60", o: 0.38 },
-  { cx: 750, cy: 260, r: 5.4, c: "#94a3b8", o: 0.44 },
-  { cx: 774, cy: 266, r: 3.6, c: "#d97706", o: 0.42 },
-  { cx: 798, cy: 262, r: 4.6, c: "#64748b", o: 0.45 },
-  { cx: 822, cy: 270, r: 3.8, c: "#eb638b", o: 0.4 },
-  { cx: 846, cy: 266, r: 4.0, c: "#64748b", o: 0.42 },
-  { cx: 714, cy: 294, r: 4.8, c: "#94a3b8", o: 0.42 },
-  { cx: 738, cy: 298, r: 3.2, c: "#d97706", o: 0.4 },
-  { cx: 760, cy: 292, r: 4.4, c: "#d81b60", o: 0.36 },
-  { cx: 786, cy: 296, r: 5.2, c: "#64748b", o: 0.44 },
-  { cx: 812, cy: 298, r: 3.4, c: "#d97706", o: 0.42 },
-  { cx: 836, cy: 294, r: 4.6, c: "#94a3b8", o: 0.42 },
-  { cx: 856, cy: 304, r: 3.0, c: "#eb638b", o: 0.38 },
-  // Base of shadow
-  { cx: 702, cy: 326, r: 3.6, c: "#64748b", o: 0.38 },
-  { cx: 728, cy: 328, r: 4.4, c: "#eb638b", o: 0.36 },
-  { cx: 754, cy: 324, r: 3.2, c: "#64748b", o: 0.42 },
-  { cx: 778, cy: 332, r: 4.8, c: "#d97706", o: 0.38 },
-  { cx: 804, cy: 326, r: 3.8, c: "#94a3b8", o: 0.42 },
-  { cx: 828, cy: 330, r: 4.2, c: "#d81b60", o: 0.36 },
-  { cx: 852, cy: 328, r: 3.4, c: "#64748b", o: 0.4 },
-  { cx: 744, cy: 348, r: 3.0, c: "#94a3b8", o: 0.36 },
-  { cx: 794, cy: 348, r: 3.6, c: "#64748b", o: 0.38 },
-  { cx: 842, cy: 346, r: 2.8, c: "#d97706", o: 0.36 },
-];
+// Deterministic hash in [-1, 1] for organic Voronoi-like cell vertex jitter
+function jitter(a, b, seed) {
+  const v = Math.sin(a * 127.1 + b * 311.7 + seed * 74.7) * 43758.5453;
+  return (v - Math.floor(v)) * 2 - 1;
+}
 
-export default function LightBeamScene({ hoveredStage = null }) {
-  const isConfigure = hoveredStage === "configure";
-  const isLite = hoveredStage === "lite";
-  const isFull = hoveredStage === "full";
+// Build gap-free organic cellular mosaic (jittered dual hex/Voronoi polygons) in 0..110 x 0..135
+function buildCellularMosaic() {
+  const dx = 11.5;
+  const dy = 10.0;
+  const cols = 11;
+  const rows = 15;
+
+  // Jittered vertex grid for seamless shared edges between neighboring cells
+  const vertex = (r, c) => {
+    const xBase = c * dx + (r % 2 === 0 ? 0 : dx * 0.5) - 6;
+    const yBase = r * dy - 4;
+    const jx = jitter(r, c, 1) * 2.1;
+    const jy = jitter(r, c, 2) * 1.9;
+    return [+(xBase + jx).toFixed(2), +(yBase + jy).toFixed(2)];
+  };
+
+  // Spatial domain assignment -> 4 muted editorial cluster tints
+  const clusterFor = (cx, cy) => {
+    // Upper torso / chest focal cluster (berry-rose + neighbor network)
+    if (cx >= 52 && cx <= 82 && cy >= 44 && cy <= 86) {
+      return { fill: "#d81b60", fillOpacity: 0.13, group: "berry" };
+    }
+    // Head & ears (cool slate)
+    if (cy < 46) {
+      return { fill: "#64748b", fillOpacity: 0.12, group: "slate" };
+    }
+    // Haunch / lower back (faint warm amber)
+    if (cx < 54 && cy >= 70 && cy <= 112) {
+      return { fill: "#d97706", fillOpacity: 0.11, group: "amber" };
+    }
+    // Remaining tissue base (soft neutral slate-rose)
+    return { fill: "#94a3b8", fillOpacity: 0.08, group: "mist" };
+  };
+
+  const cells = [];
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      // Build organic 6-sided cell using midpoints + jittered vertices
+      const p0 = vertex(r, c);
+      const p1 = vertex(r, c + 1);
+      const p2 = vertex(r + 1, c + 1);
+      const p3 = vertex(r + 1, c);
+
+      // Subdivide into a clean organic pentagon/hexagon by offsetting edges slightly
+      const mTop = [
+        +((p0[0] + p1[0]) * 0.5 + jitter(r, c, 3) * 1.1).toFixed(2),
+        +((p0[1] + p1[1]) * 0.5 - 1.2).toFixed(2),
+      ];
+      const mBot = [
+        +((p2[0] + p3[0]) * 0.5 + jitter(r + 1, c, 3) * 1.1).toFixed(2),
+        +((p2[1] + p3[1]) * 0.5 - 1.2).toFixed(2),
+      ];
+      const pts = [p0, mTop, p1, p2, mBot, p3];
+      const cx = +(pts.reduce((s, p) => s + p[0], 0) / pts.length).toFixed(2);
+      const cy = +(pts.reduce((s, p) => s + p[1], 0) / pts.length).toFixed(2);
+
+      // Keep only cells overlapping the cat's bounding box
+      if (cx < 0 || cx > 102 || cy < 2 || cy > 134) continue;
+
+      const style = clusterFor(cx, cy);
+      cells.push({
+        id: `${r}-${c}`,
+        points: pts.map((p) => `${p[0]},${p[1]}`).join(" "),
+        cx,
+        cy,
+        ...style,
+      });
+    }
+  }
+
+  // Build crisp spatial neighbor network inside the berry-rose cluster region
+  // Build organic spatial neighbor network inside the berry-rose cluster region
+  const berryNodes = cells
+    .filter(
+      (cell) =>
+        cell.group === "berry" &&
+        cell.cx >= 54 &&
+        cell.cx <= 80 &&
+        cell.cy >= 46 &&
+        cell.cy <= 85,
+    )
+    .map((cell, idx) => ({
+      ...cell,
+      nx: +(cell.cx + jitter(idx, 5, 9) * 3.2).toFixed(2),
+      ny: +(cell.cy + jitter(idx, 7, 11) * 2.6).toFixed(2),
+    }));
+
+  const edges = [];
+  for (let i = 0; i < berryNodes.length; i++) {
+    for (let j = i + 1; j < berryNodes.length; j++) {
+      const a = berryNodes[i];
+      const b = berryNodes[j];
+      const dist = Math.hypot(a.nx - b.nx, a.ny - b.ny);
+      if (dist > 6 && dist < 15.2) {
+        edges.push({
+          id: `${a.id}_${b.id}`,
+          x1: a.nx,
+          y1: a.ny,
+          x2: b.nx,
+          y2: b.ny,
+        });
+      }
+    }
+  }
+
+  return { cells, berryNodes, edges };
+}
+
+const MOSAIC = buildCellularMosaic();
+
+export default function LightBeamScene({
+  hoveredStage = null,
+  activeStage = null,
+  onHoverStage,
+  onSelectStage,
+}) {
+  const isConfigure =
+    hoveredStage === "configure" || activeStage === "configure";
+  const isLite = hoveredStage === "lite" || activeStage === "lite";
+  const isFull = hoveredStage === "full" || activeStage === "full";
+
+  const handleKeyDown = (stage) => (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onSelectStage?.(stage);
+    }
+  };
 
   return (
     <svg
-      viewBox="0 0 1200 580"
+      viewBox="0 0 1200 560"
       preserveAspectRatio="xMidYMid meet"
-      aria-hidden="true"
-      className="w-full h-full select-none pointer-events-none"
+      aria-label="Interactive Spatial-VisKit workflow scene"
+      className="w-full h-full select-none"
     >
       <defs>
-        {/* Soft diagonal berry-pink light cone fading smoothly to transparent */}
-        <linearGradient id="svk-beam-grad" x1="16%" y1="74%" x2="80%" y2="20%">
+        {/* Single shared side-profile cat silhouette reused for both cats */}
+        <path id="svk-cat-silhouette" d={CAT_SILHOUETTE_PATH} />
+
+        {/* ClipPath for the Voronoi cellular mosaic & neighbor network inside the shadow cat */}
+        <clipPath id="svk-shadow-cat-clip">
+          <use href="#svk-cat-silhouette" />
+        </clipPath>
+
+        {/* Soft diagonal berry-pink light beam */}
+        <linearGradient id="svk-beam-grad" x1="14%" y1="78%" x2="82%" y2="18%">
           <stop
             offset="0%"
             stopColor="var(--primary)"
-            stopOpacity={isConfigure ? 0.28 : 0.19}
+            stopOpacity={isConfigure ? 0.28 : 0.18}
           />
           <stop
-            offset="38%"
+            offset="40%"
             stopColor="#eb638b"
-            stopOpacity={isLite ? 0.15 : 0.1}
+            stopOpacity={isLite ? 0.15 : 0.09}
           />
           <stop
-            offset="78%"
+            offset="76%"
             stopColor="#ffd9da"
-            stopOpacity={isFull ? 0.2 : 0.11}
+            stopOpacity={isFull ? 0.2 : 0.1}
           />
           <stop offset="100%" stopColor="#ffd9da" stopOpacity="0" />
         </linearGradient>
 
-        {/* Tight inner beam near the flashlight lens */}
+        {/* Tight glow near the flashlight lens */}
         <linearGradient id="svk-lens-cone" x1="0%" y1="50%" x2="100%" y2="50%">
           <stop
             offset="0%"
             stopColor="var(--primary)"
-            stopOpacity={isConfigure ? 0.42 : 0.28}
+            stopOpacity={isConfigure ? 0.42 : 0.26}
           />
-          <stop offset="100%" stopColor="#eb638b" stopOpacity="0" />
+          <stop offset="100%" stopColor="var(--primary)" stopOpacity="0" />
         </linearGradient>
 
-        {/* Soft projected cat shadow gradient */}
+        {/* Soft translucent rose/gray fill for the projected cat shadow */}
         <linearGradient
           id="svk-shadow-grad"
-          x1="30%"
+          x1="0%"
           y1="0%"
-          x2="70%"
+          x2="100%"
           y2="100%"
         >
           <stop
             offset="0%"
-            stopColor={isFull ? "#f0dde6" : "#ece6ea"}
+            stopColor="#efe9ee"
             stopOpacity={isFull ? 0.92 : 0.78}
           />
           <stop
             offset="100%"
-            stopColor={isFull ? "#f7e6ee" : "#f3eef1"}
-            stopOpacity={isFull ? 0.82 : 0.65}
+            stopColor="#f9ecef"
+            stopOpacity={isFull ? 0.85 : 0.65}
           />
         </linearGradient>
 
-        {/* Subtle ground ellipses */}
+        {/* Soft floor ground shadow */}
         <radialGradient id="svk-ground-shadow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#18181b" stopOpacity="0.14" />
+          <stop offset="0%" stopColor="#18181b" stopOpacity="0.11" />
           <stop offset="100%" stopColor="#18181b" stopOpacity="0" />
         </radialGradient>
       </defs>
 
       {/* ================================================================
-          LIGHT BEAM CONE & EDITORIAL PROJECTION RAYS
+          LIGHT BEAM CONE (non-interactive background atmosphere)
           ================================================================ */}
-      <g className="transition-opacity duration-300">
-        {/* Main diagonal beam from flashlight lens (218, 424) widening past the shadow cat */}
+      <g className="pointer-events-none transition-opacity duration-300">
         <polygon
-          points="218,412 910,36 930,364 232,442"
+          points="224,412 855,34 965,382 238,442"
           fill="url(#svk-beam-grad)"
         />
-        {/* Crisp near-lens flare */}
         <polygon
-          points="218,412 375,375 385,418 232,442"
+          points="224,412 365,332 390,425 238,442"
           fill="url(#svk-lens-cone)"
         />
-        {/* Subtle dashed editorial guide rays */}
+        {/* Crisp architectural guide rays */}
         <line
-          x1="220"
+          x1="224"
           y1="412"
-          x2="900"
-          y2="42"
+          x2="855"
+          y2="34"
           stroke="var(--primary)"
-          strokeOpacity={isConfigure || isFull ? 0.22 : 0.11}
+          strokeOpacity={isConfigure || isFull ? 0.24 : 0.11}
           strokeWidth="1"
           strokeDasharray="4 6"
         />
         <line
-          x1="232"
+          x1="238"
           y1="442"
-          x2="925"
-          y2="364"
+          x2="965"
+          y2="382"
           stroke="var(--primary)"
-          strokeOpacity={isConfigure || isLite ? 0.2 : 0.1}
+          strokeOpacity={isConfigure || isLite ? 0.2 : 0.09}
           strokeWidth="1"
           strokeDasharray="4 6"
         />
       </g>
 
       {/* ================================================================
-          STAGE 3 (UPPER-RIGHT): PROJECTED CAT SHADOW + CLUSTER DOTS
+          STAGE 3 (UPPER-RIGHT): LARGE PROJECTED SHADOW CAT (FULL MODE)
           ================================================================ */}
       <g
-        transform="translate(-45, 0)"
-        className="transition-all duration-300"
-        style={{
-          opacity: isFull ? 1 : 0.92,
+        role="button"
+        tabIndex={0}
+        aria-label="Explore your analysis — Full Mode"
+        onMouseEnter={() => onHoverStage?.("full")}
+        onMouseLeave={() => onHoverStage?.(null)}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelectStage?.("full");
         }}
+        onKeyDown={handleKeyDown("full")}
+        className="cursor-pointer outline-none focus-visible:opacity-100"
       >
-        {/* Editorial caption above shadow */}
-        <text
-          x="785"
-          y="34"
-          textAnchor="middle"
-          fill="var(--accent)"
-          fillOpacity={isFull ? 0.85 : 0.55}
-          fontSize="11"
-          fontWeight="700"
-          letterSpacing="0.16em"
-        >
-          REVEALED VISUALIZATION
-        </text>
+        {/* Invisible generous hit area around shadow cat + label */}
+        <rect x="650" y="40" width="420" height="355" fill="transparent" />
 
-        {/* Soft floor reflection under projected shadow */}
+        {/* Soft ground reflection */}
         <ellipse
-          cx="785"
-          cy="364"
-          rx="122"
-          ry="12"
+          cx="788"
+          cy="374"
+          rx="116"
+          ry="11"
           fill="url(#svk-ground-shadow)"
+          className="pointer-events-none"
         />
 
-        {/* Large projected sitting cat silhouette (clean flat vector) */}
-        <path
-          d="
-            M 680 356
-            C 676 302, 688 252, 718 214
-            C 706 186, 706 146, 720 116
-            L 726 68
-            C 728 56, 738 56, 746 66
-            L 768 96
-            C 778 93, 792 93, 802 96
-            L 824 66
-            C 832 56, 842 56, 844 68
-            L 850 116
-            C 864 146, 864 186, 852 214
-            C 876 244, 888 282, 888 326
-            C 910 318, 926 296, 928 264
-            C 930 242, 916 232, 908 238
-            C 898 245, 904 256, 912 252
-            C 926 245, 944 256, 942 280
-            C 939 322, 912 349, 884 356
-            Z
-          "
-          fill="url(#svk-shadow-grad)"
-          stroke="var(--primary)"
-          strokeOpacity={isFull ? 0.24 : 0.1}
-          strokeWidth="1.25"
-        />
+        {/* Exact same side-profile cat silhouette scaled 2.38x */}
+        <g
+          transform="translate(676, 66) scale(2.38)"
+          className="transition-all duration-300"
+        >
+          {/* Soft shadow fill */}
+          <use href="#svk-cat-silhouette" fill="url(#svk-shadow-grad)" />
 
-        {/* Scattered spatial cluster dots inside the projected shadow */}
-        <g style={{ opacity: isFull ? 1 : 0.82 }}>
-          {SHADOW_CLUSTER_DOTS.map((d, i) => (
-            <circle
-              key={i}
-              cx={d.cx}
-              cy={d.cy}
-              r={d.r}
-              fill={d.c}
-              fillOpacity={isFull ? Math.min(1, d.o + 0.2) : d.o}
-            />
-          ))}
+          {/* Clipped Voronoi cellular segmentation mosaic + neighbor network */}
+          <g clipPath="url(#svk-shadow-cat-clip)">
+            {/* Organic cell-segmentation polygons */}
+            <g style={{ opacity: isFull ? 1 : 0.85 }}>
+              {MOSAIC.cells.map((cell) => (
+                <polygon
+                  key={cell.id}
+                  points={cell.points}
+                  fill={cell.fill}
+                  fillOpacity={
+                    isFull
+                      ? Math.min(0.28, cell.fillOpacity + 0.06)
+                      : cell.fillOpacity
+                  }
+                  stroke="#64748b"
+                  strokeOpacity={isFull ? 0.28 : 0.17}
+                  strokeWidth="0.42"
+                />
+              ))}
+            </g>
+
+            {/* Spatial neighbor network edges + centroid nodes in focal berry cluster */}
+            <g style={{ opacity: isFull ? 0.95 : 0.65 }}>
+              {MOSAIC.edges.map((edge) => (
+                <line
+                  key={edge.id}
+                  x1={edge.x1}
+                  y1={edge.y1}
+                  x2={edge.x2}
+                  y2={edge.y2}
+                  stroke="var(--accent)"
+                  strokeWidth="0.38"
+                  strokeOpacity={isFull ? 0.55 : 0.35}
+                />
+              ))}
+              {MOSAIC.berryNodes.map((node) => (
+                <circle
+                  key={`n-${node.id}`}
+                  cx={node.nx}
+                  cy={node.ny}
+                  r={isFull ? 1.25 : 1.05}
+                  fill="var(--primary)"
+                  fillOpacity={isFull ? 0.85 : 0.6}
+                  stroke="#ffffff"
+                  strokeWidth="0.32"
+                />
+              ))}
+            </g>
+          </g>
+
+          {/* Crisp architectural silhouette outline (illuminates on hover/active) */}
+          <use
+            href="#svk-cat-silhouette"
+            fill="none"
+            stroke="var(--primary)"
+            strokeOpacity={isFull ? 0.55 : 0.16}
+            strokeWidth={isFull ? 0.65 : 0.45}
+          />
+        </g>
+
+        {/* Minimalist visible label beside the large shadow cat */}
+        <g transform="translate(918, 224)">
+          <text
+            x="0"
+            y="0"
+            fill={isFull ? "var(--primary)" : "#18181b"}
+            fontSize="15"
+            fontWeight="700"
+            letterSpacing="-0.01em"
+            className="transition-colors duration-200"
+          >
+            Explore your analysis →
+          </text>
+          <text
+            x="0"
+            y="20"
+            fill={isFull ? "var(--accent)" : "#6b7280"}
+            fontSize="11"
+            fontWeight="600"
+            letterSpacing="0.08em"
+          >
+            FULL MODE
+          </text>
         </g>
       </g>
 
       {/* ================================================================
-          STAGE 2 (CENTER): SMALL MATTE-BLACK CAT SILHOUETTE (RAW DATA)
+          STAGE 2 (CENTER): SMALL MATTE-BLACK CAT SILHOUETTE (LITE MODE)
           ================================================================ */}
-      <g className="transition-all duration-300">
+      <g
+        role="button"
+        tabIndex={0}
+        aria-label="Explore your dataset — Lite Mode"
+        onMouseEnter={() => onHoverStage?.("lite")}
+        onMouseLeave={() => onHoverStage?.(null)}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelectStage?.("lite");
+        }}
+        onKeyDown={handleKeyDown("lite")}
+        className="cursor-pointer outline-none"
+      >
+        {/* Generous hit area around small cat + label below */}
+        <rect x="455" y="238" width="195" height="200" fill="transparent" />
+
         {/* Soft ground shadow */}
         <ellipse
-          cx="535"
-          cy="364"
-          rx="58"
-          ry="8"
+          cx="542"
+          cy="380"
+          rx="52"
+          ry="7"
           fill="url(#svk-ground-shadow)"
+          className="pointer-events-none"
         />
 
-        {/* Small matte-black sitting cat with curled tail on left */}
-        <path
-          d="
-            M 505 362
-            C 492 361, 480 351, 478 336
-            C 476 322, 484 312, 492 315
-            C 496 317, 495 322, 491 323
-            C 487 324, 485 330, 487 336
-            C 489 345, 496 351, 505 352
-            C 506 334, 511 317, 519 306
-            C 513 296, 513 282, 518 271
-            L 520 254
-            C 521 249, 525 249, 528 253
-            L 535 263
-            C 539 262, 544 262, 548 263
-            L 555 253
-            C 558 249, 562 249, 563 254
-            L 565 271
-            C 570 282, 570 296, 564 306
-            C 574 320, 578 340, 577 362
-            Z
-          "
-          fill="#18181b"
-          stroke={isLite ? "var(--primary)" : "none"}
-          strokeWidth={isLite ? 1.5 : 0}
-        />
-
-        {/* Subtle glowing pink spatial dots on the matte-black cat */}
-        <g>
-          {RAW_CAT_DOTS.map((d, i) => (
+        {/* Exact same side-profile cat silhouette at 1.0x scale */}
+        <g transform="translate(492, 249) scale(1.0)">
+          {/* Subtle hover/active halo */}
+          {isLite && (
+            <use
+              href="#svk-cat-silhouette"
+              fill="none"
+              stroke="var(--primary)"
+              strokeOpacity="0.45"
+              strokeWidth="4"
+            />
+          )}
+          <use
+            href="#svk-cat-silhouette"
+            fill="#18181b"
+            stroke={isLite ? "var(--primary)" : "none"}
+            strokeWidth={isLite ? 1.4 : 0}
+          />
+          {/* Minimal pinpoint raw-transcript specks (6 subtle points) */}
+          {RAW_TRANSCRIPT_SPECKS.map((d, i) => (
             <circle
               key={i}
               cx={d.cx}
               cy={d.cy}
-              r={isLite ? d.r * 1.15 : d.r}
+              r={isLite ? d.r + 0.35 : d.r}
               fill={d.c}
               fillOpacity={isLite ? 1 : d.o}
             />
           ))}
         </g>
 
-        {/* Tracked uppercase caption */}
-        <text
-          x="538"
-          y="386"
-          textAnchor="middle"
-          fill={isLite ? "var(--primary)" : "#64748b"}
-          fontSize="10.5"
-          fontWeight="700"
-          letterSpacing="0.16em"
-        >
-          RAW SPATIAL DATA
-        </text>
+        {/* Minimalist visible label cleanly below the small black cat */}
+        <g transform="translate(546, 408)" textAnchor="middle">
+          <text
+            x="0"
+            y="0"
+            fill={isLite ? "var(--primary)" : "#18181b"}
+            fontSize="15"
+            fontWeight="700"
+            letterSpacing="-0.01em"
+            className="transition-colors duration-200"
+          >
+            Explore your dataset →
+          </text>
+          <text
+            x="0"
+            y="20"
+            fill={isLite ? "var(--accent)" : "#6b7280"}
+            fontSize="11"
+            fontWeight="600"
+            letterSpacing="0.08em"
+          >
+            LITE MODE
+          </text>
+        </g>
       </g>
 
       {/* ================================================================
-          STAGE 1 (MID-LEFT): MINIMALIST MATTE-BLACK FLASHLIGHT
+          STAGE 1 (MID-LEFT): MATTE-BLACK FLASHLIGHT (CONFIGURE ANALYSIS)
           ================================================================ */}
       <g
-        transform="translate(178, 438) rotate(-25)"
-        className="transition-transform duration-300"
+        role="button"
+        tabIndex={0}
+        aria-label="Configure your analysis — scSpatial-Kit .toml"
+        onMouseEnter={() => onHoverStage?.("configure")}
+        onMouseLeave={() => onHoverStage?.(null)}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelectStage?.("configure");
+        }}
+        onKeyDown={handleKeyDown("configure")}
+        className="cursor-pointer outline-none"
       >
-        {/* Ground reflection */}
+        {/* Generous hit area around flashlight + label */}
+        <rect x="65" y="340" width="240" height="165" fill="transparent" />
+
+        {/* Soft ground shadow under flashlight */}
         <ellipse
-          cx="0"
-          cy="34"
-          rx="48"
+          cx="188"
+          cy="474"
+          rx="44"
           ry="7"
           fill="url(#svk-ground-shadow)"
-          transform="rotate(25)"
+          className="pointer-events-none"
         />
-        {/* Cylindrical matte-black body */}
-        <rect x="-56" y="-13" width="66" height="26" rx="5" fill="#18181b" />
-        {/* Subtle grip grooves */}
-        <line
-          x1="-42"
-          y1="-9"
-          x2="-42"
-          y2="9"
-          stroke="#3f3f46"
-          strokeWidth="2"
-        />
-        <line
-          x1="-35"
-          y1="-9"
-          x2="-35"
-          y2="9"
-          stroke="#3f3f46"
-          strokeWidth="2"
-        />
-        <line
-          x1="-28"
-          y1="-9"
-          x2="-28"
-          y2="9"
-          stroke="#3f3f46"
-          strokeWidth="2"
-        />
-        {/* Berry-pink power switch */}
-        <rect
-          x="-12"
-          y="-16"
-          width="11"
-          height="4.5"
-          rx="2"
-          fill={isConfigure ? "#f06292" : "var(--primary)"}
-        />
-        {/* Flared head */}
-        <path
-          d="M 8 -13 L 32 -22 L 36 -22 L 36 22 L 32 22 L 8 13 Z"
-          fill="#27272a"
-        />
-        {/* Crisp berry-pink lens rim */}
-        <rect
-          x="33"
-          y="-22"
-          width="5.5"
-          height="44"
-          rx="2.5"
-          fill="var(--primary)"
-        />
-        {/* Glowing lens face */}
-        <ellipse
-          cx="39"
-          cy="0"
-          rx="3"
-          ry="20"
-          fill="#ffd9da"
-          fillOpacity={isConfigure ? 0.95 : 0.78}
-        />
+
+        {/* Minimalist matte-black flashlight angled upward-right (-28 deg) */}
+        <g transform="translate(182, 444) rotate(-28)">
+          {/* Hover/active glow halo */}
+          {isConfigure && (
+            <rect
+              x="-52"
+              y="-15"
+              width="102"
+              height="30"
+              rx="8"
+              fill="none"
+              stroke="var(--primary)"
+              strokeOpacity="0.35"
+              strokeWidth="2.5"
+            />
+          )}
+          {/* Main barrel */}
+          <rect x="-48" y="-11" width="62" height="22" rx="4" fill="#18181b" />
+          {/* Subtle grip grooves */}
+          <line
+            x1="-38"
+            y1="-6"
+            x2="-38"
+            y2="6"
+            stroke="#3f3f46"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+          <line
+            x1="-32"
+            y1="-6"
+            x2="-32"
+            y2="6"
+            stroke="#3f3f46"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+          <line
+            x1="-26"
+            y1="-6"
+            x2="-26"
+            y2="6"
+            stroke="#3f3f46"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+          {/* Power switch button */}
+          <rect
+            x="-6"
+            y="-14"
+            width="11"
+            height="4"
+            rx="2"
+            fill={isConfigure ? "var(--primary)" : "#eb638b"}
+          />
+          {/* Flared bezel head */}
+          <polygon points="12,-12 40,-21 40,21 12,12" fill="#27272a" />
+          {/* Crisp berry-pink lens rim */}
+          <rect
+            x="38"
+            y="-21"
+            width="6"
+            height="42"
+            rx="2"
+            fill="var(--primary)"
+          />
+          {/* Glowing lens face */}
+          <ellipse
+            cx="45"
+            cy="0"
+            rx="3.2"
+            ry="19"
+            fill="#ffd9da"
+            fillOpacity={isConfigure ? 0.98 : 0.85}
+          />
+        </g>
+
+        {/* Minimalist visible label neatly above/beside the flashlight */}
+        <g transform="translate(86, 378)">
+          <text
+            x="0"
+            y="0"
+            fill={isConfigure ? "var(--primary)" : "#18181b"}
+            fontSize="15"
+            fontWeight="700"
+            letterSpacing="-0.01em"
+            className="transition-colors duration-200"
+          >
+            Configure your analysis →
+          </text>
+          <text
+            x="0"
+            y="20"
+            fill={isConfigure ? "var(--accent)" : "#6b7280"}
+            fontSize="11"
+            fontWeight="600"
+            letterSpacing="0.06em"
+          >
+            scSpatial-Kit .toml
+          </text>
+        </g>
       </g>
     </svg>
   );
