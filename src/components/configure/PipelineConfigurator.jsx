@@ -6,7 +6,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  BookOpen,
   Check,
   CheckCircle2,
   Copy,
@@ -144,25 +143,9 @@ function FieldLabel({
   );
 }
 
-function FieldHint({ text, docsUrl, docsLabel = "Docs" }) {
+function FieldHint({ text }) {
   return (
-    <span className="text-[11px] text-textMuted leading-snug">
-      {text}
-      {docsUrl && (
-        <>
-          {" "}
-          <a
-            href={docsUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-0.5 text-primary font-semibold hover:underline"
-          >
-            {docsLabel}
-            <ExternalLink size={10} aria-hidden="true" />
-          </a>
-        </>
-      )}
-    </span>
+    <span className="text-[11px] text-textMuted leading-snug">{text}</span>
   );
 }
 
@@ -245,7 +228,7 @@ function CheckboxField({ checked, onChange, label, what, lookFor }) {
   );
 }
 
-function SectionCard({ title, subtitle, docsUrl, disabledNotice, children }) {
+function SectionCard({ title, subtitle, disabledNotice, children }) {
   return (
     <div className="bg-panel border border-borderMain rounded-xl p-5 shadow-sm">
       <div className="mb-4 pb-3 border-b border-borderLight flex items-start justify-between gap-3">
@@ -255,26 +238,11 @@ function SectionCard({ title, subtitle, docsUrl, disabledNotice, children }) {
             <p className="text-xs text-textMuted mt-0.5">{subtitle}</p>
           )}
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {docsUrl && (
-            <a
-              href={docsUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-borderMain bg-app hover:border-primary hover:text-primary text-[11px] font-semibold text-textMain transition-colors"
-              title="Open full parameter documentation in scSpatial-Kit Docs"
-            >
-              <BookOpen size={12} aria-hidden="true" />
-              Docs
-              <ExternalLink size={10} aria-hidden="true" />
-            </a>
-          )}
-          {disabledNotice && (
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-app border border-borderMain text-textMuted">
-              {disabledNotice}
-            </span>
-          )}
-        </div>
+        {disabledNotice && (
+          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-app border border-borderMain text-textMuted shrink-0">
+            {disabledNotice}
+          </span>
+        )}
       </div>
       {children}
     </div>
@@ -447,7 +415,7 @@ export default function PipelineConfigurator() {
           <img
             src="/scspatialkit_icon.png"
             alt="scSpatial-Kit"
-            className="h-7 w-7 rounded bg-white p-0.5 object-contain"
+            className="h-8 w-8 rounded-full bg-white p-0.5 ring-2 ring-white object-contain"
           />
           <h1 className="text-base sm:text-lg font-bold">
             scSpatial-Kit Configurator
@@ -577,11 +545,10 @@ export default function PipelineConfigurator() {
               href={currentStep.docsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-panel border border-primary/30 text-primary-dark hover:bg-primary hover:text-textInverse text-xs font-bold transition-colors shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-panel border border-accent/40 text-accent-dark hover:bg-accent hover:text-textInverse text-xs font-bold transition-colors shrink-0"
             >
-              <BookOpen size={13} aria-hidden="true" />
-              Full Guide
-              <ExternalLink size={11} aria-hidden="true" />
+              Full Docs
+              <ExternalLink size={12} aria-hidden="true" />
             </a>
           </div>
 

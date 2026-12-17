@@ -2,14 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowRight,
-  Database,
-  Globe,
-  HardDrive,
-  Layers,
-  Sparkles,
-} from "lucide-react";
+import { ArrowRight, Globe, HardDrive, Sparkles } from "lucide-react";
 import { API_BASE_URL } from "../config/config";
 
 const SAMPLE_URL =
@@ -157,7 +150,6 @@ function DatasetSourcePanel({
 // BYOD Landing Page: asymmetric 2-column 3-option chooser.
 export default function ByodLanding() {
   const [localDatasets, setLocalDatasets] = useState([]);
-  const [expandedCard, setExpandedCard] = useState("full");
 
   useEffect(() => {
     let active = true;
@@ -231,7 +223,7 @@ export default function ByodLanding() {
                 <img
                   src="/scspatialkit_icon.png"
                   alt="scSpatial-Kit"
-                  className="h-11 w-11 rounded-lg border border-borderLight bg-app p-1 object-contain shrink-0"
+                  className="h-12 w-12 rounded-full bg-white p-1 ring-2 ring-white border border-borderLight shadow-sm object-contain shrink-0"
                 />
                 <div>
                   <h2 className="text-xl font-bold text-textMain leading-tight">
@@ -260,100 +252,44 @@ export default function ByodLanding() {
           {/* RIGHT COLUMN: Two Stacked Dataset Explorer Cards */}
           <div className="lg:col-span-7 flex flex-col gap-5">
             {/* Top Card: Explore My Own Dataset (Lite Mode) */}
-            <section
-              className={`bg-panel rounded-xl border transition-all p-5 shadow-sm ${
-                expandedCard === "lite"
-                  ? "border-primary ring-1 ring-primary/20"
-                  : "border-borderMain hover:border-primary/60"
-              }`}
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-app text-textMuted text-[10px] font-bold uppercase tracking-wider border border-borderMain mb-2">
-                    <Layers size={11} aria-hidden="true" />
-                    Lite Mode
-                  </div>
-                  <h2 className="text-lg font-bold text-textMain">
-                    Explore My Own Dataset
-                  </h2>
-                  <p className="text-xs text-textMuted mt-1">
-                    Open a standalone AnnData Zarr dataset.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setExpandedCard((c) => (c === "lite" ? "" : "lite"))
-                  }
-                  className={`shrink-0 px-3 py-1.5 rounded-md text-xs font-bold border transition-colors cursor-pointer ${
-                    expandedCard === "lite"
-                      ? "bg-primary-light text-primary-dark border-primary/30"
-                      : "bg-app text-textMain border-borderMain hover:border-primary hover:text-primary"
-                  }`}
-                >
-                  {expandedCard === "lite" ? "Hide" : "Load Dataset"}
-                </button>
+            <section className="bg-panel rounded-xl border border-borderMain p-5 shadow-sm">
+              <div>
+                <h2 className="text-lg font-bold text-textMain">
+                  Explore My Own Dataset
+                </h2>
+                <p className="text-xs text-textMuted mt-1">
+                  Open a standalone AnnData Zarr dataset.
+                </p>
               </div>
-
-              {expandedCard === "lite" && (
-                <DatasetSourcePanel
-                  mode="lite"
-                  localDatasets={localDatasets}
-                  onOpenLocal={openLocalDataset}
-                  onOpenRemote={openRemoteDataset}
-                  defaultTitle="My Spatial Dataset"
-                  ctaLabel="Open in Lite Mode"
-                />
-              )}
+              <DatasetSourcePanel
+                mode="lite"
+                localDatasets={localDatasets}
+                onOpenLocal={openLocalDataset}
+                onOpenRemote={openRemoteDataset}
+                defaultTitle="My Spatial Dataset"
+                ctaLabel="Open in Lite Mode"
+              />
             </section>
 
             {/* Bottom Card: Explore Pipeline Outputs (Full Mode) */}
-            <section
-              className={`bg-panel rounded-xl border transition-all p-5 shadow-sm ${
-                expandedCard === "full"
-                  ? "border-primary ring-1 ring-primary/20"
-                  : "border-borderMain hover:border-primary/60"
-              }`}
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-light text-success-dark text-[10px] font-bold uppercase tracking-wider border border-success/30 mb-2">
-                    <Database size={11} aria-hidden="true" />
-                    Full Mode
-                  </div>
-                  <h2 className="text-lg font-bold text-textMain">
-                    Explore Pipeline Outputs
-                  </h2>
-                  <p className="text-xs text-textMuted mt-1">
-                    Open a full scSpatial-Kit output bundle exported for
-                    Spatial-VisKit.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setExpandedCard((c) => (c === "full" ? "" : "full"))
-                  }
-                  className={`shrink-0 px-3 py-1.5 rounded-md text-xs font-bold border transition-colors cursor-pointer ${
-                    expandedCard === "full"
-                      ? "bg-primary-light text-primary-dark border-primary/30"
-                      : "bg-app text-textMain border-borderMain hover:border-primary hover:text-primary"
-                  }`}
-                >
-                  {expandedCard === "full" ? "Hide" : "Load Outputs"}
-                </button>
+            <section className="bg-panel rounded-xl border border-borderMain p-5 shadow-sm">
+              <div>
+                <h2 className="text-lg font-bold text-textMain">
+                  Explore Pipeline Outputs
+                </h2>
+                <p className="text-xs text-textMuted mt-1">
+                  Open a full scSpatial-Kit output bundle exported for
+                  Spatial-VisKit.
+                </p>
               </div>
-
-              {expandedCard === "full" && (
-                <DatasetSourcePanel
-                  mode="full"
-                  localDatasets={localDatasets}
-                  onOpenLocal={openLocalDataset}
-                  onOpenRemote={openRemoteDataset}
-                  defaultTitle="Pipeline Analysis"
-                  ctaLabel="Open in Full Mode"
-                />
-              )}
+              <DatasetSourcePanel
+                mode="full"
+                localDatasets={localDatasets}
+                onOpenLocal={openLocalDataset}
+                onOpenRemote={openRemoteDataset}
+                defaultTitle="Pipeline Analysis"
+                ctaLabel="Open in Full Mode"
+              />
             </section>
           </div>
         </div>
