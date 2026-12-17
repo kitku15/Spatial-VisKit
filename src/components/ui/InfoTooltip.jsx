@@ -2,13 +2,21 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
+import { ExternalLink } from "lucide-react";
 
 /**
  * Shared, lightweight, accessible inline `?` help badge.
  * Renders its popover into document.body via a portal so it is never clipped
  * by overflow-hidden cards or scrollable tables.
  */
-export default function InfoTooltip({ title, what, lookFor, className = "" }) {
+export default function InfoTooltip({
+  title,
+  what,
+  lookFor,
+  docsUrl,
+  docsLabel = "Read full parameter guide",
+  className = "",
+}) {
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [coords, setCoords] = useState({ top: 0, left: 0, placement: "top" });
@@ -90,7 +98,7 @@ export default function InfoTooltip({ title, what, lookFor, className = "" }) {
     };
   }, []);
 
-  if (!what && !lookFor) return null;
+  if (!what && !lookFor && !docsUrl) return null;
 
   return (
     <>
@@ -160,6 +168,19 @@ export default function InfoTooltip({ title, what, lookFor, className = "" }) {
                 </span>
                 {lookFor}
               </p>
+            )}
+            {docsUrl && (
+              <div className="mt-2 pt-2 border-t border-borderLight">
+                <a
+                  href={docsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                >
+                  {docsLabel}
+                  <ExternalLink size={11} aria-hidden="true" />
+                </a>
+              </div>
             )}
           </div>,
           document.body,

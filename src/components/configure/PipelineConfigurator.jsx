@@ -5,10 +5,13 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
+  BookOpen,
   Check,
   CheckCircle2,
   Copy,
   Download,
+  ExternalLink,
   FileCode2,
   Plus,
   Trash2,
@@ -24,15 +27,82 @@ import {
   validateConfig,
 } from "../../utils/tomlConfig";
 
+const DOCS_BASE = "https://kitku15.github.io/scSpatial-Kit";
+
+const DOCS = {
+  configuration: `${DOCS_BASE}/getting-started/configuration/`,
+  inputs: `${DOCS_BASE}/getting-started/inputs/`,
+  running: `${DOCS_BASE}/getting-started/running/`,
+  format: `${DOCS_BASE}/modules/0_format/#parameters`,
+  qc: `${DOCS_BASE}/modules/1_qc/#parameters`,
+  dimreduc: `${DOCS_BASE}/modules/2_dimreduc/#parameters`,
+  annotation: `${DOCS_BASE}/modules/3_annotation/#parameters`,
+  viewImages: `${DOCS_BASE}/modules/4_view_images/#parameters`,
+  spatialStats: `${DOCS_BASE}/modules/5_spatial_stats/#parameters`,
+  muspan: `${DOCS_BASE}/modules/6_muspan/#parameters`,
+  decoupler: `${DOCS_BASE}/modules/7_decoupler/#parameters`,
+  ccc: `${DOCS_BASE}/modules/8_ccc/#parameters`,
+  deAnalysis: `${DOCS_BASE}/modules/9_de_analysis/#parameters`,
+  webvis: `${DOCS_BASE}/modules/10_webvis/#parameters`,
+};
+
 const SECTIONS = [
-  { id: "project", label: "1. Project & IO" },
-  { id: "pipeline", label: "2. Pipeline Modules" },
-  { id: "qc", label: "3. QC & Merge" },
-  { id: "embed", label: "4. DimRed & Annotate" },
-  { id: "spatial", label: "5. Spatial & MuSpan" },
-  { id: "ccc", label: "6. TF & CCC" },
-  { id: "de", label: "7. DE, GSEA & Sigs" },
-  { id: "web", label: "8. Spatial-VisKit Export" },
+  {
+    id: "project",
+    label: "1. Project & IO",
+    guide:
+      "Name your run, choose CosMx or Xenium, and point to your raw input folders or an existing .h5ad file.",
+    docsUrl: DOCS.configuration,
+  },
+  {
+    id: "pipeline",
+    label: "2. Pipeline Modules",
+    guide:
+      "Toggle which scSpatial-Kit modules to execute. Only enabled modules are written to your .toml file.",
+    docsUrl: DOCS.running,
+  },
+  {
+    id: "qc",
+    label: "3. QC & Merge",
+    guide:
+      "Set hard or per-sample adaptive MAD cutoffs, optional Proseg Zarr integration, and GeoJSON ROI filtering.",
+    docsUrl: DOCS.qc,
+  },
+  {
+    id: "embed",
+    label: "4. DimRed & Annotate",
+    guide:
+      "Configure PCA/UMAP, Leiden clustering grids, optional scVIVA/scANVI, and CellTypist/ScType annotation.",
+    docsUrl: DOCS.dimreduc,
+  },
+  {
+    id: "spatial",
+    label: "5. Spatial & MuSpan",
+    guide:
+      "Set spatial statistics subsampling, Moran's I permutations, image exports, and MuSpan cell-proximity settings.",
+    docsUrl: DOCS.spatialStats,
+  },
+  {
+    id: "ccc",
+    label: "6. TF & CCC",
+    guide:
+      "Configure Decoupler transcription factor inference, CellPhoneDB, LIANA spatial NMF, and LIANA Causal networks.",
+    docsUrl: DOCS.ccc,
+  },
+  {
+    id: "de",
+    label: "7. DE, GSEA & Sigs",
+    guide:
+      "Define condition comparisons for pseudobulk DE (PyDESeq2), GSEA pathway databases, and custom gene signatures.",
+    docsUrl: DOCS.deAnalysis,
+  },
+  {
+    id: "web",
+    label: "8. Spatial-VisKit Export",
+    guide:
+      "Choose the primary annotation and extra metadata columns to bundle for interactive exploration in Spatial-VisKit.",
+    docsUrl: DOCS.webvis,
+  },
 ];
 
 function getInitialPresetId() {
@@ -50,13 +120,47 @@ function parseListStr(str, asNumbers = false) {
   return parts.map(Number).filter((n) => Number.isFinite(n));
 }
 
-function FieldLabel({ label, tipTitle, what, lookFor, required = false }) {
+function FieldLabel({
+  label,
+  tipTitle,
+  what,
+  lookFor,
+  docsUrl,
+  required = false,
+}) {
   return (
     <span className="inline-flex items-center text-xs font-semibold text-textMain">
       {label}
       {required && <span className="text-danger ml-0.5">*</span>}
-      {(what || lookFor) && (
-        <InfoTooltip title={tipTitle || label} what={what} lookFor={lookFor} />
+      {(what || lookFor || docsUrl) && (
+        <InfoTooltip
+          title={tipTitle || label}
+          what={what}
+          lookFor={lookFor}
+          docsUrl={docsUrl}
+        />
+      )}
+    </span>
+  );
+}
+
+function FieldHint({ text, docsUrl, docsLabel = "Docs" }) {
+  return (
+    <span className="text-[11px] text-textMuted leading-snug">
+      {text}
+      {docsUrl && (
+        <>
+          {" "}
+          <a
+            href={docsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-0.5 text-primary font-semibold hover:underline"
+          >
+            {docsLabel}
+            <ExternalLink size={10} aria-hidden="true" />
+          </a>
+        </>
       )}
     </span>
   );
@@ -141,7 +245,7 @@ function CheckboxField({ checked, onChange, label, what, lookFor }) {
   );
 }
 
-function SectionCard({ title, subtitle, disabledNotice, children }) {
+function SectionCard({ title, subtitle, docsUrl, disabledNotice, children }) {
   return (
     <div className="bg-panel border border-borderMain rounded-xl p-5 shadow-sm">
       <div className="mb-4 pb-3 border-b border-borderLight flex items-start justify-between gap-3">
@@ -151,11 +255,26 @@ function SectionCard({ title, subtitle, disabledNotice, children }) {
             <p className="text-xs text-textMuted mt-0.5">{subtitle}</p>
           )}
         </div>
-        {disabledNotice && (
-          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-app border border-borderMain text-textMuted shrink-0">
-            {disabledNotice}
-          </span>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {docsUrl && (
+            <a
+              href={docsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-borderMain bg-app hover:border-primary hover:text-primary text-[11px] font-semibold text-textMain transition-colors"
+              title="Open full parameter documentation in scSpatial-Kit Docs"
+            >
+              <BookOpen size={12} aria-hidden="true" />
+              Docs
+              <ExternalLink size={10} aria-hidden="true" />
+            </a>
+          )}
+          {disabledNotice && (
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-app border border-borderMain text-textMuted">
+              {disabledNotice}
+            </span>
+          )}
+        </div>
       </div>
       {children}
     </div>
@@ -292,6 +411,9 @@ export default function PipelineConfigurator() {
     reader.readAsText(file);
     e.target.value = "";
   };
+
+  const activeStepIndex = SECTIONS.findIndex((s) => s.id === activeSection);
+  const currentStep = SECTIONS[activeStepIndex] || SECTIONS[0];
 
   const isXenium = config.project.data_type === "Xenium";
   const qc = config.modules.QualityControl;
@@ -440,11 +562,35 @@ export default function PipelineConfigurator() {
 
         {/* Center Form Panel */}
         <main className="lg:col-span-6 p-5 overflow-y-auto flex flex-col gap-5">
+          {/* Step-by-Step Guide Banner */}
+          <div className="bg-primary-light/50 border border-primary/25 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-primary-dark tabular-nums">
+                Step {activeStepIndex + 1} of {SECTIONS.length} ·{" "}
+                {currentStep.label.replace(/^\d+\.\s*/, "")}
+              </div>
+              <p className="text-xs text-textMain mt-0.5 leading-snug">
+                {currentStep.guide}
+              </p>
+            </div>
+            <a
+              href={currentStep.docsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-panel border border-primary/30 text-primary-dark hover:bg-primary hover:text-textInverse text-xs font-bold transition-colors shrink-0"
+            >
+              <BookOpen size={13} aria-hidden="true" />
+              Full Guide
+              <ExternalLink size={11} aria-hidden="true" />
+            </a>
+          </div>
+
           {activeSection === "project" && (
             <>
               <SectionCard
                 title="Project & Runtime Settings"
                 subtitle="Core metadata written to [project] and root keys."
+                docsUrl={DOCS.configuration}
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <label className="flex flex-col gap-1">
@@ -453,11 +599,16 @@ export default function PipelineConfigurator() {
                       required
                       what="Unique run identifier. Pipeline outputs are written to analysis_<analysis_name>/."
                       lookFor="Use letters, numbers, and underscores without spaces."
+                      docsUrl={DOCS.configuration}
                     />
                     <TextInput
                       value={config.project.analysis_name}
                       onChange={(v) => updateProject("analysis_name", v)}
                       placeholder="e.g., CosMx_IBD_v1"
+                    />
+                    <FieldHint
+                      text="Outputs are saved under analysis_<name>/."
+                      docsUrl={DOCS.configuration}
                     />
                   </label>
                   <label className="flex flex-col gap-1">
@@ -538,12 +689,14 @@ export default function PipelineConfigurator() {
               <SectionCard
                 title="Input / Output Paths ([io])"
                 subtitle="Raw input folders, Zarr cache, or Bring-Your-Own preprocessed .h5ad."
+                docsUrl={DOCS.inputs}
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <label className="flex flex-col gap-1">
                     <FieldLabel
                       label="Entry Point Module"
                       what="Module prefix to start execution from. Set > '0' with custom_input_adata to start downstream."
+                      docsUrl={DOCS.inputs}
                     />
                     <select
                       value={config.io.entry_point}
@@ -556,6 +709,10 @@ export default function PipelineConfigurator() {
                         </option>
                       ))}
                     </select>
+                    <FieldHint
+                      text="Use '0' for raw data, or '5'+ with your own .h5ad."
+                      docsUrl={DOCS.inputs}
+                    />
                   </label>
                   <label className="flex flex-col gap-1">
                     <FieldLabel
@@ -688,6 +845,7 @@ export default function PipelineConfigurator() {
             <SectionCard
               title="Active Pipeline Modules ([pipeline].modules)"
               subtitle="Only enabled modules are emitted into the generated .toml file."
+              docsUrl={DOCS.running}
             >
               <div className="flex flex-wrap gap-2 mb-4">
                 <button
@@ -769,7 +927,8 @@ export default function PipelineConfigurator() {
             <>
               <SectionCard
                 title="Quality Control ([modules.QualityControl])"
-                subtitle="Hard cutoffs or PR #13 per-sample MAD thresholding + optional Proseg & GeoJSON ROIs."
+                subtitle="Hard cutoffs or per-sample adaptive MAD thresholding + optional Proseg & GeoJSON ROIs."
+                docsUrl={DOCS.qc}
                 disabledNotice={
                   !enabledModules.has("1_QualityControl")
                     ? "Module Disabled"
@@ -782,6 +941,7 @@ export default function PipelineConfigurator() {
                       label="Threshold Method"
                       what="Choose 'hard' for fixed numeric cutoffs across all samples, or 'mad' for adaptive per-sample median ± k·MAD thresholds."
                       lookFor="'mad' uses the hard values below as fallbacks when a sample has too few cells."
+                      docsUrl={DOCS.qc}
                     />
                     <select
                       value={qc.threshold_method}
@@ -797,6 +957,10 @@ export default function PipelineConfigurator() {
                       <option value="hard">Hard Cutoffs</option>
                       <option value="mad">Per-Sample MAD (Adaptive)</option>
                     </select>
+                    <FieldHint
+                      text="Adaptive MAD adjusts per sample using median ± k·MAD."
+                      docsUrl={DOCS.qc}
+                    />
                   </label>
                   {qc.threshold_method === "mad" && (
                     <>
@@ -943,8 +1107,9 @@ export default function PipelineConfigurator() {
                   </label>
                   <label className="flex flex-col gap-1">
                     <FieldLabel
-                      label="ROI GeoJSON Path (PR #13, optional)"
+                      label="ROI GeoJSON Path (optional)"
                       what="QuPath/GeoJSON tissue region annotations for per-ROI QC summaries and optional exclusion."
+                      docsUrl={DOCS.qc}
                     />
                     <TextInput
                       value={qc.roi_geojson_path}
@@ -952,6 +1117,10 @@ export default function PipelineConfigurator() {
                         updateModule("QualityControl", "roi_geojson_path", v)
                       }
                       placeholder="data/rois/slide_rois.geojson"
+                    />
+                    <FieldHint
+                      text="Adds per-region QC metrics & optional exclusion."
+                      docsUrl={DOCS.qc}
                     />
                   </label>
                   {qc.roi_geojson_path?.trim() && (
@@ -1007,6 +1176,7 @@ export default function PipelineConfigurator() {
 
               <SectionCard
                 title="Merge Data ([modules.MergeData])"
+                docsUrl={DOCS.qc}
                 disabledNotice={
                   !enabledModules.has("1b_MergeData") ? "Module Disabled" : null
                 }
@@ -1053,6 +1223,7 @@ export default function PipelineConfigurator() {
             <>
               <SectionCard
                 title="Dimension Reduction ([modules.DimensionReduction])"
+                docsUrl={DOCS.dimreduc}
                 disabledNotice={
                   !enabledModules.has("2_DimensionReduction")
                     ? "Module Disabled"
@@ -1239,6 +1410,7 @@ export default function PipelineConfigurator() {
 
               <SectionCard
                 title="Cell Type Annotation ([modules.Annotate]) & Pseudobulk"
+                docsUrl={DOCS.annotation}
                 disabledNotice={
                   !enabledModules.has("3_Annotate") ? "Module Disabled" : null
                 }
@@ -1345,6 +1517,7 @@ export default function PipelineConfigurator() {
             <>
               <SectionCard
                 title="Spatial Statistics ([modules.SpatialStat])"
+                docsUrl={DOCS.spatialStats}
                 disabledNotice={
                   !enabledModules.has("5_SpatialStat")
                     ? "Module Disabled"
@@ -1419,6 +1592,7 @@ export default function PipelineConfigurator() {
               <SectionCard
                 title="View Images (4) & MuSpan (6)"
                 subtitle="Quick static image exports and MuSpan spatial proximity settings."
+                docsUrl={DOCS.muspan}
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <label className="flex flex-col gap-1">
@@ -1474,6 +1648,7 @@ export default function PipelineConfigurator() {
             <>
               <SectionCard
                 title="Decoupler TF Activity ([modules.Decoupler])"
+                docsUrl={DOCS.decoupler}
                 disabledNotice={
                   !enabledModules.has("7_Decoupler") ? "Module Disabled" : null
                 }
@@ -1536,6 +1711,7 @@ export default function PipelineConfigurator() {
               <SectionCard
                 title="CellPhoneDB (8) & LIANA Spatial (8b)"
                 subtitle="Microenvironment communication and local spatial ligand-receptor NMF."
+                docsUrl={DOCS.ccc}
               >
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                   <label className="flex flex-col gap-1">
@@ -1589,6 +1765,7 @@ export default function PipelineConfigurator() {
 
               <SectionCard
                 title="LIANA Causal ([modules.LIANA_Causal])"
+                docsUrl={DOCS.ccc}
                 disabledNotice={
                   !enabledModules.has("8c_LIANA_Causal")
                     ? "Module Disabled"
@@ -1636,6 +1813,7 @@ export default function PipelineConfigurator() {
             <>
               <SectionCard
                 title="Conditions DE ([modules.DEAnalysis])"
+                docsUrl={DOCS.deAnalysis}
                 disabledNotice={
                   !enabledModules.has("9_DEAnalysis") ? "Module Disabled" : null
                 }
@@ -1733,6 +1911,7 @@ export default function PipelineConfigurator() {
               <SectionCard
                 title="GSEA (9b) & Signature Scoring (9c)"
                 subtitle="Pathway enrichment databases and custom gene-signature modules."
+                docsUrl={DOCS.deAnalysis}
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                   <label className="sm:col-span-2 flex flex-col gap-1">
@@ -1845,6 +2024,7 @@ export default function PipelineConfigurator() {
             <SectionCard
               title="Spatial-VisKit Export ([modules.WebVisPrep])"
               subtitle="Prepares the Zarr bundle and dataset_config.json for Spatial-VisKit."
+              docsUrl={DOCS.webvis}
               disabledNotice={
                 !enabledModules.has("10_WebVisPrep") ? "Module Disabled" : null
               }
@@ -1855,12 +2035,17 @@ export default function PipelineConfigurator() {
                     label="primary_annotation"
                     required
                     what="Default cell-type column used across Spatial-VisKit views (DE, TF, CCC, Spatial Stats)."
+                    docsUrl={DOCS.webvis}
                   />
                   <TextInput
                     value={web.primary_annotation}
                     onChange={(v) =>
                       updateModule("WebVisPrep", "primary_annotation", v)
                     }
+                  />
+                  <FieldHint
+                    text="Default cell-type label shown across Spatial-VisKit."
+                    docsUrl={DOCS.webvis}
                   />
                 </label>
                 <label className="flex flex-col gap-1">
@@ -1957,6 +2142,48 @@ export default function PipelineConfigurator() {
               </div>
             </SectionCard>
           )}
+
+          {/* Step-by-Step Footer Navigation */}
+          <div className="mt-auto pt-3 border-t border-borderLight flex items-center justify-between gap-3">
+            <button
+              type="button"
+              disabled={activeStepIndex <= 0}
+              onClick={() =>
+                setActiveSection(SECTIONS[Math.max(0, activeStepIndex - 1)].id)
+              }
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-borderMain bg-panel text-xs font-semibold text-textMain hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            >
+              <ArrowLeft size={14} aria-hidden="true" />
+              Previous Step
+            </button>
+            <span className="text-xs text-textMuted font-medium tabular-nums">
+              Step {activeStepIndex + 1} / {SECTIONS.length}
+            </span>
+            {activeStepIndex < SECTIONS.length - 1 ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveSection(
+                    SECTIONS[Math.min(SECTIONS.length - 1, activeStepIndex + 1)]
+                      .id,
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-primary hover:bg-primary-dark text-textInverse text-xs font-bold shadow-sm transition-colors cursor-pointer"
+              >
+                Next Step
+                <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleDownload}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-success hover:bg-success-dark text-textInverse text-xs font-bold shadow-sm transition-colors cursor-pointer"
+              >
+                <Download size={14} aria-hidden="true" />
+                Download .toml
+              </button>
+            )}
+          </div>
         </main>
 
         {/* Right Sticky Live TOML Preview + Validation */}
