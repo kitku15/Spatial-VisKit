@@ -11,7 +11,6 @@ import {
   Download,
   FileCode2,
   Plus,
-  SlidersHorizontal,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -33,7 +32,7 @@ const SECTIONS = [
   { id: "spatial", label: "5. Spatial & MuSpan" },
   { id: "ccc", label: "6. TF & CCC" },
   { id: "de", label: "7. DE, GSEA & Sigs" },
-  { id: "web", label: "8. WebVisPrep" },
+  { id: "web", label: "8. Spatial-VisKit Export" },
 ];
 
 function getInitialPresetId() {
@@ -322,14 +321,14 @@ export default function PipelineConfigurator() {
           <ArrowLeft size={14} aria-hidden="true" />
           Home
         </Link>
-        <div className="flex items-center gap-2">
-          <SlidersHorizontal
-            size={18}
-            className="text-primary"
-            aria-hidden="true"
+        <div className="flex items-center gap-2.5">
+          <img
+            src="/scspatialkit_logo.svg"
+            alt="scSpatial-Kit"
+            className="h-7 w-7 rounded bg-white p-0.5 object-contain"
           />
           <h1 className="text-base sm:text-lg font-bold">
-            scSpatial-Kit TOML Configurator
+            scSpatial-Kit Configurator
           </h1>
         </div>
 
@@ -737,7 +736,7 @@ export default function PipelineConfigurator() {
                   }
                   className="px-2.5 py-1 rounded border border-borderMain bg-app hover:border-primary text-xs font-semibold cursor-pointer"
                 >
-                  Downstream + WebVisPrep
+                  Downstream + Spatial-VisKit Export
                 </button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1844,8 +1843,8 @@ export default function PipelineConfigurator() {
 
           {activeSection === "web" && (
             <SectionCard
-              title="WebVisPrep ([modules.WebVisPrep])"
-              subtitle="Controls dataset_config.json and Spatial-VisKit's Color By / Obs Sets."
+              title="Spatial-VisKit Export ([modules.WebVisPrep])"
+              subtitle="Prepares the Zarr bundle and dataset_config.json for Spatial-VisKit."
               disabledNotice={
                 !enabledModules.has("10_WebVisPrep") ? "Module Disabled" : null
               }

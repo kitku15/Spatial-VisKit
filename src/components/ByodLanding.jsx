@@ -8,14 +8,35 @@ import {
   Globe,
   HardDrive,
   Layers,
-  Microscope,
-  SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
 import { API_BASE_URL } from "../config/config";
 
 const SAMPLE_URL =
   "https://pub-e25e16386a87449cbfc5fb4e20e977f0.r2.dev/data_pCosMx_new";
+
+const QUICK_PRESETS = [
+  {
+    id: "cosmx-full",
+    title: "CosMx Full Pipeline",
+    desc: "Raw CosMx data → QC, clustering, annotation & Spatial-VisKit export",
+  },
+  {
+    id: "xenium-full",
+    title: "Xenium Full Pipeline",
+    desc: "Raw 10x Xenium data with Xenium QC thresholds & Spatial-VisKit export",
+  },
+  {
+    id: "qc-only",
+    title: "QC Only (Adaptive MAD)",
+    desc: "Format & quality control only using per-sample MAD cutoffs",
+  },
+  {
+    id: "downstream-byo",
+    title: "Start from .h5ad",
+    desc: "Skip QC/clustering and run downstream analysis on your own file",
+  },
+];
 
 function DatasetSourcePanel({
   mode,
@@ -29,7 +50,6 @@ function DatasetSourcePanel({
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState(defaultTitle);
 
-  // Default to local tab automatically when local datasets exist on this device
   const hasLocal = localDatasets.length > 0;
   const activeTab = sourceTab === "local" && !hasLocal ? "remote" : sourceTab;
 
@@ -198,42 +218,48 @@ export default function ByodLanding() {
 
   return (
     <div className="min-h-screen bg-app text-textMain flex flex-col">
-      {/* Subtle Top Brand Strip */}
-      <header className="bg-header text-textInverse px-6 py-3.5 flex items-center justify-between border-b border-white/10">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-primary/20 border border-primary/40 flex items-center justify-center text-primary">
-            <Microscope size={18} aria-hidden="true" />
-          </div>
-          <div>
-            <div className="text-sm font-bold leading-tight">
-              Spatial-VisKit
-            </div>
-            <div className="text-[11px] text-white/65 leading-tight">
-              Spatial Transcriptomics Pipeline &amp; Explorer
-            </div>
-          </div>
+      {/* Top Brand Strip with Actual Spatial-VisKit Logo */}
+      <header className="bg-header text-textInverse px-6 py-3 flex items-center justify-between border-b border-white/10">
+        <div className="flex items-center gap-3">
+          <img
+            src="/logo_hor.svg"
+            alt="Spatial-VisKit"
+            className="h-9 w-auto bg-white rounded-md px-2 py-1"
+          />
         </div>
-        <Link
-          href="/configure"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/20 hover:bg-white/15 text-xs font-semibold transition-colors"
+        <button
+          type="button"
+          onClick={() =>
+            openRemoteDataset(SAMPLE_URL, "full", "Sample Dataset (CosMx)")
+          }
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-primary hover:bg-primary-dark text-textInverse text-xs font-bold shadow-sm transition-colors cursor-pointer"
         >
-          <SlidersHorizontal size={14} aria-hidden="true" />
-          TOML Configurator
-        </Link>
+          <Sparkles size={14} aria-hidden="true" />
+          Try Sample Dataset
+        </button>
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-4 py-10">
+      <main className="flex-1 flex items-center justify-center px-4 py-8">
         <div className="w-full max-w-5xl">
-          <div className="mb-8 text-center lg:text-left">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-textMain tracking-tight">
-              How would you like to get started?
-            </h1>
-            <p className="text-sm text-textMuted mt-1.5 max-w-2xl">
-              Configure a new{" "}
-              <span className="font-semibold text-textMain">scSpatial-Kit</span>{" "}
-              pipeline run, inspect a standalone Zarr dataset, or explore
-              complete downstream analysis outputs.
-            </p>
+          <div className="mb-7 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-textMain tracking-tight">
+                How would you like to get started?
+              </h1>
+              <p className="text-sm text-textMuted mt-1">
+                Configure a pipeline run or open a dataset to explore.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                openRemoteDataset(SAMPLE_URL, "full", "Sample Dataset (CosMx)")
+              }
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border-2 border-primary bg-primary-light/60 text-primary-dark hover:bg-primary hover:text-textInverse text-xs font-bold transition-colors shadow-sm cursor-pointer shrink-0"
+            >
+              <Sparkles size={14} aria-hidden="true" />
+              Try Sample Dataset
+            </button>
           </div>
 
           {/* Asymmetric 2-Column Split */}
@@ -241,60 +267,58 @@ export default function ByodLanding() {
             {/* LEFT COLUMN: Standalone Configure scSpatial-Kit Card */}
             <section className="lg:col-span-5 bg-panel border border-borderMain rounded-xl shadow-sm p-6 flex flex-col justify-between">
               <div>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-light text-primary-dark text-[11px] font-bold uppercase tracking-wider border border-primary/20 mb-4">
-                  <SlidersHorizontal size={12} aria-hidden="true" />
-                  Pipeline Setup
-                </div>
-                <h2 className="text-xl font-bold text-textMain">
-                  Configure scSpatial-Kit
-                </h2>
-                <p className="text-sm text-textMuted mt-2 leading-relaxed">
-                  Visually configure every{" "}
-                  <span className="font-mono text-xs bg-app px-1.5 py-0.5 rounded border border-borderLight text-textMain">
-                    .toml
-                  </span>{" "}
-                  parameter for CosMx or Xenium runs—from per-sample MAD QC
-                  &amp; GeoJSON ROIs to Decoupler, LIANA, DE, GSEA, and
-                  WebVisPrep—with live validation and one-click download.
-                </p>
-
-                <div className="mt-6">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted mb-2">
-                    Quick-Start Presets
+                <div className="flex items-center gap-3 mb-3">
+                  <img
+                    src="/scspatialkit_logo.svg"
+                    alt="scSpatial-Kit"
+                    className="h-10 w-10 rounded-lg border border-borderLight bg-app p-1 object-contain shrink-0"
+                  />
+                  <div>
+                    <h2 className="text-xl font-bold text-textMain leading-tight">
+                      Configure scSpatial-Kit
+                    </h2>
+                    <p className="text-xs text-textMuted mt-0.5">
+                      Build a ready-to-run{" "}
+                      <span className="font-mono text-[11px]">.toml</span>{" "}
+                      config for CosMx or Xenium without hand-editing files.
+                    </p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Link
-                      href="/configure?preset=cosmx-full"
-                      className="px-3 py-1.5 rounded-lg border border-borderMain bg-app hover:border-primary hover:bg-primary-light/50 text-xs font-semibold text-textMain transition-colors"
-                    >
-                      CosMx Full
-                    </Link>
-                    <Link
-                      href="/configure?preset=xenium-full"
-                      className="px-3 py-1.5 rounded-lg border border-borderMain bg-app hover:border-primary hover:bg-primary-light/50 text-xs font-semibold text-textMain transition-colors"
-                    >
-                      Xenium Full
-                    </Link>
-                    <Link
-                      href="/configure?preset=qc-only"
-                      className="px-3 py-1.5 rounded-lg border border-borderMain bg-app hover:border-primary hover:bg-primary-light/50 text-xs font-semibold text-textMain transition-colors"
-                    >
-                      QC Only (MAD)
-                    </Link>
-                    <Link
-                      href="/configure?preset=downstream-byo"
-                      className="px-3 py-1.5 rounded-lg border border-borderMain bg-app hover:border-primary hover:bg-primary-light/50 text-xs font-semibold text-textMain transition-colors"
-                    >
-                      BYO AnnData
-                    </Link>
+                </div>
+
+                <div className="mt-5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted mb-2">
+                    Quick-Start Templates
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    {QUICK_PRESETS.map((p) => (
+                      <Link
+                        key={p.id}
+                        href={`/configure?preset=${p.id}`}
+                        className="group p-2.5 rounded-lg border border-borderLight bg-app hover:border-primary hover:bg-primary-light/40 transition-all flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-textMain group-hover:text-primary-dark">
+                            {p.title}
+                          </div>
+                          <div className="text-[11px] text-textMuted leading-snug mt-0.5">
+                            {p.desc}
+                          </div>
+                        </div>
+                        <ArrowRight
+                          size={14}
+                          className="text-textMuted group-hover:text-primary shrink-0 group-hover:translate-x-0.5 transition-transform"
+                          aria-hidden="true"
+                        />
+                      </Link>
+                    ))}
                   </div>
                 </div>
               </div>
 
-              <div className="mt-8 pt-5 border-t border-borderLight">
+              <div className="mt-6 pt-4 border-t border-borderLight">
                 <Link
                   href="/configure"
-                  className="inline-flex items-center justify-center gap-2 w-full py-3 px-4 rounded-lg bg-primary text-textInverse font-bold text-sm hover:bg-primary-dark transition-colors shadow-sm"
+                  className="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-lg bg-primary text-textInverse font-bold text-sm hover:bg-primary-dark transition-colors shadow-sm"
                 >
                   Open Pipeline Configurator
                   <ArrowRight size={16} aria-hidden="true" />
@@ -316,16 +340,13 @@ export default function ByodLanding() {
                   <div>
                     <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-app text-textMuted text-[10px] font-bold uppercase tracking-wider border border-borderMain mb-2">
                       <Layers size={11} aria-hidden="true" />
-                      Lite Mode · Viewer Only
+                      Lite Mode
                     </div>
                     <h2 className="text-lg font-bold text-textMain">
                       Explore My Own Dataset
                     </h2>
-                    <p className="text-xs text-textMuted mt-1 leading-relaxed">
-                      Load a standalone AnnData Zarr bundle for Interactive
-                      Explorer, Cohort Compare, Annotation, Composition,
-                      Multiplex, and Data Export—no full downstream pipeline
-                      outputs required.
+                    <p className="text-xs text-textMuted mt-1">
+                      Open a standalone AnnData Zarr dataset.
                     </p>
                   </div>
                   <button
@@ -367,18 +388,14 @@ export default function ByodLanding() {
                   <div>
                     <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-light text-success-dark text-[10px] font-bold uppercase tracking-wider border border-success/30 mb-2">
                       <Database size={11} aria-hidden="true" />
-                      Full Mode · Complete Analytics
+                      Full Mode
                     </div>
                     <h2 className="text-lg font-bold text-textMain">
                       Explore Pipeline Outputs
                     </h2>
-                    <p className="text-xs text-textMuted mt-1 leading-relaxed">
-                      Load complete{" "}
-                      <span className="font-mono text-[11px] bg-app px-1 py-0.5 rounded border border-borderLight text-textMain">
-                        10_WebVisPrep
-                      </span>{" "}
-                      bundles across all QC, Spatial Statistics, TF, CCC, DE,
-                      GSEA, and Signature views.
+                    <p className="text-xs text-textMuted mt-1">
+                      Open a full scSpatial-Kit output bundle exported for
+                      Spatial-VisKit.
                     </p>
                   </div>
                   <button
@@ -397,35 +414,14 @@ export default function ByodLanding() {
                 </div>
 
                 {expandedCard === "full" && (
-                  <>
-                    <DatasetSourcePanel
-                      mode="full"
-                      localDatasets={localDatasets}
-                      onOpenLocal={openLocalDataset}
-                      onOpenRemote={openRemoteDataset}
-                      defaultTitle="Pipeline Analysis"
-                      ctaLabel="Open in Full Mode"
-                    />
-                    <div className="mt-4 pt-3.5 border-t border-borderLight flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs text-textMuted">
-                        Want to try the full analytics suite immediately?
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openRemoteDataset(
-                            SAMPLE_URL,
-                            "full",
-                            "Sample Dataset (CosMx)",
-                          )
-                        }
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-primary bg-primary-light/60 text-primary-dark hover:bg-primary hover:text-textInverse text-xs font-bold transition-colors cursor-pointer"
-                      >
-                        <Sparkles size={13} aria-hidden="true" />
-                        Explore Sample Dataset
-                      </button>
-                    </div>
-                  </>
+                  <DatasetSourcePanel
+                    mode="full"
+                    localDatasets={localDatasets}
+                    onOpenLocal={openLocalDataset}
+                    onOpenRemote={openRemoteDataset}
+                    defaultTitle="Pipeline Analysis"
+                    ctaLabel="Open in Full Mode"
+                  />
                 )}
               </section>
             </div>
