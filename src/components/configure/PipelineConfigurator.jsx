@@ -48,56 +48,56 @@ const DOCS = {
 const SECTIONS = [
   {
     id: "project",
-    label: "1. Project & IO",
+    label: "Project & IO",
     guide:
       "Name your run, choose CosMx or Xenium, and point to your raw input folders or an existing .h5ad file.",
     docsUrl: DOCS.configuration,
   },
   {
     id: "pipeline",
-    label: "2. Pipeline Modules",
+    label: "Pipeline Modules",
     guide:
       "Toggle which scSpatial-Kit modules to execute. Only enabled modules are written to your .toml file.",
     docsUrl: DOCS.running,
   },
   {
     id: "qc",
-    label: "3. QC & Merge",
+    label: "1–1b · QC & Merge",
     guide:
-      "Set hard or per-sample adaptive MAD cutoffs, optional Proseg Zarr integration, and GeoJSON ROI filtering.",
+      "Set fixed or automatic per-sample cutoffs, optional Proseg Zarr integration, and GeoJSON ROI filtering.",
     docsUrl: DOCS.qc,
   },
   {
     id: "embed",
-    label: "4. DimRed & Annotate",
+    label: "2–3b · DimRed & Annotate",
     guide:
-      "Configure PCA/UMAP, Leiden clustering grids, optional scVIVA/scANVI, and CellTypist/ScType annotation.",
+      "Configure PCA/UMAP, Leiden clustering grids, optional scVIVA/scANVI, CellTypist/ScType, and Pseudobulk.",
     docsUrl: DOCS.dimreduc,
   },
   {
     id: "spatial",
-    label: "5. Spatial & MuSpan",
+    label: "4–6 · Images, Stats & MuSpan",
     guide:
       "Set spatial statistics subsampling, Moran's I permutations, image exports, and MuSpan cell-proximity settings.",
     docsUrl: DOCS.spatialStats,
   },
   {
     id: "ccc",
-    label: "6. TF & CCC",
+    label: "7–8c · Decoupler & CCC",
     guide:
       "Configure Decoupler transcription factor inference, CellPhoneDB, LIANA spatial NMF, and LIANA Causal networks.",
     docsUrl: DOCS.ccc,
   },
   {
     id: "de",
-    label: "7. DE, GSEA & Sigs",
+    label: "9–9c · DE, GSEA & Sigs",
     guide:
       "Define condition comparisons for pseudobulk DE (PyDESeq2), GSEA pathway databases, and custom gene signatures.",
     docsUrl: DOCS.deAnalysis,
   },
   {
     id: "web",
-    label: "8. Spatial-VisKit Export",
+    label: "10 · Spatial-VisKit Export",
     guide:
       "Choose the primary annotation and extra metadata columns to bundle for interactive exploration in Spatial-VisKit.",
     docsUrl: DOCS.webvis,
@@ -404,13 +404,6 @@ export default function PipelineConfigurator() {
     <div className="min-h-screen bg-app text-textMain flex flex-col">
       {/* Top Bar */}
       <header className="bg-header text-textInverse px-4 sm:px-6 py-3 flex flex-wrap items-center gap-3 shrink-0 border-b border-white/10">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-white/20 hover:bg-white/15 text-xs font-semibold transition-colors"
-        >
-          <ArrowLeft size={14} aria-hidden="true" />
-          Home
-        </Link>
         <div className="flex items-center gap-2.5">
           <img
             src="/scspatialkit_icon.png"
@@ -423,6 +416,13 @@ export default function PipelineConfigurator() {
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/20 hover:bg-white/15 text-xs font-semibold transition-colors"
+          >
+            <ArrowLeft size={14} aria-hidden="true" />
+            Home
+          </Link>
           <input
             ref={fileInputRef}
             type="file"
@@ -530,12 +530,11 @@ export default function PipelineConfigurator() {
 
         {/* Center Form Panel */}
         <main className="lg:col-span-6 p-5 overflow-y-auto flex flex-col gap-5">
-          {/* Step-by-Step Guide Banner */}
-          <div className="bg-primary-light/50 border border-primary/25 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          {/* Section Guide Banner */}
+          <div className="bg-accent-light/50 border border-accent/25 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-primary-dark tabular-nums">
-                Step {activeStepIndex + 1} of {SECTIONS.length} ·{" "}
-                {currentStep.label.replace(/^\d+\.\s*/, "")}
+              <div className="text-[11px] font-bold uppercase tracking-wider text-accent-dark">
+                {currentStep.label}
               </div>
               <p className="text-xs text-textMain mt-0.5 leading-snug">
                 {currentStep.guide}
@@ -2146,7 +2145,7 @@ export default function PipelineConfigurator() {
               <button
                 type="button"
                 onClick={handleDownload}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-success hover:bg-success-dark text-textInverse text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-primary hover:bg-primary-dark text-textInverse text-xs font-bold shadow-sm transition-colors cursor-pointer"
               >
                 <Download size={14} aria-hidden="true" />
                 Download .toml

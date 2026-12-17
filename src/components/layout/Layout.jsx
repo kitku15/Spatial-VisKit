@@ -193,10 +193,10 @@ export default function Layout({
           <button
             type="button"
             onClick={() => setIsDrawerOpen(true)}
-            className={`text-sm font-bold px-3 py-1.5 rounded border transition-colors cursor-pointer flex items-center gap-2 tabular-nums ${
+            className={`text-xs font-semibold px-3 h-9 rounded border transition-colors cursor-pointer flex items-center gap-1.5 tabular-nums ${
               unsavedLassoCount > 0
                 ? "bg-warning text-textInverse border-warning-dark shadow-sm"
-                : "bg-primary/90 hover:bg-primary text-textInverse border-white/25"
+                : "border-white/20 hover:bg-white/15 text-textInverse"
             }`}
             title="Manage saved cohorts and lasso ROIs (C)"
           >
@@ -478,7 +478,7 @@ export default function Layout({
               className={`w-full px-4 py-2.5 text-sm font-bold rounded shadow-sm transition-colors cursor-pointer ${
                 needsUpdate
                   ? "bg-warning text-textInverse border border-warning-dark hover:bg-warning-dark shadow-md"
-                  : "bg-success-light text-success-dark border border-success hover:bg-success hover:text-textInverse"
+                  : "bg-panel text-textMain border border-borderMain hover:border-primary hover:text-primary"
               }`}
             >
               Update Plot

@@ -7,6 +7,23 @@ const STORAGE_KEY = "svk_temp_theme_playground_v1";
 
 export const THEME_PRESETS = [
   {
+    id: "amaranth-licorice",
+    name: "Amaranth & Licorice",
+    note: "Inspired by your swatch: Licorice #191516, Raisin #382E31, Amaranth #AC274F, Blush #EB638B & Misty Rose #FFD9DA",
+    colors: {
+      bgApp: "#faf6f7",
+      bgPanel: "#ffffff",
+      bgSidebar: "#f5ecef",
+      bgHeader: "#191516",
+      primary: "#191516",
+      accent: "#ac274f",
+      borderMain: "#e5d5da",
+      accentLight: "#ffd9da",
+      primaryDark: "#382e31",
+      accentDark: "#8a1e3f",
+    },
+  },
+  {
     id: "scspatial-berry-ink",
     name: "scSpatial Berry & Ink",
     note: "Exact MkDocs brand: crisp white/gray, charcoal #111111 actions, berry-pink #d81b60 active states",
@@ -79,7 +96,7 @@ export const THEME_PRESETS = [
   },
 ];
 
-const DEFAULT_COLORS = THEME_PRESETS[4].colors;
+const DEFAULT_COLORS = THEME_PRESETS[5].colors;
 
 function hexToRgb(hex) {
   const clean = String(hex || "").replace("#", "");
@@ -115,10 +132,14 @@ function mixHex(hex, targetHex, weight) {
 function applyThemeToDocument(colors) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
-  const primaryLight = mixHex(colors.primary, "#ffffff", 0.9);
-  const primaryDark = mixHex(colors.primary, "#000000", 0.22);
-  const accentLight = mixHex(colors.accent, "#ffffff", 0.9);
-  const accentDark = mixHex(colors.accent, "#000000", 0.18);
+  const primaryLight =
+    colors.primaryLight || mixHex(colors.primary, "#ffffff", 0.9);
+  const primaryDark =
+    colors.primaryDark || mixHex(colors.primary, "#000000", 0.22);
+  const accentLight =
+    colors.accentLight || mixHex(colors.accent, "#ffffff", 0.9);
+  const accentDark =
+    colors.accentDark || mixHex(colors.accent, "#000000", 0.18);
   const borderLight = mixHex(colors.borderMain, "#ffffff", 0.45);
   const borderDark = mixHex(colors.borderMain, "#000000", 0.2);
 
@@ -238,11 +259,11 @@ export default function TempThemePlayground() {
       `  --bg-sidebar: ${c.bgSidebar};`,
       `  --bg-header: ${c.bgHeader};`,
       `  --primary: ${c.primary};`,
-      `  --primary-light: ${mixHex(c.primary, "#ffffff", 0.9)};`,
-      `  --primary-dark: ${mixHex(c.primary, "#000000", 0.22)};`,
+      `  --primary-light: ${c.primaryLight || mixHex(c.primary, "#ffffff", 0.9)};`,
+      `  --primary-dark: ${c.primaryDark || mixHex(c.primary, "#000000", 0.22)};`,
       `  --accent: ${c.accent};`,
-      `  --accent-light: ${mixHex(c.accent, "#ffffff", 0.9)};`,
-      `  --accent-dark: ${mixHex(c.accent, "#000000", 0.18)};`,
+      `  --accent-light: ${c.accentLight || mixHex(c.accent, "#ffffff", 0.9)};`,
+      `  --accent-dark: ${c.accentDark || mixHex(c.accent, "#000000", 0.18)};`,
       `  --border-main: ${c.borderMain};`,
       `  --border-light: ${mixHex(c.borderMain, "#ffffff", 0.45)};`,
       `  --border-dark: ${mixHex(c.borderMain, "#000000", 0.2)};`,
