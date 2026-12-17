@@ -17,6 +17,11 @@ export default function Shell({ children }) {
     setIsSettingsModalOpen,
   } = useUI();
 
+  const handleCloseDataset = () => {
+    sessionStorage.clear();
+    window.location.href = "/";
+  };
+
   return (
     <Layout
       availableN={meta.availableN}
@@ -32,33 +37,10 @@ export default function Shell({ children }) {
       sidebarOpen={sidebarOpen}
       setSidebarOpen={setSidebarOpen}
       needsUpdate={needsUpdate}
+      onOpenSettings={() => setIsSettingsModalOpen(true)}
+      onCloseDataset={handleCloseDataset}
     >
       {children}
-
-      {/* Floating Action Buttons */}
-      <div className="fixed bottom-4 right-4 flex flex-col gap-3 z-50">
-        <button
-          onClick={() => {
-            sessionStorage.clear();
-            window.location.href = "/";
-          }}
-          className="bg-danger text-white p-3 rounded-full shadow-lg hover:opacity-90 transition-opacity flex items-center justify-center gap-2 group"
-        >
-          <span className="text-xl leading-none">✕</span>
-          <span className="max-w-0 overflow-hidden whitespace-nowrap group-hover:max-w-xs transition-all duration-300 ease-in-out font-bold text-sm">
-            Close Dataset
-          </span>
-        </button>
-        <button
-          onClick={() => setIsSettingsModalOpen(true)}
-          className="bg-primary text-white p-3 rounded-full shadow-lg hover:opacity-90 transition-opacity flex items-center justify-center gap-2 group"
-        >
-          <span className="text-xl leading-none">⚙️</span>
-          <span className="max-w-0 overflow-hidden whitespace-nowrap group-hover:max-w-xs transition-all duration-300 ease-in-out font-bold text-sm">
-            Dataset Settings
-          </span>
-        </button>
-      </div>
 
       <DatasetSettingsModal
         isOpen={isSettingsModalOpen}

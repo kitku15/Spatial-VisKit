@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CircleHelp, Layers, PanelLeft } from "lucide-react";
+import { CircleHelp, Layers, LogOut, PanelLeft, Settings } from "lucide-react";
 import { APP_MODE, PROJECT_TITLE } from "../../config/config";
 import { useCohorts } from "../../providers/cohortContext";
 import { useSelections } from "../../providers/selectionContext";
@@ -81,6 +81,8 @@ export default function Layout({
   sidebarOpen,
   setSidebarOpen,
   needsUpdate,
+  onOpenSettings,
+  onCloseDataset,
 }) {
   const isFullMode = APP_MODE === "full";
   const { cohorts, setIsDrawerOpen } = useCohorts();
@@ -208,6 +210,31 @@ export default function Layout({
             <span className="text-sm font-bold bg-primary px-3 py-1 rounded">
               Lite Mode
             </span>
+          )}
+          <div className="h-5 w-px bg-white/20 mx-0.5" aria-hidden="true" />
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="flex items-center gap-1.5 px-2.5 h-9 rounded border border-white/20 hover:bg-white/15 transition-colors cursor-pointer text-xs font-semibold text-textInverse"
+              title="Dataset Settings"
+              aria-label="Dataset Settings"
+            >
+              <Settings size={15} aria-hidden="true" />
+              <span className="hidden sm:inline">Settings</span>
+            </button>
+          )}
+          {onCloseDataset && (
+            <button
+              type="button"
+              onClick={onCloseDataset}
+              className="flex items-center gap-1.5 px-2.5 h-9 rounded border border-white/20 hover:bg-danger hover:border-danger transition-colors cursor-pointer text-xs font-semibold text-textInverse"
+              title="Close current dataset and return to dataset picker"
+              aria-label="Switch Dataset"
+            >
+              <LogOut size={15} aria-hidden="true" />
+              <span className="hidden sm:inline">Switch Dataset</span>
+            </button>
           )}
           <details ref={shortcutsRef} className="svk-popover relative">
             <summary

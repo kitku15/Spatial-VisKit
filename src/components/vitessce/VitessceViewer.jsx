@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { Maximize2, Minimize2 } from "lucide-react";
 import { Vitessce } from "vitessce";
 import Plot from "../ui/PlotlyChart";
 
@@ -18,7 +19,6 @@ import {
   useSegmentationBudget,
   SegmentationBudgetBanner,
 } from "../../hooks/useSegmentationBudget";
-
 
 export default function VitessceViewer({
   n,
@@ -58,6 +58,21 @@ export default function VitessceViewer({
   const liveVitessceStateRef = useRef({});
   const [showClusterLabels, setShowClusterLabels] = useState(false);
   const [filterUmap, setFilterUmap] = useState(true);
+  // "split" = default dashboard, "spatial" | "umap" | "maps" = viewport fullscreen
+  const [fullscreenMode, setFullscreenMode] = useState("split");
+  const isFullscreen = fullscreenMode !== "split";
+
+  // Exit fullscreen on Escape
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setFullscreenMode("split");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isFullscreen]);
 
   const [selectedSlide, setSelectedSlide] = useState("");
   const [selectedSample, setSelectedSample] = useState("");
@@ -488,85 +503,110 @@ export default function VitessceViewer({
       });
     }
 
-    const layout = [
-      {
-        component: "scatterplot",
-        coordinationScopes: umapScopes,
-        x: 0,
-        y: 0,
-        w: 4,
-        h: 12,
-        props: { title: "UMAP" },
-      },
-    ];
+    const spatialViewConfig = hasSegmentations
+      ? {
+          component: "spatial",
+          coordinationScopes: spatialScopes,
+          props: { title: "Spatial (Segmentations)" },
+        }
+      : {
+          component: "scatterplot",
+          coordinationScopes: spatialScatterplotScopes,
+          props: { title: "Spatial (Coordinates)" },
+        };
 
-    if (hasSegmentations) {
-      layout.push({
-        component: "spatial",
-        coordinationScopes: spatialScopes,
-        x: 4,
-        y: 0,
-        w: 4,
-        h: 12,
-        props: { title: "Spatial (Segmentations)" },
-      });
-      layout.push({
-        component: "layerController",
-        coordinationScopes: spatialScopes,
-        x: 8,
-        y: 0,
-        w: 4,
-        h: 2,
-        props: { title: "Spatial Layers" },
-      });
-      layout.push({
-        component: "obsSets",
-        coordinationScopes: obsSetsScopes,
-        x: 8,
-        y: 2,
-        w: 2,
-        h: 4,
-      });
-      layout.push({
-        component: "featureList",
-        coordinationScopes: {
-          featureSelection: "FS1",
-          obsColorEncoding: "OCE1",
+    let layout;
+    if (fullscreenMode === "spatial") {
+      layout = [{ ...spatialViewConfig, x: 0, y: 0, w: 12, h: 12 }];
+    } else if (fullscreenMode === "umap") {
+      layout = [
+        {
+          component: "scatterplot",
+          coordinationScopes: umapScopes,
+          x: 0,
+          y: 0,
+          w: 12,
+          h: 12,
+          props: { title: "UMAP" },
         },
-        x: 10,
-        y: 2,
-        w: 2,
-        h: 4,
-      });
+      ];
+    } else if (fullscreenMode === "maps") {
+      layout = [
+        {
+          component: "scatterplot",
+          coordinationScopes: umapScopes,
+          x: 0,
+          y: 0,
+          w: 6,
+          h: 12,
+          props: { title: "UMAP" },
+        },
+        { ...spatialViewConfig, x: 6, y: 0, w: 6, h: 12 },
+      ];
     } else {
-      layout.push({
-        component: "scatterplot",
-        coordinationScopes: spatialScatterplotScopes,
-        x: 4,
-        y: 0,
-        w: 4,
-        h: 12,
-        props: { title: "Spatial (Coordinates)" },
-      });
-      layout.push({
-        component: "obsSets",
-        coordinationScopes: obsSetsScopes,
-        x: 8,
-        y: 0,
-        w: 2,
-        h: 6,
-      });
-      layout.push({
-        component: "featureList",
-        coordinationScopes: {
-          featureSelection: "FS1",
-          obsColorEncoding: "OCE1",
+      layout = [
+        {
+          component: "scatterplot",
+          coordinationScopes: umapScopes,
+          x: 0,
+          y: 0,
+          w: 4,
+          h: 12,
+          props: { title: "UMAP" },
         },
-        x: 10,
-        y: 0,
-        w: 2,
-        h: 6,
-      });
+        { ...spatialViewConfig, x: 4, y: 0, w: 4, h: 12 },
+      ];
+
+      if (hasSegmentations) {
+        layout.push({
+          component: "layerController",
+          coordinationScopes: spatialScopes,
+          x: 8,
+          y: 0,
+          w: 4,
+          h: 2,
+          props: { title: "Spatial Layers" },
+        });
+        layout.push({
+          component: "obsSets",
+          coordinationScopes: obsSetsScopes,
+          x: 8,
+          y: 2,
+          w: 2,
+          h: 4,
+        });
+        layout.push({
+          component: "featureList",
+          coordinationScopes: {
+            featureSelection: "FS1",
+            obsColorEncoding: "OCE1",
+          },
+          x: 10,
+          y: 2,
+          w: 2,
+          h: 4,
+        });
+      } else {
+        layout.push({
+          component: "obsSets",
+          coordinationScopes: obsSetsScopes,
+          x: 8,
+          y: 0,
+          w: 2,
+          h: 6,
+        });
+        layout.push({
+          component: "featureList",
+          coordinationScopes: {
+            featureSelection: "FS1",
+            obsColorEncoding: "OCE1",
+          },
+          x: 10,
+          y: 0,
+          w: 2,
+          h: 6,
+        });
+      }
     }
 
     return {
@@ -600,10 +640,17 @@ export default function VitessceViewer({
     segmentationsFile,
     segBudget.isChecking,
     usePolygons,
+    fullscreenMode,
   ]);
 
   return (
-    <div className="flex flex-col w-full h-full relative">
+    <div
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-40 flex flex-col w-screen h-screen bg-panel"
+          : "flex flex-col w-full h-full relative"
+      }
+    >
       <div className="bg-panel border-b border-borderLight px-4 py-2 flex flex-wrap gap-x-5 gap-y-2 items-center z-10 shadow-sm">
         <span className="font-bold text-xs text-textMain uppercase tracking-wide">
           Spatial Filters:
@@ -707,6 +754,72 @@ export default function VitessceViewer({
               ? `Save Lasso (${unsavedLassoCount})`
               : `Cohorts (${cohorts.length})`}
           </button>
+          <div
+            className="inline-flex items-center rounded border border-borderMain bg-app p-0.5 h-8"
+            role="group"
+            aria-label="Fullscreen map view"
+          >
+            <button
+              type="button"
+              onClick={() =>
+                setFullscreenMode((m) =>
+                  m === "spatial" ? "split" : "spatial",
+                )
+              }
+              aria-pressed={fullscreenMode === "spatial"}
+              className={`flex items-center gap-1 px-2 h-full rounded text-xs font-semibold transition-colors cursor-pointer ${
+                fullscreenMode === "spatial"
+                  ? "bg-primary text-textInverse shadow-sm"
+                  : "text-textMain hover:text-primary"
+              }`}
+              title="Fullscreen Spatial Map"
+            >
+              <Maximize2 size={12} aria-hidden="true" />
+              Spatial
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setFullscreenMode((m) => (m === "umap" ? "split" : "umap"))
+              }
+              aria-pressed={fullscreenMode === "umap"}
+              className={`flex items-center gap-1 px-2 h-full rounded text-xs font-semibold transition-colors cursor-pointer ${
+                fullscreenMode === "umap"
+                  ? "bg-primary text-textInverse shadow-sm"
+                  : "text-textMain hover:text-primary"
+              }`}
+              title="Fullscreen UMAP"
+            >
+              <Maximize2 size={12} aria-hidden="true" />
+              UMAP
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setFullscreenMode((m) => (m === "maps" ? "split" : "maps"))
+              }
+              aria-pressed={fullscreenMode === "maps"}
+              className={`flex items-center gap-1 px-2 h-full rounded text-xs font-semibold transition-colors cursor-pointer ${
+                fullscreenMode === "maps"
+                  ? "bg-primary text-textInverse shadow-sm"
+                  : "text-textMain hover:text-primary"
+              }`}
+              title="Fullscreen UMAP + Spatial Side-by-Side"
+            >
+              Both
+            </button>
+            {isFullscreen && (
+              <button
+                type="button"
+                onClick={() => setFullscreenMode("split")}
+                className="flex items-center gap-1 px-2 h-full rounded text-xs font-bold text-danger-dark hover:bg-danger-light transition-colors cursor-pointer ml-0.5"
+                title="Exit Fullscreen (Esc)"
+              >
+                <Minimize2 size={12} aria-hidden="true" />
+                Exit
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={() =>
@@ -747,7 +860,7 @@ export default function VitessceViewer({
       >
         {appliedFilters.slide && compositionData && config ? (
           <Vitessce
-            key={`vitessce-${n}-${r}-${appliedFilters.category}-${appliedFilters.slide}-${appliedFilters.sample}-${usePolygons ? "poly" : "pts"}-${appliedFilters.slide !== "All" || appliedFilters.sample !== "All" ? (filterUmap ? "uf" : "ug") : "all"}`}
+            key={`vitessce-${n}-${r}-${appliedFilters.category}-${appliedFilters.slide}-${appliedFilters.sample}-${usePolygons ? "poly" : "pts"}-${appliedFilters.slide !== "All" || appliedFilters.sample !== "All" ? (filterUmap ? "uf" : "ug") : "all"}-${fullscreenMode}`}
             config={config}
             theme="light"
             onConfigChange={(nextCfg) => {
@@ -946,59 +1059,61 @@ export default function VitessceViewer({
           }}
         />
 
-        <div className="absolute bottom-0 right-0 w-1/3 h-[48%] bg-panel z-10 border-t border-l border-borderLight p-3 flex flex-col shadow-[-4px_-4px_8px_-1px_rgba(0,0,0,0.05)]">
-          <div className="flex justify-between items-center mb-2 pb-2 border-b border-borderLight">
-            <span className="text-sm font-bold text-textMain uppercase tracking-wide">
-              Composition:{" "}
-              <span className="text-primary">{appliedFilters.category}</span>
-            </span>
-            {clickedSlice && (
-              <button
-                onClick={() => setClickedSlice(null)}
-                className="text-xs font-semibold bg-danger-light border border-danger-light text-danger-dark px-3 py-1 rounded shadow-sm hover:bg-danger hover:text-textInverse transition cursor-pointer"
-              >
-                ✕ Clear Plot Filter: <b>{clickedSlice}</b>
-              </button>
-            )}
+        {!isFullscreen && (
+          <div className="absolute bottom-0 right-0 w-1/3 h-[48%] bg-panel z-10 border-t border-l border-borderLight p-3 flex flex-col shadow-[-4px_-4px_8px_-1px_rgba(0,0,0,0.05)]">
+            <div className="flex justify-between items-center mb-2 pb-2 border-b border-borderLight">
+              <span className="text-sm font-bold text-textMain uppercase tracking-wide">
+                Composition:{" "}
+                <span className="text-primary">{appliedFilters.category}</span>
+              </span>
+              {clickedSlice && (
+                <button
+                  onClick={() => setClickedSlice(null)}
+                  className="text-xs font-semibold bg-danger-light border border-danger-light text-danger-dark px-3 py-1 rounded shadow-sm hover:bg-danger hover:text-textInverse transition cursor-pointer"
+                >
+                  ✕ Clear Plot Filter: <b>{clickedSlice}</b>
+                </button>
+              )}
+            </div>
+            <div className="flex-1 min-h-0 relative">
+              {pieChartData ? (
+                <Plot
+                  data={pieChartData}
+                  layout={{
+                    autosize: true,
+                    margin: { l: 60, r: 60, t: 40, b: 40 },
+                    showlegend: true,
+                    paper_bgcolor: themeColors.paper,
+                    plot_bgcolor: themeColors.paper,
+                    font: { color: themeColors.label },
+                  }}
+                  config={{
+                    displayModeBar: true,
+                    toImageButtonOptions: {
+                      format: "svg",
+                      filename: `composition_${appliedFilters.slide}_${appliedFilters.sample}`,
+                    },
+                  }}
+                  useResizeHandler={true}
+                  style={{ width: "100%", height: "100%" }}
+                  onHover={(data) => setHoveredSlice(data.points[0].label)}
+                  onUnhover={() => setHoveredSlice(null)}
+                  onClick={(data) =>
+                    setClickedSlice(
+                      data.points[0].label === clickedSlice
+                        ? null
+                        : data.points[0].label,
+                    )
+                  }
+                />
+              ) : (
+                <div className="flex items-center justify-center h-full text-sm text-textMuted">
+                  Loading composition data...
+                </div>
+              )}
+            </div>
           </div>
-          <div className="flex-1 min-h-0 relative">
-            {pieChartData ? (
-              <Plot
-                data={pieChartData}
-                layout={{
-                  autosize: true,
-                  margin: { l: 60, r: 60, t: 40, b: 40 },
-                  showlegend: true,
-                  paper_bgcolor: themeColors.paper,
-                  plot_bgcolor: themeColors.paper,
-                  font: { color: themeColors.label },
-                }}
-                config={{
-                  displayModeBar: true,
-                  toImageButtonOptions: {
-                    format: "svg",
-                    filename: `composition_${appliedFilters.slide}_${appliedFilters.sample}`,
-                  },
-                }}
-                useResizeHandler={true}
-                style={{ width: "100%", height: "100%" }}
-                onHover={(data) => setHoveredSlice(data.points[0].label)}
-                onUnhover={() => setHoveredSlice(null)}
-                onClick={(data) =>
-                  setClickedSlice(
-                    data.points[0].label === clickedSlice
-                      ? null
-                      : data.points[0].label,
-                  )
-                }
-              />
-            ) : (
-              <div className="flex items-center justify-center h-full text-sm text-textMuted">
-                Loading composition data...
-              </div>
-            )}
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );
