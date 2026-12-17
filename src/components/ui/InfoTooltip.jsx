@@ -124,8 +124,8 @@ export default function InfoTooltip({
         }}
         className={`inline-flex items-center justify-center w-4 h-4 rounded-full text-[10px] font-bold leading-none border transition-colors align-middle ml-1 shrink-0 cursor-help select-none ${
           open
-            ? "bg-primary text-textInverse border-primary"
-            : "bg-app text-textMuted border-borderMain hover:bg-primary-light hover:text-primary hover:border-primary/40"
+            ? "bg-accent text-textInverse border-accent"
+            : "bg-app text-textMuted border-borderMain hover:bg-accent-light hover:text-accent hover:border-accent/40"
         } ${className}`}
       >
         ?
@@ -175,7 +175,7 @@ export default function InfoTooltip({
                   href={docsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline"
                 >
                   {docsLabel}
                   <ExternalLink size={11} aria-hidden="true" />

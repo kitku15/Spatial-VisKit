@@ -11,7 +11,16 @@ const Providers = dynamic(() => import("../providers/Providers"), {
   ssr: false,
   loading: () => <div className="p-6">Loading...</div>,
 });
+const TempThemePlayground = dynamic(
+  () => import("../components/ui/TempThemePlayground"),
+  { ssr: false },
+);
 
 export default function ClientRoot({ children }) {
-  return <Providers>{children}</Providers>;
+  return (
+    <>
+      <Providers>{children}</Providers>
+      <TempThemePlayground />
+    </>
+  );
 }

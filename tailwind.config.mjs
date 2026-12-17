@@ -20,6 +20,11 @@ export default {
           light: "var(--primary-light)",
           dark: "var(--primary-dark)",
         },
+        accent: {
+          DEFAULT: "var(--accent)",
+          light: "var(--accent-light)",
+          dark: "var(--accent-dark)",
+        },
         success: {
           DEFAULT: "var(--success)",
           light: "var(--success-light)",

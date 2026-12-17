@@ -215,7 +215,7 @@ export default function ByodLanding() {
             onClick={() =>
               openRemoteDataset(SAMPLE_URL, "full", "Sample Dataset (CosMx)")
             }
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg border-2 border-primary bg-primary-light/60 text-primary-dark hover:bg-primary hover:text-textInverse text-xs font-bold transition-colors shadow-sm cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg border-2 border-accent bg-accent-light/60 text-accent-dark hover:bg-accent hover:text-textInverse text-xs font-bold transition-colors shadow-sm cursor-pointer shrink-0"
           >
             <Sparkles size={14} aria-hidden="true" />
             Try Sample Dataset

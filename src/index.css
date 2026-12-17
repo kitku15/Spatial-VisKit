@@ -21,10 +21,15 @@
   --text-inverse: #ffffff; /* White text for dark backgrounds */
 
   /* --- BRAND / SEMANTIC COLORS --- */
-  /* Primary (Blue) */
+  /* Primary (Action buttons & brand) */
   --primary: #3b82f6;
   --primary-light: #eff6ff;
   --primary-dark: #1d4ed8;
+
+  /* Accent (Active nav, links, badges, focus rings) */
+  --accent: #3b82f6;
+  --accent-light: #eff6ff;
+  --accent-dark: #1d4ed8;
 
   /* Success (Green) */
   --success: #22c55e;
@@ -66,7 +71,7 @@ td,
 
 /* Consistent keyboard focus ring */
 :focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 

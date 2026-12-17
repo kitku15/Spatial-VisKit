@@ -99,10 +99,10 @@ export default function Layout({
   const navItemBase =
     "block w-full text-left px-4 py-2 text-sm transition-colors border-l-4 ";
   const activeNav =
-    navItemBase + "bg-primary-light text-primary-dark border-primary font-bold";
+    navItemBase + "bg-accent-light text-accent-dark border-accent font-bold";
   const inactiveNav =
     navItemBase +
-    "text-textMain border-transparent hover:bg-borderLight hover:border-borderMain font-medium";
+    "text-textMain border-transparent hover:bg-borderLight hover:border-accent/40 font-medium";
   const disabledNav =
     navItemBase +
     "text-textMuted border-transparent opacity-50 cursor-not-allowed font-medium flex justify-between items-center";
