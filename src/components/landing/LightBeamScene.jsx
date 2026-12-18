@@ -7,7 +7,11 @@
  * for both the small foreground matte-black cat (Stage 2) and the large projected
  * shadow cat (Stage 3), ensuring exact 1:1 geometric correspondence.
  *
- * All 3 elements + their minimalist labels are interactive buttons (`onSelectStage`).
+ * Features:
+ * - Seamless Gaussian-feathered projected light cone (no vertical seams, no dashed edges)
+ * - Ultra-soft projected shadow cat with clipped Voronoi cellular mosaic + spatial neighbor network
+ * - Apple-style fluid hover micro-interactions (gentle lift/scale, soft diffused glow, +4px arrow glide)
+ * - Zero rectangular mouse-click focus outlines
  */
 
 // Single shared side-profile sitting cat path in normalized 0..110 x 0..135 coordinates (facing right)
@@ -45,14 +49,14 @@ const CAT_SILHOUETTE_PATH = `
   Z
 `;
 
-// Subtle pinpoint raw-transcript specks inside the matte-black cat (local 0..110 x 0..135)
+// Minimal pinpoint raw-transcript specks inside the matte-black cat (6 subtle points)
 const RAW_TRANSCRIPT_SPECKS = [
-  { cx: 64, cy: 33, r: 1.35, c: "#f48fb1", o: 0.9 },
-  { cx: 58, cy: 56, r: 1.6, c: "#d81b60", o: 0.95 },
-  { cx: 69, cy: 66, r: 1.25, c: "#ffd9da", o: 0.85 },
-  { cx: 47, cy: 84, r: 1.75, c: "#d81b60", o: 0.9 },
-  { cx: 63, cy: 92, r: 1.35, c: "#eb638b", o: 0.9 },
-  { cx: 41, cy: 106, r: 1.5, c: "#f48fb1", o: 0.8 },
+  { cx: 64, cy: 33, r: 1.3, c: "#f48fb1", o: 0.85 },
+  { cx: 58, cy: 56, r: 1.5, c: "#d81b60", o: 0.9 },
+  { cx: 69, cy: 66, r: 1.2, c: "#ffd9da", o: 0.8 },
+  { cx: 47, cy: 84, r: 1.65, c: "#d81b60", o: 0.88 },
+  { cx: 63, cy: 92, r: 1.3, c: "#eb638b", o: 0.85 },
+  { cx: 41, cy: 106, r: 1.4, c: "#f48fb1", o: 0.78 },
 ];
 
 // Deterministic hash in [-1, 1] for organic Voronoi-like cell vertex jitter
@@ -68,7 +72,6 @@ function buildCellularMosaic() {
   const cols = 11;
   const rows = 15;
 
-  // Jittered vertex grid for seamless shared edges between neighboring cells
   const vertex = (r, c) => {
     const xBase = c * dx + (r % 2 === 0 ? 0 : dx * 0.5) - 6;
     const yBase = r * dy - 4;
@@ -79,32 +82,26 @@ function buildCellularMosaic() {
 
   // Spatial domain assignment -> 4 muted editorial cluster tints
   const clusterFor = (cx, cy) => {
-    // Upper torso / chest focal cluster (berry-rose + neighbor network)
     if (cx >= 52 && cx <= 82 && cy >= 44 && cy <= 86) {
       return { fill: "#d81b60", fillOpacity: 0.13, group: "berry" };
     }
-    // Head & ears (cool slate)
     if (cy < 46) {
       return { fill: "#64748b", fillOpacity: 0.12, group: "slate" };
     }
-    // Haunch / lower back (faint warm amber)
     if (cx < 54 && cy >= 70 && cy <= 112) {
       return { fill: "#d97706", fillOpacity: 0.11, group: "amber" };
     }
-    // Remaining tissue base (soft neutral slate-rose)
     return { fill: "#94a3b8", fillOpacity: 0.08, group: "mist" };
   };
 
   const cells = [];
   for (let r = 0; r < rows - 1; r++) {
     for (let c = 0; c < cols - 1; c++) {
-      // Build organic 6-sided cell using midpoints + jittered vertices
       const p0 = vertex(r, c);
       const p1 = vertex(r, c + 1);
       const p2 = vertex(r + 1, c + 1);
       const p3 = vertex(r + 1, c);
 
-      // Subdivide into a clean organic pentagon/hexagon by offsetting edges slightly
       const mTop = [
         +((p0[0] + p1[0]) * 0.5 + jitter(r, c, 3) * 1.1).toFixed(2),
         +((p0[1] + p1[1]) * 0.5 - 1.2).toFixed(2),
@@ -117,7 +114,6 @@ function buildCellularMosaic() {
       const cx = +(pts.reduce((s, p) => s + p[0], 0) / pts.length).toFixed(2);
       const cy = +(pts.reduce((s, p) => s + p[1], 0) / pts.length).toFixed(2);
 
-      // Keep only cells overlapping the cat's bounding box
       if (cx < 0 || cx > 102 || cy < 2 || cy > 134) continue;
 
       const style = clusterFor(cx, cy);
@@ -131,8 +127,7 @@ function buildCellularMosaic() {
     }
   }
 
-  // Build crisp spatial neighbor network inside the berry-rose cluster region
-  // Build organic spatial neighbor network inside the berry-rose cluster region
+  // Organic spatial neighbor network inside the berry-rose cluster region
   const berryNodes = cells
     .filter(
       (cell) =>
@@ -171,30 +166,33 @@ function buildCellularMosaic() {
 
 const MOSAIC = buildCellularMosaic();
 
+const APPLE_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+const MOTION_TRANSITION = `transform 320ms ${APPLE_EASE}, filter 320ms ease, opacity 320ms ease`;
+
 export default function LightBeamScene({
-  hoveredStage = null,
   activeStage = null,
-  onHoverStage,
-  onSelectStage,
+  onEnterStage,
+  onLeaveStage,
+  onPinStage,
 }) {
-  const isConfigure =
-    hoveredStage === "configure" || activeStage === "configure";
-  const isLite = hoveredStage === "lite" || activeStage === "lite";
-  const isFull = hoveredStage === "full" || activeStage === "full";
+  const isConfigure = activeStage === "configure";
+  const isLite = activeStage === "lite";
+  const isFull = activeStage === "full";
+  const anyActive = Boolean(activeStage);
 
   const handleKeyDown = (stage) => (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      onSelectStage?.(stage);
+      onPinStage?.(stage);
     }
   };
 
   return (
     <svg
-      viewBox="0 0 1200 560"
+      viewBox="0 0 1200 500"
       preserveAspectRatio="xMidYMid meet"
       aria-label="Interactive Spatial-VisKit workflow scene"
-      className="w-full h-full select-none"
+      className="w-full h-full select-none overflow-visible"
     >
       <defs>
         {/* Single shared side-profile cat silhouette reused for both cats */}
@@ -205,34 +203,47 @@ export default function LightBeamScene({
           <use href="#svk-cat-silhouette" />
         </clipPath>
 
-        {/* Soft diagonal berry-pink light beam */}
-        <linearGradient id="svk-beam-grad" x1="14%" y1="78%" x2="82%" y2="18%">
+        {/* Soft Gaussian feather filter so the projected light cone melts seamlessly into the canvas */}
+        <filter
+          id="svk-beam-feather"
+          x="-12%"
+          y="-18%"
+          width="128%"
+          height="136%"
+        >
+          <feGaussianBlur stdDeviation="14" />
+        </filter>
+
+        {/* Continuous seamless light beam gradient fading smoothly to 0% opacity before the far edge */}
+        <linearGradient
+          id="svk-beam-grad"
+          gradientUnits="userSpaceOnUse"
+          x1="215"
+          y1="382"
+          x2="1030"
+          y2="140"
+        >
           <stop
             offset="0%"
             stopColor="var(--primary)"
-            stopOpacity={isConfigure ? 0.28 : 0.18}
+            stopOpacity={isConfigure ? 0.36 : anyActive ? 0.28 : 0.22}
           />
           <stop
-            offset="40%"
+            offset="22%"
             stopColor="#eb638b"
-            stopOpacity={isLite ? 0.15 : 0.09}
+            stopOpacity={isConfigure ? 0.24 : anyActive ? 0.19 : 0.14}
           />
           <stop
-            offset="76%"
+            offset="55%"
+            stopColor="#f48fb1"
+            stopOpacity={isLite || isFull ? 0.14 : 0.08}
+          />
+          <stop
+            offset="82%"
             stopColor="#ffd9da"
-            stopOpacity={isFull ? 0.2 : 0.1}
+            stopOpacity={isFull ? 0.09 : 0.04}
           />
           <stop offset="100%" stopColor="#ffd9da" stopOpacity="0" />
-        </linearGradient>
-
-        {/* Tight glow near the flashlight lens */}
-        <linearGradient id="svk-lens-cone" x1="0%" y1="50%" x2="100%" y2="50%">
-          <stop
-            offset="0%"
-            stopColor="var(--primary)"
-            stopOpacity={isConfigure ? 0.42 : 0.26}
-          />
-          <stop offset="100%" stopColor="var(--primary)" stopOpacity="0" />
         </linearGradient>
 
         {/* Soft translucent rose/gray fill for the projected cat shadow */}
@@ -245,17 +256,17 @@ export default function LightBeamScene({
         >
           <stop
             offset="0%"
-            stopColor="#efe9ee"
-            stopOpacity={isFull ? 0.92 : 0.78}
+            stopColor="#f0eaef"
+            stopOpacity={isFull ? 0.94 : 0.78}
           />
           <stop
             offset="100%"
-            stopColor="#f9ecef"
-            stopOpacity={isFull ? 0.85 : 0.65}
+            stopColor="#faf0f3"
+            stopOpacity={isFull ? 0.86 : 0.62}
           />
         </linearGradient>
 
-        {/* Soft floor ground shadow */}
+        {/* Soft floor ambient shadow */}
         <radialGradient id="svk-ground-shadow" cx="50%" cy="50%" r="50%">
           <stop offset="0%" stopColor="#18181b" stopOpacity="0.11" />
           <stop offset="100%" stopColor="#18181b" stopOpacity="0" />
@@ -263,37 +274,19 @@ export default function LightBeamScene({
       </defs>
 
       {/* ================================================================
-          LIGHT BEAM CONE (non-interactive background atmosphere)
+          SEAMLESS FEATHERED PROJECTED LIGHT CONE (no seams, no hard cuts)
           ================================================================ */}
-      <g className="pointer-events-none transition-opacity duration-300">
+      <g
+        className="pointer-events-none"
+        style={{
+          transition: "opacity 320ms ease",
+          opacity: anyActive ? 1 : 0.92,
+        }}
+      >
         <polygon
-          points="224,412 855,34 965,382 238,442"
+          points="214,368 960,12 1045,355 228,396"
           fill="url(#svk-beam-grad)"
-        />
-        <polygon
-          points="224,412 365,332 390,425 238,442"
-          fill="url(#svk-lens-cone)"
-        />
-        {/* Crisp architectural guide rays */}
-        <line
-          x1="224"
-          y1="412"
-          x2="855"
-          y2="34"
-          stroke="var(--primary)"
-          strokeOpacity={isConfigure || isFull ? 0.24 : 0.11}
-          strokeWidth="1"
-          strokeDasharray="4 6"
-        />
-        <line
-          x1="238"
-          y1="442"
-          x2="965"
-          y2="382"
-          stroke="var(--primary)"
-          strokeOpacity={isConfigure || isLite ? 0.2 : 0.09}
-          strokeWidth="1"
-          strokeDasharray="4 6"
+          filter="url(#svk-beam-feather)"
         />
       </g>
 
@@ -304,98 +297,125 @@ export default function LightBeamScene({
         role="button"
         tabIndex={0}
         aria-label="Explore your analysis — Full Mode"
-        onMouseEnter={() => onHoverStage?.("full")}
-        onMouseLeave={() => onHoverStage?.(null)}
+        onMouseEnter={() => onEnterStage?.("full")}
+        onMouseLeave={() => onLeaveStage?.("full")}
+        onFocus={() => onEnterStage?.("full")}
+        onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           e.stopPropagation();
-          onSelectStage?.("full");
+          onPinStage?.("full");
         }}
         onKeyDown={handleKeyDown("full")}
-        className="cursor-pointer outline-none focus-visible:opacity-100"
+        className="cursor-pointer outline-none focus:outline-none"
       >
-        {/* Invisible generous hit area around shadow cat + label */}
-        <rect x="650" y="40" width="420" height="355" fill="transparent" />
+        {/* Invisible generous hit area + hover bridge around shadow cat & label */}
+        <rect x="650" y="18" width="465" height="340" fill="transparent" />
 
-        {/* Soft ground reflection */}
+        {/* Soft ambient shadow underneath */}
         <ellipse
-          cx="788"
-          cy="374"
-          rx="116"
+          cx="790"
+          cy="340"
+          rx="118"
           ry="11"
           fill="url(#svk-ground-shadow)"
           className="pointer-events-none"
+          style={{
+            transition: "opacity 320ms ease",
+            opacity: isFull ? 0.85 : 0.65,
+          }}
         />
 
-        {/* Exact same side-profile cat silhouette scaled 2.38x */}
+        {/* Exact same side-profile cat silhouette scaled 2.35x */}
         <g
-          transform="translate(676, 66) scale(2.38)"
-          className="transition-all duration-300"
+          style={{
+            transformBox: "fill-box",
+            transformOrigin: "center",
+            transform: isFull
+              ? "translateY(-3px) scale(1.022)"
+              : "translateY(0) scale(1)",
+            filter: isFull
+              ? "drop-shadow(0 16px 32px rgba(216, 27, 96, 0.14))"
+              : "drop-shadow(0 8px 18px rgba(15, 23, 42, 0.04))",
+            transition: MOTION_TRANSITION,
+          }}
         >
-          {/* Soft shadow fill */}
-          <use href="#svk-cat-silhouette" fill="url(#svk-shadow-grad)" />
+          <g transform="translate(678, 36) scale(2.35)">
+            {/* Soft shadow fill */}
+            <use href="#svk-cat-silhouette" fill="url(#svk-shadow-grad)" />
 
-          {/* Clipped Voronoi cellular segmentation mosaic + neighbor network */}
-          <g clipPath="url(#svk-shadow-cat-clip)">
-            {/* Organic cell-segmentation polygons */}
-            <g style={{ opacity: isFull ? 1 : 0.85 }}>
-              {MOSAIC.cells.map((cell) => (
-                <polygon
-                  key={cell.id}
-                  points={cell.points}
-                  fill={cell.fill}
-                  fillOpacity={
-                    isFull
-                      ? Math.min(0.28, cell.fillOpacity + 0.06)
-                      : cell.fillOpacity
-                  }
-                  stroke="#64748b"
-                  strokeOpacity={isFull ? 0.28 : 0.17}
-                  strokeWidth="0.42"
-                />
-              ))}
+            {/* Clipped Voronoi cellular segmentation mosaic + neighbor network */}
+            <g clipPath="url(#svk-shadow-cat-clip)">
+              {/* Organic cell-segmentation polygons */}
+              <g
+                style={{
+                  opacity: isFull ? 1 : 0.84,
+                  transition: "opacity 320ms ease",
+                }}
+              >
+                {MOSAIC.cells.map((cell) => (
+                  <polygon
+                    key={cell.id}
+                    points={cell.points}
+                    fill={cell.fill}
+                    fillOpacity={
+                      isFull
+                        ? Math.min(0.32, cell.fillOpacity + 0.09)
+                        : cell.fillOpacity
+                    }
+                    stroke="#64748b"
+                    strokeOpacity={isFull ? 0.3 : 0.15}
+                    strokeWidth="0.4"
+                  />
+                ))}
+              </g>
+
+              {/* Spatial neighbor network edges + centroid nodes in focal berry cluster */}
+              <g
+                style={{
+                  opacity: isFull ? 1 : 0.68,
+                  transition: "opacity 320ms ease",
+                }}
+              >
+                {MOSAIC.edges.map((edge) => (
+                  <line
+                    key={edge.id}
+                    x1={edge.x1}
+                    y1={edge.y1}
+                    x2={edge.x2}
+                    y2={edge.y2}
+                    stroke="var(--accent)"
+                    strokeWidth={isFull ? 0.45 : 0.36}
+                    strokeOpacity={isFull ? 0.65 : 0.34}
+                  />
+                ))}
+                {MOSAIC.berryNodes.map((node) => (
+                  <circle
+                    key={`n-${node.id}`}
+                    cx={node.nx}
+                    cy={node.ny}
+                    r={isFull ? 1.38 : 1.02}
+                    fill="var(--primary)"
+                    fillOpacity={isFull ? 0.95 : 0.58}
+                    stroke="#ffffff"
+                    strokeWidth="0.32"
+                  />
+                ))}
+              </g>
             </g>
 
-            {/* Spatial neighbor network edges + centroid nodes in focal berry cluster */}
-            <g style={{ opacity: isFull ? 0.95 : 0.65 }}>
-              {MOSAIC.edges.map((edge) => (
-                <line
-                  key={edge.id}
-                  x1={edge.x1}
-                  y1={edge.y1}
-                  x2={edge.x2}
-                  y2={edge.y2}
-                  stroke="var(--accent)"
-                  strokeWidth="0.38"
-                  strokeOpacity={isFull ? 0.55 : 0.35}
-                />
-              ))}
-              {MOSAIC.berryNodes.map((node) => (
-                <circle
-                  key={`n-${node.id}`}
-                  cx={node.nx}
-                  cy={node.ny}
-                  r={isFull ? 1.25 : 1.05}
-                  fill="var(--primary)"
-                  fillOpacity={isFull ? 0.85 : 0.6}
-                  stroke="#ffffff"
-                  strokeWidth="0.32"
-                />
-              ))}
-            </g>
+            {/* Ultra-soft edge — no hard pink border */}
+            <use
+              href="#svk-cat-silhouette"
+              fill="none"
+              stroke="var(--primary)"
+              strokeOpacity={isFull ? 0.14 : 0.06}
+              strokeWidth="0.35"
+            />
           </g>
-
-          {/* Crisp architectural silhouette outline (illuminates on hover/active) */}
-          <use
-            href="#svk-cat-silhouette"
-            fill="none"
-            stroke="var(--primary)"
-            strokeOpacity={isFull ? 0.55 : 0.16}
-            strokeWidth={isFull ? 0.65 : 0.45}
-          />
         </g>
 
         {/* Minimalist visible label beside the large shadow cat */}
-        <g transform="translate(918, 224)">
+        <g transform="translate(918, 194)">
           <text
             x="0"
             y="0"
@@ -403,9 +423,22 @@ export default function LightBeamScene({
             fontSize="15"
             fontWeight="700"
             letterSpacing="-0.01em"
-            className="transition-colors duration-200"
+            style={{ transition: "fill 260ms ease" }}
           >
-            Explore your analysis →
+            Explore your analysis
+          </text>
+          <text
+            x="156"
+            y="0"
+            fill={isFull ? "var(--primary)" : "#18181b"}
+            fontSize="15"
+            fontWeight="700"
+            style={{
+              transform: isFull ? "translateX(4px)" : "translateX(0)",
+              transition: `transform 320ms ${APPLE_EASE}, fill 260ms ease`,
+            }}
+          >
+            →
           </text>
           <text
             x="0"
@@ -414,6 +447,7 @@ export default function LightBeamScene({
             fontSize="11"
             fontWeight="600"
             letterSpacing="0.08em"
+            style={{ transition: "fill 260ms ease" }}
           >
             FULL MODE
           </text>
@@ -427,71 +461,90 @@ export default function LightBeamScene({
         role="button"
         tabIndex={0}
         aria-label="Explore your dataset — Lite Mode"
-        onMouseEnter={() => onHoverStage?.("lite")}
-        onMouseLeave={() => onHoverStage?.(null)}
+        onMouseEnter={() => onEnterStage?.("lite")}
+        onMouseLeave={() => onLeaveStage?.("lite")}
+        onFocus={() => onEnterStage?.("lite")}
+        onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           e.stopPropagation();
-          onSelectStage?.("lite");
+          onPinStage?.("lite");
         }}
         onKeyDown={handleKeyDown("lite")}
-        className="cursor-pointer outline-none"
+        className="cursor-pointer outline-none focus:outline-none"
       >
         {/* Generous hit area around small cat + label below */}
-        <rect x="455" y="238" width="195" height="200" fill="transparent" />
+        <rect x="448" y="200" width="205" height="205" fill="transparent" />
 
         {/* Soft ground shadow */}
         <ellipse
           cx="542"
-          cy="380"
+          cy="346"
           rx="52"
           ry="7"
           fill="url(#svk-ground-shadow)"
           className="pointer-events-none"
+          style={{
+            transition: "opacity 320ms ease",
+            opacity: isLite ? 0.55 : 0.85,
+          }}
         />
 
-        {/* Exact same side-profile cat silhouette at 1.0x scale */}
-        <g transform="translate(492, 249) scale(1.0)">
-          {/* Subtle hover/active halo */}
-          {isLite && (
-            <use
-              href="#svk-cat-silhouette"
-              fill="none"
-              stroke="var(--primary)"
-              strokeOpacity="0.45"
-              strokeWidth="4"
-            />
-          )}
-          <use
-            href="#svk-cat-silhouette"
-            fill="#18181b"
-            stroke={isLite ? "var(--primary)" : "none"}
-            strokeWidth={isLite ? 1.4 : 0}
-          />
-          {/* Minimal pinpoint raw-transcript specks (6 subtle points) */}
-          {RAW_TRANSCRIPT_SPECKS.map((d, i) => (
-            <circle
-              key={i}
-              cx={d.cx}
-              cy={d.cy}
-              r={isLite ? d.r + 0.35 : d.r}
-              fill={d.c}
-              fillOpacity={isLite ? 1 : d.o}
-            />
-          ))}
+        {/* Exact same side-profile cat silhouette at 1.0x scale with Apple fluid lift */}
+        <g
+          style={{
+            transformBox: "fill-box",
+            transformOrigin: "center bottom",
+            transform: isLite
+              ? "translateY(-3px) scale(1.03)"
+              : "translateY(0) scale(1)",
+            filter: isLite
+              ? "drop-shadow(0 12px 24px rgba(216, 27, 96, 0.22))"
+              : "drop-shadow(0 4px 10px rgba(15, 23, 42, 0.1))",
+            transition: MOTION_TRANSITION,
+          }}
+        >
+          <g transform="translate(492, 215) scale(1.0)">
+            <use href="#svk-cat-silhouette" fill="#18181b" />
+            {/* Minimal pinpoint raw-transcript specks (6 subtle points) */}
+            {RAW_TRANSCRIPT_SPECKS.map((d, i) => (
+              <circle
+                key={i}
+                cx={d.cx}
+                cy={d.cy}
+                r={isLite ? d.r + 0.28 : d.r}
+                fill={d.c}
+                fillOpacity={isLite ? 1 : d.o}
+                style={{ transition: "opacity 260ms ease" }}
+              />
+            ))}
+          </g>
         </g>
 
         {/* Minimalist visible label cleanly below the small black cat */}
-        <g transform="translate(546, 408)" textAnchor="middle">
+        <g transform="translate(544, 374)" textAnchor="middle">
           <text
-            x="0"
+            x="-8"
             y="0"
             fill={isLite ? "var(--primary)" : "#18181b"}
             fontSize="15"
             fontWeight="700"
             letterSpacing="-0.01em"
-            className="transition-colors duration-200"
+            style={{ transition: "fill 260ms ease" }}
           >
-            Explore your dataset →
+            Explore your dataset
+          </text>
+          <text
+            x="78"
+            y="0"
+            fill={isLite ? "var(--primary)" : "#18181b"}
+            fontSize="15"
+            fontWeight="700"
+            style={{
+              transform: isLite ? "translateX(4px)" : "translateX(0)",
+              transition: `transform 320ms ${APPLE_EASE}, fill 260ms ease`,
+            }}
+          >
+            →
           </text>
           <text
             x="0"
@@ -500,6 +553,7 @@ export default function LightBeamScene({
             fontSize="11"
             fontWeight="600"
             letterSpacing="0.08em"
+            style={{ transition: "fill 260ms ease" }}
           >
             LITE MODE
           </text>
@@ -513,107 +567,120 @@ export default function LightBeamScene({
         role="button"
         tabIndex={0}
         aria-label="Configure your analysis — scSpatial-Kit .toml"
-        onMouseEnter={() => onHoverStage?.("configure")}
-        onMouseLeave={() => onHoverStage?.(null)}
+        onMouseEnter={() => onEnterStage?.("configure")}
+        onMouseLeave={() => onLeaveStage?.("configure")}
+        onFocus={() => onEnterStage?.("configure")}
+        onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           e.stopPropagation();
-          onSelectStage?.("configure");
+          onPinStage?.("configure");
         }}
         onKeyDown={handleKeyDown("configure")}
-        className="cursor-pointer outline-none"
+        className="cursor-pointer outline-none focus:outline-none"
       >
         {/* Generous hit area around flashlight + label */}
-        <rect x="65" y="340" width="240" height="165" fill="transparent" />
+        <rect x="60" y="302" width="250" height="165" fill="transparent" />
 
         {/* Soft ground shadow under flashlight */}
         <ellipse
           cx="188"
-          cy="474"
+          cy="432"
           rx="44"
           ry="7"
           fill="url(#svk-ground-shadow)"
           className="pointer-events-none"
+          style={{
+            transition: "opacity 320ms ease",
+            opacity: isConfigure ? 0.55 : 0.85,
+          }}
         />
 
         {/* Minimalist matte-black flashlight angled upward-right (-28 deg) */}
-        <g transform="translate(182, 444) rotate(-28)">
-          {/* Hover/active glow halo */}
-          {isConfigure && (
+        <g
+          style={{
+            transformBox: "fill-box",
+            transformOrigin: "center",
+            transform: isConfigure
+              ? "translateY(-2px) scale(1.03)"
+              : "translateY(0) scale(1)",
+            filter: isConfigure
+              ? "drop-shadow(0 10px 22px rgba(216, 27, 96, 0.26))"
+              : "drop-shadow(0 4px 10px rgba(15, 23, 42, 0.12))",
+            transition: MOTION_TRANSITION,
+          }}
+        >
+          <g transform="translate(182, 400) rotate(-28)">
+            {/* Main barrel */}
             <rect
-              x="-52"
-              y="-15"
-              width="102"
-              height="30"
-              rx="8"
-              fill="none"
-              stroke="var(--primary)"
-              strokeOpacity="0.35"
-              strokeWidth="2.5"
+              x="-48"
+              y="-11"
+              width="62"
+              height="22"
+              rx="4"
+              fill="#18181b"
             />
-          )}
-          {/* Main barrel */}
-          <rect x="-48" y="-11" width="62" height="22" rx="4" fill="#18181b" />
-          {/* Subtle grip grooves */}
-          <line
-            x1="-38"
-            y1="-6"
-            x2="-38"
-            y2="6"
-            stroke="#3f3f46"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          />
-          <line
-            x1="-32"
-            y1="-6"
-            x2="-32"
-            y2="6"
-            stroke="#3f3f46"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          />
-          <line
-            x1="-26"
-            y1="-6"
-            x2="-26"
-            y2="6"
-            stroke="#3f3f46"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          />
-          {/* Power switch button */}
-          <rect
-            x="-6"
-            y="-14"
-            width="11"
-            height="4"
-            rx="2"
-            fill={isConfigure ? "var(--primary)" : "#eb638b"}
-          />
-          {/* Flared bezel head */}
-          <polygon points="12,-12 40,-21 40,21 12,12" fill="#27272a" />
-          {/* Crisp berry-pink lens rim */}
-          <rect
-            x="38"
-            y="-21"
-            width="6"
-            height="42"
-            rx="2"
-            fill="var(--primary)"
-          />
-          {/* Glowing lens face */}
-          <ellipse
-            cx="45"
-            cy="0"
-            rx="3.2"
-            ry="19"
-            fill="#ffd9da"
-            fillOpacity={isConfigure ? 0.98 : 0.85}
-          />
+            {/* Subtle grip grooves */}
+            <line
+              x1="-38"
+              y1="-6"
+              x2="-38"
+              y2="6"
+              stroke="#3f3f46"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            <line
+              x1="-32"
+              y1="-6"
+              x2="-32"
+              y2="6"
+              stroke="#3f3f46"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            <line
+              x1="-26"
+              y1="-6"
+              x2="-26"
+              y2="6"
+              stroke="#3f3f46"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            {/* Power switch button */}
+            <rect
+              x="-6"
+              y="-14"
+              width="11"
+              height="4"
+              rx="2"
+              fill={isConfigure ? "var(--primary)" : "#eb638b"}
+            />
+            {/* Flared bezel head */}
+            <polygon points="12,-12 40,-21 40,21 12,12" fill="#27272a" />
+            {/* Crisp berry-pink lens rim */}
+            <rect
+              x="38"
+              y="-21"
+              width="6"
+              height="42"
+              rx="2"
+              fill="var(--primary)"
+            />
+            {/* Glowing lens face */}
+            <ellipse
+              cx="45"
+              cy="0"
+              rx="3.2"
+              ry="19"
+              fill="#ffd9da"
+              fillOpacity={isConfigure ? 1 : 0.85}
+            />
+          </g>
         </g>
 
         {/* Minimalist visible label neatly above/beside the flashlight */}
-        <g transform="translate(86, 378)">
+        <g transform="translate(86, 336)">
           <text
             x="0"
             y="0"
@@ -621,9 +688,22 @@ export default function LightBeamScene({
             fontSize="15"
             fontWeight="700"
             letterSpacing="-0.01em"
-            className="transition-colors duration-200"
+            style={{ transition: "fill 260ms ease" }}
           >
-            Configure your analysis →
+            Configure your analysis
+          </text>
+          <text
+            x="176"
+            y="0"
+            fill={isConfigure ? "var(--primary)" : "#18181b"}
+            fontSize="15"
+            fontWeight="700"
+            style={{
+              transform: isConfigure ? "translateX(4px)" : "translateX(0)",
+              transition: `transform 320ms ${APPLE_EASE}, fill 260ms ease`,
+            }}
+          >
+            →
           </text>
           <text
             x="0"
@@ -632,6 +712,7 @@ export default function LightBeamScene({
             fontSize="11"
             fontWeight="600"
             letterSpacing="0.06em"
+            style={{ transition: "fill 260ms ease" }}
           >
             scSpatial-Kit .toml
           </text>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Globe, HardDrive, Sparkles, X } from "lucide-react";
 import { API_BASE_URL } from "../config/config";
@@ -35,7 +35,7 @@ function DatasetLoaderModal({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/25 backdrop-blur-md p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -44,7 +44,7 @@ function DatasetLoaderModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="loader-modal-title"
-        className="bg-panel text-textMain border border-borderMain rounded-xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]"
+        className="bg-white/95 backdrop-blur-xl text-textMain border border-black/[0.08] rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.16)] w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]"
       >
         <div className="px-5 py-4 border-b border-borderLight flex items-start justify-between gap-3">
           <div>
@@ -211,21 +211,72 @@ function DatasetLoaderModal({
 }
 
 // Editorial light-and-shadow BYOD Landing Page
+const CALLOUT_TRANSITION =
+  "transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease";
+
 export default function ByodLanding() {
   const [localDatasets, setLocalDatasets] = useState([]);
   const [modalMode, setModalMode] = useState(null); // "lite" | "full" | null
   const [hoveredStage, setHoveredStage] = useState(null); // "configure" | "lite" | "full" | null
-  const [activeStage, setActiveStage] = useState(null); // "configure" | "lite" | "full" | null
+  const [pinnedStage, setPinnedStage] = useState(null); // "configure" | "lite" | "full" | null
+  const closeTimerRef = useRef(null);
 
-  // Dismiss active stage popover on Escape
+  const activeStage = pinnedStage || hoveredStage;
+
+  const cancelCloseTimer = useCallback(() => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const enterStage = useCallback(
+    (stage) => {
+      cancelCloseTimer();
+      setHoveredStage(stage);
+    },
+    [cancelCloseTimer],
+  );
+
+  const leaveStage = useCallback(() => {
+    cancelCloseTimer();
+    closeTimerRef.current = setTimeout(() => {
+      setHoveredStage(null);
+      closeTimerRef.current = null;
+    }, 160);
+  }, [cancelCloseTimer]);
+
+  const pinStage = useCallback(
+    (stage) => {
+      cancelCloseTimer();
+      setPinnedStage((prev) => {
+        if (prev === stage) {
+          setHoveredStage(null);
+          return null;
+        }
+        return stage;
+      });
+    },
+    [cancelCloseTimer],
+  );
+
+  const dismissCallout = useCallback(() => {
+    cancelCloseTimer();
+    setPinnedStage(null);
+    setHoveredStage(null);
+  }, [cancelCloseTimer]);
+
+  useEffect(() => () => cancelCloseTimer(), [cancelCloseTimer]);
+
+  // Dismiss active callout on Escape
   useEffect(() => {
     if (!activeStage || modalMode) return undefined;
     const onKeyDown = (e) => {
-      if (e.key === "Escape") setActiveStage(null);
+      if (e.key === "Escape") dismissCallout();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeStage, modalMode]);
+  }, [activeStage, modalMode, dismissCallout]);
 
   useEffect(() => {
     let active = true;
@@ -263,7 +314,7 @@ export default function ByodLanding() {
 
   return (
     <div
-      onClick={() => activeStage && setActiveStage(null)}
+      onClick={() => activeStage && dismissCallout()}
       className="min-h-screen bg-app text-textMain flex flex-col px-5 sm:px-8 py-4 lg:py-5 overflow-x-hidden"
     >
       {/* Top-Left Editorial Header with Relocated Sample Dataset Pill */}
@@ -285,7 +336,7 @@ export default function ByodLanding() {
             e.stopPropagation();
             openRemoteDataset(SAMPLE_URL, "full", "Sample Dataset (CosMx)");
           }}
-          className="inline-flex items-center gap-1.5 mt-2.5 px-3 py-1 rounded-full border border-borderMain bg-panel/80 hover:border-primary hover:text-primary text-xs font-semibold text-textMuted transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 mt-2.5 px-3 py-1 rounded-full border border-borderMain bg-panel/80 hover:border-primary hover:text-primary text-xs font-semibold text-textMuted transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
           <Sparkles size={12} aria-hidden="true" className="text-primary" />
           Try Sample Dataset
@@ -296,73 +347,119 @@ export default function ByodLanding() {
       {/* ================================================================
           DESKTOP (lg+): CLEAN INTERACTIVE LIGHT-AND-SHADOW CANVAS
           ================================================================ */}
-      <main className="hidden lg:flex flex-1 items-center justify-center w-full max-w-[1360px] mx-auto">
-        <div className="relative w-full aspect-[1200/560] max-h-[calc(100vh-160px)] min-h-[450px]">
-          {/* Interactive SVG Scene (all 3 stages clickable) */}
+      <main className="hidden lg:flex flex-1 items-center justify-center w-full max-w-[1360px] mx-auto -mt-2">
+        <div className="relative w-full aspect-[1200/500] max-h-[calc(100vh-170px)] min-h-[410px]">
+          {/* Interactive SVG Scene (all 3 stages hoverable & clickable) */}
           <div className="absolute inset-0 z-0">
             <LightBeamScene
-              hoveredStage={hoveredStage}
               activeStage={activeStage}
-              onHoverStage={setHoveredStage}
-              onSelectStage={(stage) =>
-                setActiveStage((prev) => (prev === stage ? null : stage))
-              }
+              onEnterStage={enterStage}
+              onLeaveStage={leaveStage}
+              onPinStage={pinStage}
             />
           </div>
 
-          {/* Stage 1 Popover — Shown only when Flashlight is clicked */}
-          {activeStage === "configure" && (
+          {/* Stage 1 Frosted Callout — Anchored directly above Flashlight */}
+          <div
+            onMouseEnter={() => enterStage("configure")}
+            onMouseLeave={leaveStage}
+            onClick={(e) => e.stopPropagation()}
+            aria-hidden={activeStage !== "configure"}
+            className={`absolute left-[3.5%] bottom-[38%] pb-4 z-20 ${
+              activeStage === "configure"
+                ? "pointer-events-auto"
+                : "pointer-events-none"
+            }`}
+            style={{
+              transformOrigin: "28% 100%",
+              opacity: activeStage === "configure" ? 1 : 0,
+              transform:
+                activeStage === "configure"
+                  ? "translateY(0) scale(1)"
+                  : "translateY(8px) scale(0.95)",
+              transition: CALLOUT_TRANSITION,
+            }}
+          >
             <section
               role="dialog"
               aria-label="Configure scSpatial-Kit"
-              onClick={(e) => e.stopPropagation()}
-              className="absolute left-[4%] top-[18%] w-[300px] z-20 bg-panel/95 backdrop-blur-sm border border-primary/50 rounded-xl shadow-xl p-4 flex flex-col gap-3"
+              className="relative w-[290px] bg-white/90 backdrop-blur-xl border border-black/[0.06] rounded-2xl shadow-[0_20px_50px_rgba(15,23,42,0.12)] p-4 flex flex-col gap-3"
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-start gap-2.5 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <img
                     src="/scspatialkit_icon.png"
                     alt="scSpatial-Kit"
-                    className="h-9 w-9 rounded-full bg-white p-0.5 ring-2 ring-white border border-borderLight shadow-sm object-contain shrink-0"
+                    className="h-9 w-9 rounded-full bg-white p-0.5 ring-2 ring-white border border-black/[0.06] shadow-sm object-contain shrink-0"
                   />
                   <div className="min-w-0">
                     <h2 className="text-sm font-bold text-textMain leading-snug">
                       Configure scSpatial-Kit
                     </h2>
-                    <p className="text-[11px] text-textMuted mt-0.5 leading-relaxed">
+                    <p className="text-[11px] text-textMuted mt-0.5 leading-snug">
                       Build a ready-to-run{" "}
                       <span className="font-mono text-[10px]">.toml</span>{" "}
-                      config for CosMx or Xenium without hand-editing files.
+                      config visually.
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveStage(null)}
-                  aria-label="Close"
-                  className="p-1 rounded-md text-textMuted hover:text-textMain hover:bg-app transition-colors cursor-pointer shrink-0"
-                >
-                  <X size={14} />
-                </button>
+                {pinnedStage === "configure" && (
+                  <button
+                    type="button"
+                    onClick={dismissCallout}
+                    aria-label="Close"
+                    className="p-1 rounded-md text-textMuted hover:text-textMain hover:bg-black/[0.04] transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
               <Link
                 href="/configure"
-                className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg bg-primary text-textInverse font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm"
+                className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-primary text-textInverse font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 Open Pipeline Configurator
-                <ArrowRight size={14} aria-hidden="true" />
+                <ArrowRight size={13} aria-hidden="true" />
               </Link>
+              {/* Subtle directional caret pointing down toward the flashlight */}
+              <span
+                aria-hidden="true"
+                className="absolute left-16 -bottom-1.5 w-3 h-3 rotate-45 bg-white/90 border-r border-b border-black/[0.06]"
+              />
             </section>
-          )}
+          </div>
 
-          {/* Stage 2 Popover — Shown only when Small Black Cat is clicked */}
-          {activeStage === "lite" && (
+          {/* Stage 2 Frosted Callout — Anchored cleanly below Small Black Cat */}
+          <div
+            onMouseEnter={() => enterStage("lite")}
+            onMouseLeave={leaveStage}
+            onClick={(e) => e.stopPropagation()}
+            aria-hidden={activeStage !== "lite"}
+            className={`absolute left-[45.5%] -translate-x-1/2 top-[79%] pt-3 z-20 ${
+              activeStage === "lite"
+                ? "pointer-events-auto"
+                : "pointer-events-none"
+            }`}
+            style={{
+              transformOrigin: "50% 0%",
+              opacity: activeStage === "lite" ? 1 : 0,
+              transform:
+                activeStage === "lite"
+                  ? "translateX(-50%) translateY(0) scale(1)"
+                  : "translateX(-50%) translateY(-6px) scale(0.95)",
+              transition: CALLOUT_TRANSITION,
+            }}
+          >
             <section
               role="dialog"
               aria-label="Explore My Own Dataset (Lite Mode)"
-              onClick={(e) => e.stopPropagation()}
-              className="absolute left-[45.5%] -translate-x-1/2 top-[79.5%] w-[315px] z-20 bg-panel/95 backdrop-blur-sm border border-primary/50 rounded-xl shadow-xl p-4 flex flex-col gap-2.5"
+              className="relative w-[295px] bg-white/90 backdrop-blur-xl border border-black/[0.06] rounded-2xl shadow-[0_20px_50px_rgba(15,23,42,0.12)] p-4 flex flex-col gap-2.5"
             >
+              {/* Subtle directional caret pointing up toward the small black cat */}
+              <span
+                aria-hidden="true"
+                className="absolute left-1/2 -translate-x-1/2 -top-1.5 w-3 h-3 rotate-45 bg-white/90 border-l border-t border-black/[0.06]"
+              />
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-textMuted">
@@ -372,40 +469,59 @@ export default function ByodLanding() {
                     Explore My Own Dataset
                   </h2>
                   <p className="text-[11px] text-textMuted mt-0.5 leading-snug">
-                    Open a standalone AnnData Zarr dataset from a remote URL or
-                    local device.
+                    Open a standalone AnnData Zarr dataset.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveStage(null)}
-                  aria-label="Close"
-                  className="p-1 rounded-md text-textMuted hover:text-textMain hover:bg-app transition-colors cursor-pointer shrink-0"
-                >
-                  <X size={14} />
-                </button>
+                {pinnedStage === "lite" && (
+                  <button
+                    type="button"
+                    onClick={dismissCallout}
+                    aria-label="Close"
+                    className="p-1 rounded-md text-textMuted hover:text-textMain hover:bg-black/[0.04] transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
               <button
                 type="button"
                 onClick={() => {
-                  setActiveStage(null);
+                  dismissCallout();
                   setModalMode("lite");
                 }}
-                className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg bg-primary text-textInverse hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-primary text-textInverse hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
-                Load Dataset
-                <ArrowRight size={14} aria-hidden="true" />
+                Load Raw Dataset
+                <ArrowRight size={13} aria-hidden="true" />
               </button>
             </section>
-          )}
+          </div>
 
-          {/* Stage 3 Popover — Shown only when Large Shadow Cat is clicked */}
-          {activeStage === "full" && (
+          {/* Stage 3 Frosted Callout — Anchored cleanly beside Large Shadow Cat */}
+          <div
+            onMouseEnter={() => enterStage("full")}
+            onMouseLeave={leaveStage}
+            onClick={(e) => e.stopPropagation()}
+            aria-hidden={activeStage !== "full"}
+            className={`absolute right-[1%] top-[2%] pb-4 pl-4 z-20 ${
+              activeStage === "full"
+                ? "pointer-events-auto"
+                : "pointer-events-none"
+            }`}
+            style={{
+              transformOrigin: "15% 100%",
+              opacity: activeStage === "full" ? 1 : 0,
+              transform:
+                activeStage === "full"
+                  ? "translateY(0) scale(1)"
+                  : "translateY(8px) scale(0.95)",
+              transition: CALLOUT_TRANSITION,
+            }}
+          >
             <section
               role="dialog"
               aria-label="Explore Pipeline Outputs (Full Mode)"
-              onClick={(e) => e.stopPropagation()}
-              className="absolute right-[1%] top-[6%] w-[290px] z-20 bg-panel/95 backdrop-blur-sm border border-primary/50 rounded-xl shadow-xl p-4 flex flex-col gap-2.5"
+              className="relative w-[290px] bg-white/90 backdrop-blur-xl border border-black/[0.06] rounded-2xl shadow-[0_20px_50px_rgba(15,23,42,0.12)] p-4 flex flex-col gap-2.5"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -416,32 +532,38 @@ export default function ByodLanding() {
                     Explore Pipeline Outputs
                   </h2>
                   <p className="text-[11px] text-textMuted mt-0.5 leading-snug">
-                    Open a full scSpatial-Kit output bundle exported for
-                    Spatial-VisKit.
+                    Open a complete scSpatial-Kit output bundle.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveStage(null)}
-                  aria-label="Close"
-                  className="p-1 rounded-md text-textMuted hover:text-textMain hover:bg-app transition-colors cursor-pointer shrink-0"
-                >
-                  <X size={14} />
-                </button>
+                {pinnedStage === "full" && (
+                  <button
+                    type="button"
+                    onClick={dismissCallout}
+                    aria-label="Close"
+                    className="p-1 rounded-md text-textMuted hover:text-textMain hover:bg-black/[0.04] transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
               <button
                 type="button"
                 onClick={() => {
-                  setActiveStage(null);
+                  dismissCallout();
                   setModalMode("full");
                 }}
-                className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg bg-primary text-textInverse hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-primary text-textInverse hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
-                Load Outputs
-                <ArrowRight size={14} aria-hidden="true" />
+                Load Pipeline Outputs
+                <ArrowRight size={13} aria-hidden="true" />
               </button>
+              {/* Subtle directional caret pointing down-left toward the shadow cat & label */}
+              <span
+                aria-hidden="true"
+                className="absolute left-10 -bottom-1.5 w-3 h-3 rotate-45 bg-white/90 border-r border-b border-black/[0.06]"
+              />
             </section>
-          )}
+          </div>
         </div>
       </main>
 
