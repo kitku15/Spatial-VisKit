@@ -10,13 +10,13 @@ import { LOGO_CAT_PATH } from "./catSilhouettePath";
  *     * Subtle translucent cast-shadow wake stretching behind the foreground cat toward the wall.
  *     * Large wall shadow cat is silhouette-only in deep charcoal-berry (#3b0822 -> #220413)
  *       with a clipped Voronoi cellular mosaic + spatial neighbor network.
- * - Interactive 3-stage hover lighting choreography (360ms Apple cubic-bezier, reduced-motion safe):
- *     * Hover Flashlight: lens pulses brighter and illuminates the full wide pink beam.
- *     * Hover Small Cat:  spotlight smoothly narrows onto the floor cat while dimming the wall shadow.
- *     * Hover Big Shadow: wall shadow + Voronoi cells + spatial network glow luminous magenta.
- *
- * Note: Interactive text labels live in ByodLanding.jsx as single-source-of-truth HTML elements
- * that morph in-place into opaque #18191f cards on hover/click (zero duplicated text).
+ * - Continuous hover hit-bridges between each SVG object and its corresponding HTML label-card
+ *   so sweeping the cursor between object and card never drops hover.
+ * - Direct object click callbacks (`onClickObject`) for instant stage actions.
+ * - Refined 3-stage hover lighting choreography:
+ *     * Flashlight: pulsing pink lens + brightened full beam.
+ *     * Small Cat:  wall beam fades cleanly away; narrowed spotlight pools elliptically on the floor around the cat.
+ *     * Big Shadow: illuminated from within (brightened Voronoi cells, glowing network nodes, soft ambient magenta bloom behind — no flat neon border).
  */
 
 function jitter(a, b, seed) {
@@ -69,12 +69,8 @@ function buildCellularMosaic() {
         +((p2[1] + p3[1]) * 0.5 - 1.1).toFixed(2),
       ];
       const pts = [p0, mTop, p1, p2, mBot, p3];
-      const cx = +(
-        pts.reduce((s, p) => s + p[0], 0) / pts.length
-      ).toFixed(2);
-      const cy = +(
-        pts.reduce((s, p) => s + p[1], 0) / pts.length
-      ).toFixed(2);
+      const cx = +(pts.reduce((s, p) => s + p[0], 0) / pts.length).toFixed(2);
+      const cy = +(pts.reduce((s, p) => s + p[1], 0) / pts.length).toFixed(2);
 
       if (cx < -2 || cx > 90 || cy < 0 || cy > 134) continue;
 
@@ -135,7 +131,7 @@ export default function LightBeamScene({
   activeStage = null,
   onEnterStage,
   onLeaveStage,
-  onPinStage,
+  onClickObject,
 }) {
   const isConfigure = activeStage === "configure";
   const isLite = activeStage === "lite";
@@ -144,7 +140,7 @@ export default function LightBeamScene({
   const handleKeyDown = (stage) => (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      onPinStage?.(stage);
+      onClickObject?.(stage);
     }
   };
 
@@ -190,14 +186,19 @@ export default function LightBeamScene({
           <feGaussianBlur stdDeviation="24" />
         </filter>
 
-        {/* Subtle feathering on the spotlight cone edges */}
+        {/* Soft diffused ambient magenta bloom behind the shadow cat on Full hover */}
         <filter
-          id="svk-spot-soft"
-          x="-8%"
-          y="-10%"
-          width="118%"
-          height="120%"
+          id="svk-shadow-ambient-bloom"
+          x="-35%"
+          y="-35%"
+          width="170%"
+          height="170%"
         >
+          <feGaussianBlur stdDeviation="12" />
+        </filter>
+
+        {/* Subtle feathering on the spotlight cone edges */}
+        <filter id="svk-spot-soft" x="-8%" y="-10%" width="118%" height="120%">
           <feGaussianBlur stdDeviation="4" />
         </filter>
 
@@ -206,25 +207,8 @@ export default function LightBeamScene({
           <feGaussianBlur stdDeviation="14" />
         </filter>
 
-        {/* Soft blur for the subtle cast-shadow wake behind the small cat */}
-        <filter
-          id="svk-wake-blur"
-          x="-15%"
-          y="-15%"
-          width="130%"
-          height="130%"
-        >
-          <feGaussianBlur stdDeviation="14" />
-        </filter>
-
         {/* Luminous lens pulse halo filter */}
-        <filter
-          id="svk-lens-glow"
-          x="-80%"
-          y="-80%"
-          width="260%"
-          height="260%"
-        >
+        <filter id="svk-lens-glow" x="-80%" y="-80%" width="260%" height="260%">
           <feGaussianBlur stdDeviation="10" />
         </filter>
 
@@ -233,7 +217,7 @@ export default function LightBeamScene({
           id="svk-spotlight-grad"
           gradientUnits="userSpaceOnUse"
           x1="215"
-          y1="585"
+          y1="570"
           x2="1185"
           y2="175"
         >
@@ -260,27 +244,34 @@ export default function LightBeamScene({
           <stop offset="100%" stopColor="#be185d" stopOpacity="0.25" />
         </linearGradient>
 
-        {/* Narrowed, focused floor-cat spotlight gradient (active when hovering Small Cat) */}
+        {/* Narrowed, focused floor-cat spotlight gradient (active on Lite hover) */}
         <linearGradient
           id="svk-lite-spot-grad"
           gradientUnits="userSpaceOnUse"
           x1="215"
-          y1="585"
-          x2="585"
-          y2="455"
+          y1="570"
+          x2="545"
+          y2="495"
         >
           <stop offset="0%" stopColor="#f9a8d4" stopOpacity="1" />
-          <stop offset="40%" stopColor="#ec4899" stopOpacity="0.95" />
-          <stop offset="80%" stopColor="#e91e63" stopOpacity="0.62" />
+          <stop offset="45%" stopColor="#ec4899" stopOpacity="0.92" />
+          <stop offset="85%" stopColor="#e91e63" stopOpacity="0.48" />
           <stop offset="100%" stopColor="#be185d" stopOpacity="0" />
         </linearGradient>
+
+        {/* Soft elliptical floor pool around the small cat on Lite hover */}
+        <radialGradient id="svk-lite-floor-pool" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#f472b6" stopOpacity="0.68" />
+          <stop offset="55%" stopColor="#ec4899" stopOpacity="0.34" />
+          <stop offset="100%" stopColor="#be185d" stopOpacity="0" />
+        </radialGradient>
 
         {/* Subtle cast-shadow wake gradient stretching behind the foreground cat toward the wall */}
         <linearGradient
           id="svk-cat-wake-grad"
           gradientUnits="userSpaceOnUse"
           x1="465"
-          y1="530"
+          y1="520"
           x2="945"
           y2="345"
         >
@@ -295,7 +286,7 @@ export default function LightBeamScene({
           id="svk-bloom-grad"
           gradientUnits="userSpaceOnUse"
           x1="215"
-          y1="585"
+          y1="570"
           x2="1225"
           y2="160"
         >
@@ -313,7 +304,13 @@ export default function LightBeamScene({
         </linearGradient>
 
         {/* Darker, high-contrast deep charcoal-berry / plum gradient for the cast wall shadow */}
-        <linearGradient id="svk-plum-shadow" x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient
+          id="svk-plum-shadow"
+          x1="0%"
+          y1="0%"
+          x2="100%"
+          y2="100%"
+        >
           <stop
             offset="0%"
             stopColor={isFull ? "#4c0a2c" : "#3b0822"}
@@ -326,14 +323,20 @@ export default function LightBeamScene({
           />
         </linearGradient>
 
-        {/* Floor depth gradient (#22242a slightly deepening toward foreground) */}
+        {/* Floor depth gradient */}
         <linearGradient id="svk-floor-grad" x1="0%" y1="0%" x2="0%" y2="100%">
           <stop offset="0%" stopColor="#22242a" />
           <stop offset="100%" stopColor="#1b1d22" />
         </linearGradient>
 
         {/* Right-side angled room wall gradient */}
-        <linearGradient id="svk-sidewall-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+        <linearGradient
+          id="svk-sidewall-grad"
+          x1="0%"
+          y1="0%"
+          x2="100%"
+          y2="0%"
+        >
           <stop offset="0%" stopColor="#191b20" />
           <stop offset="100%" stopColor="#111216" />
         </linearGradient>
@@ -394,21 +397,21 @@ export default function LightBeamScene({
       {/* ================================================================
           INTERACTIVE SPOTLIGHT CHOREOGRAPHY
           ================================================================ */}
-      {/* Wide Room Spotlight Cone */}
+      {/* Wide Room Spotlight Cone (fades cleanly to 0.06 on Lite hover) */}
       <g
         className="pointer-events-none"
         style={{
           transition: `opacity 380ms ${APPLE_EASE}`,
-          opacity: isLite ? 0.14 : isConfigure ? 1 : 0.94,
+          opacity: isLite ? 0.06 : isConfigure ? 1 : 0.94,
         }}
       >
         <path
-          d="M 216 572 L 976 14 C 1185 118, 1235 310, 1182 482 L 236 614 Z"
+          d="M 216 558 L 976 14 C 1185 118, 1235 310, 1182 482 L 236 600 Z"
           fill="url(#svk-bloom-grad)"
           filter="url(#svk-spot-bloom)"
         />
         <path
-          d="M 216 572 L 970 20 C 1172 124, 1222 308, 1172 476 L 236 614 Z"
+          d="M 216 558 L 970 20 C 1172 124, 1222 308, 1172 476 L 236 600 Z"
           fill="url(#svk-spotlight-grad)"
           filter="url(#svk-spot-soft)"
         />
@@ -428,17 +431,17 @@ export default function LightBeamScene({
         className="pointer-events-none"
         style={{
           transition: `opacity 380ms ${APPLE_EASE}`,
-          opacity: isLite ? 0.12 : 0.88,
+          opacity: isLite ? 0.04 : 0.88,
         }}
       >
         <polygon
-          points="455,468 925,172 1068,468 470,564"
+          points="455,460 925,172 1068,468 470,554"
           fill="url(#svk-cat-wake-grad)"
           filter="url(#svk-wake-blur)"
         />
       </g>
 
-      {/* Narrowed Focused Spotlight Cone onto Small Foreground Cat (active on Lite hover) */}
+      {/* Narrowed Focused Spotlight into Elliptical Floor Pool around Small Cat (Lite hover) */}
       <g
         className="pointer-events-none"
         style={{
@@ -446,24 +449,26 @@ export default function LightBeamScene({
           opacity: isLite ? 1 : 0,
         }}
       >
+        {/* Narrow beam aimed cleanly at the cat and its floor pool (stays above the text label below) */}
         <path
-          d="M 216 572 L 542 372 C 588 442, 590 535, 535 588 L 236 614 Z"
+          d="M 216 558 L 512 400 C 548 455, 550 515, 515 556 L 236 600 Z"
           fill="url(#svk-lite-spot-grad)"
           filter="url(#svk-spot-soft)"
         />
+        {/* Soft elliptical spotlight pool hugging the floor tightly around the black cat */}
         <ellipse
-          cx="460"
-          cy="552"
-          rx="115"
-          ry="42"
-          fill="#ec4899"
-          fillOpacity="0.28"
-          filter="url(#svk-spot-bloom)"
+          cx="454"
+          cy="546"
+          rx="102"
+          ry="24"
+          fill="url(#svk-lite-floor-pool)"
+          filter="url(#svk-spot-soft)"
         />
       </g>
 
       {/* ================================================================
           STAGE 3 (RIGHT WALL): DEEP CHARCOAL-BERRY SHADOW CAT
+          Illuminated from within on hover (no flat neon border) + continuous hit-bridge
           ================================================================ */}
       <g
         role="button"
@@ -475,33 +480,42 @@ export default function LightBeamScene({
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           e.stopPropagation();
-          onPinStage?.("full");
+          onClickObject?.("full");
         }}
         onKeyDown={handleKeyDown("full")}
         className="cursor-pointer outline-none focus:outline-none"
         style={{
           transition: `opacity 380ms ${APPLE_EASE}`,
-          opacity: isLite ? 0.26 : 1,
+          opacity: isLite ? 0.16 : 1,
         }}
       >
-        <rect x="855" y="108" width="295" height="378" fill="transparent" />
+        {/* Continuous invisible hit-bridge spanning from Explore Analysis card right across the shadow cat */}
+        <rect x="590" y="105" width="565" height="385" fill="transparent" />
 
         <g
           style={{
             transformBox: "fill-box",
             transformOrigin: "center",
             transform: isFull
-              ? "translateY(-4px) scale(1.028)"
+              ? "translateY(-4px) scale(1.026)"
               : "translateY(0) scale(1)",
-            filter: isFull
-              ? "drop-shadow(0 0 28px rgba(244, 114, 182, 0.78)) drop-shadow(0 16px 32px rgba(59, 8, 34, 0.55))"
-              : "drop-shadow(0 10px 24px rgba(34, 4, 19, 0.35))",
             transition: MOTION_TRANSITION,
           }}
         >
           <g transform="translate(886, 116) scale(2.65)">
+            {/* Soft diffused ambient magenta bloom behind shadow cat on Full hover */}
+            <use
+              href="#svk-cat-silhouette"
+              fill="#ff4da6"
+              fillOpacity={isFull ? 0.52 : 0}
+              filter="url(#svk-shadow-ambient-bloom)"
+              style={{ transition: "fill-opacity 360ms ease" }}
+            />
+
+            {/* Deep charcoal-berry cast shadow base */}
             <use href="#svk-cat-silhouette" fill="url(#svk-plum-shadow)" />
 
+            {/* Clipped Voronoi cellular mosaic + spatial neighbor network illuminated from within */}
             <g clipPath="url(#svk-shadow-cat-clip)">
               <g
                 style={{
@@ -517,17 +531,18 @@ export default function LightBeamScene({
                     fillOpacity={
                       isFull
                         ? cell.group === "berry"
-                          ? 0.32
-                          : Math.min(0.22, cell.fillOpacity + 0.08)
+                          ? 0.42
+                          : Math.min(0.28, cell.fillOpacity + 0.11)
                         : cell.fillOpacity
                     }
-                    stroke={isFull ? "#ff85c0" : "#f9a8d4"}
-                    strokeOpacity={isFull ? 0.68 : 0.26}
-                    strokeWidth={isFull ? 0.46 : 0.36}
+                    stroke={isFull ? "#fda4af" : "#f9a8d4"}
+                    strokeOpacity={isFull ? 0.72 : 0.25}
+                    strokeWidth={isFull ? 0.48 : 0.36}
                   />
                 ))}
               </g>
 
+              {/* Glowing interior spatial neighbor network */}
               <g
                 style={{
                   opacity: isFull ? 1 : 0.78,
@@ -542,8 +557,8 @@ export default function LightBeamScene({
                     x2={edge.x2}
                     y2={edge.y2}
                     stroke={isFull ? "#ffffff" : "#fbcfe8"}
-                    strokeWidth={isFull ? 0.55 : 0.38}
-                    strokeOpacity={isFull ? 0.95 : 0.55}
+                    strokeWidth={isFull ? 0.62 : 0.38}
+                    strokeOpacity={isFull ? 0.98 : 0.55}
                   />
                 ))}
                 {MOSAIC.berryNodes.map((node) => (
@@ -551,31 +566,22 @@ export default function LightBeamScene({
                     key={`n-${node.id}`}
                     cx={node.nx}
                     cy={node.ny}
-                    r={isFull ? 1.65 : 1.1}
+                    r={isFull ? 1.85 : 1.1}
                     fill="#ffffff"
                     fillOpacity={isFull ? 1 : 0.82}
                     stroke={isFull ? "#ff2e93" : "#ec4899"}
-                    strokeWidth={isFull ? 0.42 : 0.32}
+                    strokeWidth={isFull ? 0.48 : 0.32}
                   />
                 ))}
               </g>
             </g>
-
-            {/* Luminous magenta rim highlight on Full hover */}
-            <use
-              href="#svk-cat-silhouette"
-              fill="none"
-              stroke="#ff66b2"
-              strokeOpacity={isFull ? 0.72 : 0}
-              strokeWidth="0.65"
-              style={{ transition: "stroke-opacity 320ms ease" }}
-            />
           </g>
         </g>
       </g>
 
       {/* ================================================================
           STAGE 2 (MIDDLE FLOOR): SMALL MATTE-BLACK MASCOT CAT
+          Continuous hit-bridge down to Explore Dataset LITE card
           ================================================================ */}
       <g
         role="button"
@@ -587,16 +593,17 @@ export default function LightBeamScene({
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           e.stopPropagation();
-          onPinStage?.("lite");
+          onClickObject?.("lite");
         }}
         onKeyDown={handleKeyDown("lite")}
         className="cursor-pointer outline-none focus:outline-none"
       >
-        <rect x="375" y="395" width="165" height="190" fill="transparent" />
+        {/* Continuous invisible hit-bridge spanning the small cat AND the gap down to its label card */}
+        <rect x="330" y="388" width="275" height="315" fill="transparent" />
 
         <ellipse
           cx="452"
-          cy="562"
+          cy="550"
           rx="62"
           ry="11"
           fill="url(#svk-pink-floor-shadow)"
@@ -620,7 +627,7 @@ export default function LightBeamScene({
             transition: MOTION_TRANSITION,
           }}
         >
-          <g transform="translate(402, 408) scale(1.2)">
+          <g transform="translate(402, 396) scale(1.2)">
             <use href="#svk-cat-silhouette" fill="#09090b" />
 
             {/* Left yellow eye + vertical black pupil + subtle glint */}
@@ -656,6 +663,7 @@ export default function LightBeamScene({
 
       {/* ================================================================
           STAGE 1 (BOTTOM-LEFT ON FLOOR): WHITE MINIMALIST FLASHLIGHT
+          Continuous hit-bridge down to Configure Pipeline card
           ================================================================ */}
       <g
         role="button"
@@ -667,16 +675,17 @@ export default function LightBeamScene({
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           e.stopPropagation();
-          onPinStage?.("configure");
+          onClickObject?.("configure");
         }}
         onKeyDown={handleKeyDown("configure")}
         className="cursor-pointer outline-none focus:outline-none"
       >
-        <rect x="95" y="545" width="175" height="115" fill="transparent" />
+        {/* Continuous invisible hit-bridge spanning the flashlight AND the gap down to Configure Pipeline */}
+        <rect x="40" y="530" width="285" height="240" fill="transparent" />
 
         <ellipse
           cx="182"
-          cy="634"
+          cy="622"
           rx="58"
           ry="9"
           fill="url(#svk-dark-shadow)"
@@ -700,7 +709,7 @@ export default function LightBeamScene({
             transition: MOTION_TRANSITION,
           }}
         >
-          <g transform="translate(178, 608) rotate(-25)">
+          <g transform="translate(178, 594) rotate(-25)">
             {isConfigure && (
               <ellipse
                 cx="52"

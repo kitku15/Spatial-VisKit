@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, Globe, HardDrive, Sparkles, X } from "lucide-react";
 import { API_BASE_URL } from "../config/config";
 import LightBeamScene from "./landing/LightBeamScene";
@@ -10,7 +11,9 @@ import { LOGO_CAT_PATH } from "./landing/catSilhouettePath";
 const SAMPLE_URL =
   "https://pub-e25e16386a87449cbfc5fb4e20e977f0.r2.dev/data_pCosMx_new";
 
-const MORPH_TRANSITION = "all 280ms cubic-bezier(0.22, 1, 0.36, 1)";
+const MORPH_EASE = "260ms cubic-bezier(0.22, 1, 0.36, 1)";
+const SURFACE_TRANSITION = `background-color ${MORPH_EASE}, border-color ${MORPH_EASE}, box-shadow ${MORPH_EASE}, width ${MORPH_EASE}, transform ${MORPH_EASE}, opacity ${MORPH_EASE}`;
+const UNFOLD_TRANSITION = `grid-template-rows ${MORPH_EASE}, opacity ${MORPH_EASE}, margin-top ${MORPH_EASE}`;
 
 // Native dark-mode Spatial-VisKit brand lockup using the exact 1:1 logo.svg cat silhouette
 function DarkSpatialVisKitBrand() {
@@ -212,6 +215,7 @@ function InlineDatasetLoader({
 
 // Dark-Room Editorial Light-and-Shadow BYOD Landing Page (Dark Room Strictly Scoped Here)
 export default function ByodLanding() {
+  const router = useRouter();
   const [localDatasets, setLocalDatasets] = useState([]);
   const [hoveredStage, setHoveredStage] = useState(null); // "configure" | "lite" | "full" | null
   const [pinnedStage, setPinnedStage] = useState(null); // "configure" | "lite" | "full" | null
@@ -241,26 +245,8 @@ export default function ByodLanding() {
     closeTimerRef.current = setTimeout(() => {
       setHoveredStage(null);
       closeTimerRef.current = null;
-    }, 160);
+    }, 120);
   }, [cancelCloseTimer]);
-
-  const pinStage = useCallback(
-    (stage) => {
-      cancelCloseTimer();
-      setPinnedStage((prev) => {
-        if (prev === stage) {
-          setHoveredStage(null);
-          setExpandedStage(null);
-          return null;
-        }
-        if (expandedStage && expandedStage !== stage) {
-          setExpandedStage(null);
-        }
-        return stage;
-      });
-    },
-    [cancelCloseTimer, expandedStage],
-  );
 
   const expandStageInPlace = useCallback(
     (stage) => {
@@ -269,6 +255,18 @@ export default function ByodLanding() {
       setExpandedStage(stage);
     },
     [cancelCloseTimer],
+  );
+
+  // Direct object click: Flashlight -> /configure; Black Cat -> expanded Lite; Shadow Cat -> expanded Full
+  const handleObjectClick = useCallback(
+    (stage) => {
+      if (stage === "configure") {
+        router.push("/configure");
+        return;
+      }
+      expandStageInPlace(stage);
+    },
+    [router, expandStageInPlace],
   );
 
   const dismissCallout = useCallback(() => {
@@ -343,12 +341,12 @@ export default function ByodLanding() {
           activeStage={activeStage}
           onEnterStage={enterStage}
           onLeaveStage={leaveStage}
-          onPinStage={pinStage}
+          onClickObject={handleObjectClick}
         />
       </div>
 
-      {/* Top-Left Native Dark-Mode Header */}
-      <header className="w-full max-w-[1440px] mx-auto px-6 sm:px-9 pt-6 sm:pt-7 z-20 relative pointer-events-none">
+      {/* Top-Left Native Dark-Mode Header (aligned to global px-8 lg:px-12 grid) */}
+      <header className="w-full px-8 lg:px-12 pt-7 z-20 relative pointer-events-none">
         <div className="inline-flex flex-col items-start pointer-events-auto">
           <DarkSpatialVisKitBrand />
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
@@ -372,12 +370,12 @@ export default function ByodLanding() {
       </header>
 
       {/* ================================================================
-          DESKTOP (lg+): SINGLE-SOURCE-OF-TRUTH IN-PLACE MORPHING LABELS
-          Resting = crisp floating label; Hover = morphs into opaque #18191f card
-          + unfolds CTA; Click = expands in-place for dataset loader (zero bubbles!)
+          DESKTOP (lg+): ZERO-JUMP IN-PLACE MORPHING LABELS
+          Fixed padding (p-4), fixed border, top-anchored -> 0.0px text shift
+          on hover while unfolding CTA downward via grid-template-rows!
           ================================================================ */}
-      <div className="hidden lg:block fixed inset-0 z-30 pointer-events-none">
-        {/* Stage 1 — Bottom-Left (Configure Pipeline): expands upward cleanly */}
+      <div className="hidden lg:block fixed inset-0 z-30 pointer-events-none pb-8">
+        {/* Stage 1 — Bottom-Left (Configure Pipeline): pixel-aligned to lg:px-12 left grid (32px + 16px p-4 = 48px) */}
         <section
           role="region"
           aria-label="Configure Pipeline"
@@ -385,75 +383,58 @@ export default function ByodLanding() {
           onMouseLeave={leaveStage}
           onClick={(e) => {
             e.stopPropagation();
-            pinStage("configure");
+            router.push("/configure");
           }}
-          className={`pointer-events-auto absolute left-[4.5%] bottom-[6%] rounded-2xl border overflow-x-hidden cursor-pointer ${
+          className={`pointer-events-auto absolute left-4 lg:left-8 top-[79.5%] w-[272px] p-4 rounded-2xl border overflow-x-hidden cursor-pointer ${
             isConfigureActive
-              ? "w-[275px] bg-[#18191f] border-pink-400/40 shadow-[0_20px_50px_rgba(0,0,0,0.65)] p-4"
-              : "w-[235px] bg-transparent border-transparent shadow-none p-2"
+              ? "bg-[#18191f] border-white/15 shadow-2xl"
+              : "bg-transparent border-transparent shadow-none"
           }`}
-          style={{ transition: MORPH_TRANSITION }}
+          style={{ transition: SURFACE_TRANSITION }}
         >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {isConfigureActive && (
-                <img
-                  src="/scspatialkit_icon.png"
-                  alt="scSpatial-Kit"
-                  className="h-8 w-8 rounded-full bg-white p-0.5 ring-2 ring-white/90 shadow-sm object-contain shrink-0"
-                />
-              )}
-              <div className="min-w-0">
-                <h2
-                  className={`text-base font-bold leading-snug tracking-tight transition-colors ${
-                    isConfigureActive ? "text-pink-300" : "text-white"
-                  }`}
-                >
-                  Configure Pipeline
-                </h2>
-                <p className="text-[11.5px] text-zinc-400 mt-0.5 leading-snug">
-                  Set up &amp; run analysis
-                </p>
-              </div>
-            </div>
-            {pinnedStage === "configure" && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  dismissCallout();
-                }}
-                aria-label="Close"
-                className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
-              >
-                <X size={13} />
-              </button>
-            )}
+          <div className="min-w-0 text-left">
+            <h2
+              data-stage-title="configure"
+              className={`text-base font-bold leading-snug tracking-tight transition-colors ${
+                isConfigureActive ? "text-pink-300" : "text-white"
+              }`}
+            >
+              Configure Pipeline
+            </h2>
+            <p className="text-[11.5px] text-zinc-400 mt-0.5 leading-snug">
+              Set up &amp; run analysis
+            </p>
           </div>
 
-          {/* Smoothly unfolded CTA button */}
+          {/* Smoothly unfolded CTA button downward (0px title movement) */}
           <div
             className="grid"
             style={{
               gridTemplateRows: isConfigureActive ? "1fr" : "0fr",
               opacity: isConfigureActive ? 1 : 0,
               marginTop: isConfigureActive ? "12px" : "0px",
-              transition: MORPH_TRANSITION,
+              transition: UNFOLD_TRANSITION,
             }}
           >
             <div className="overflow-hidden">
               <Link
                 href="/configure"
                 onClick={(e) => e.stopPropagation()}
-                className="inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+                className="inline-flex items-center justify-center gap-2 w-full py-2 px-3 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
               >
+                <img
+                  src="/scspatialkit_icon.png"
+                  alt=""
+                  aria-hidden="true"
+                  className="h-4 w-4 rounded-full bg-white p-0.5 object-contain shrink-0"
+                />
                 Open Pipeline Configurator
               </Link>
             </div>
           </div>
         </section>
 
-        {/* Stage 2 — Middle Floor (Explore Dataset LITE): expands upward cleanly */}
+        {/* Stage 2 — Middle Floor (Explore Dataset LITE): 0.0px text shift on hover */}
         <section
           role="region"
           aria-label="Explore Dataset (Lite Mode)"
@@ -461,29 +442,29 @@ export default function ByodLanding() {
           onMouseLeave={leaveStage}
           onClick={(e) => {
             e.stopPropagation();
-            if (!isLiteExpanded) pinStage("lite");
+            if (!isLiteExpanded) expandStageInPlace("lite");
           }}
-          className={`pointer-events-auto absolute left-[31.5%] -translate-x-1/2 bottom-[11%] max-w-[calc(100vw-32px)] rounded-2xl border overflow-x-hidden ${
+          className={`pointer-events-auto absolute left-[22.5%] top-[71%] max-w-[calc(100vw-32px)] p-4 rounded-2xl border overflow-x-hidden ${
             isLiteExpanded
-              ? "w-[410px] bg-[#18191f] border-pink-400/40 shadow-[0_24px_60px_rgba(0,0,0,0.72)] p-4 cursor-default"
+              ? "w-[410px] bg-[#18191f] border-white/15 shadow-2xl cursor-default"
               : isLiteActive
-                ? "w-[285px] bg-[#18191f] border-pink-400/35 shadow-[0_20px_50px_rgba(0,0,0,0.65)] p-4 cursor-pointer"
-                : "w-[270px] bg-transparent border-transparent shadow-none p-2 cursor-pointer text-center"
+                ? "w-[290px] bg-[#18191f] border-white/15 shadow-2xl cursor-pointer"
+                : "w-[290px] bg-transparent border-transparent shadow-none cursor-pointer"
           }`}
-          style={{ transition: MORPH_TRANSITION }}
+          style={{
+            transition: SURFACE_TRANSITION,
+            transform: isLiteExpanded ? "translateY(-95px)" : "translateY(0)",
+          }}
         >
-          <div
-            className={`flex items-start gap-2 ${
-              isLiteActive ? "justify-between" : "justify-center"
-            }`}
-          >
-            <div className="flex items-start gap-2 min-w-0">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2 min-w-0 text-left">
               {isLiteExpanded && (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     setExpandedStage(null);
+                    setPinnedStage(null);
                   }}
                   aria-label="Back to summary"
                   className="mt-0.5 p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
@@ -491,13 +472,10 @@ export default function ByodLanding() {
                   <ArrowLeft size={14} />
                 </button>
               )}
-              <div className={isLiteActive ? "text-left" : "text-center"}>
-                <div
-                  className={`flex items-center gap-1.5 ${
-                    isLiteActive ? "justify-start" : "justify-center"
-                  }`}
-                >
+              <div>
+                <div className="flex items-center gap-1.5">
                   <h2
+                    data-stage-title="lite"
                     className={`text-[15px] font-bold leading-snug tracking-tight transition-colors ${
                       isLiteActive ? "text-pink-300" : "text-white"
                     }`}
@@ -519,7 +497,7 @@ export default function ByodLanding() {
                 </p>
               </div>
             </div>
-            {pinnedStage === "lite" && (
+            {isLiteExpanded && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -541,7 +519,7 @@ export default function ByodLanding() {
               gridTemplateRows: isLiteActive ? "1fr" : "0fr",
               opacity: isLiteActive ? 1 : 0,
               marginTop: isLiteActive ? "12px" : "0px",
-              transition: MORPH_TRANSITION,
+              transition: UNFOLD_TRANSITION,
             }}
           >
             <div className="overflow-hidden">
@@ -568,7 +546,7 @@ export default function ByodLanding() {
           </div>
         </section>
 
-        {/* Stage 3 — Right Wall (Explore Analysis FULL): largest & boldest emphasis */}
+        {/* Stage 3 — Right Wall (Explore Analysis FULL): 0.0px text shift on hover */}
         <section
           role="region"
           aria-label="Explore Analysis (Full Mode)"
@@ -576,28 +554,29 @@ export default function ByodLanding() {
           onMouseLeave={leaveStage}
           onClick={(e) => {
             e.stopPropagation();
-            if (!isFullExpanded) pinStage("full");
+            if (!isFullExpanded) expandStageInPlace("full");
           }}
-          className={`pointer-events-auto absolute left-[41.5%] top-[28%] max-w-[calc(100vw-32px)] rounded-2xl border overflow-x-hidden ${
+          className={`pointer-events-auto absolute left-[41.5%] top-[27%] max-w-[calc(100vw-32px)] p-4 rounded-2xl border overflow-x-hidden ${
             isFullExpanded
-              ? "w-[415px] bg-[#18191f] border-pink-400/45 shadow-[0_24px_60px_rgba(0,0,0,0.72)] p-4 cursor-default"
+              ? "w-[415px] bg-[#18191f] border-white/15 shadow-2xl cursor-default"
               : isFullActive
-                ? "w-[310px] bg-[#18191f] border-pink-400/40 shadow-[0_20px_50px_rgba(0,0,0,0.65)] p-4 cursor-pointer"
-                : "w-[300px] bg-transparent border-transparent shadow-none p-2 cursor-pointer"
+                ? "w-[315px] bg-[#18191f] border-white/15 shadow-2xl cursor-pointer"
+                : "w-[315px] bg-transparent border-transparent shadow-none cursor-pointer"
           }`}
           style={{
-            transition: MORPH_TRANSITION,
-            opacity: isLiteActive ? 0.3 : 1,
+            transition: SURFACE_TRANSITION,
+            opacity: isLiteActive ? 0.2 : 1,
           }}
         >
           <div className="flex items-start justify-between gap-2">
-            <div className="flex items-start gap-2 min-w-0">
+            <div className="flex items-start gap-2 min-w-0 text-left">
               {isFullExpanded && (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     setExpandedStage(null);
+                    setPinnedStage(null);
                   }}
                   aria-label="Back to summary"
                   className="mt-1 p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
@@ -608,6 +587,7 @@ export default function ByodLanding() {
               <div>
                 <div className="flex items-center gap-2">
                   <h2
+                    data-stage-title="full"
                     className="text-xl font-extrabold text-white leading-snug tracking-tight"
                     style={
                       !isFullActive
@@ -641,7 +621,7 @@ export default function ByodLanding() {
                 </p>
               </div>
             </div>
-            {pinnedStage === "full" && (
+            {isFullExpanded && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -663,7 +643,7 @@ export default function ByodLanding() {
               gridTemplateRows: isFullActive ? "1fr" : "0fr",
               opacity: isFullActive ? 1 : 0,
               marginTop: isFullActive ? "14px" : "0px",
-              transition: MORPH_TRANSITION,
+              transition: UNFOLD_TRANSITION,
             }}
           >
             <div className="overflow-hidden">
