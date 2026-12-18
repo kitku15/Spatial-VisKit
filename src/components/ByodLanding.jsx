@@ -2,51 +2,58 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Globe, HardDrive, Sparkles, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Globe,
+  HardDrive,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { API_BASE_URL } from "../config/config";
 import LightBeamScene from "./landing/LightBeamScene";
+import { LOGO_CAT_PATH } from "./landing/catSilhouettePath";
 
 const SAMPLE_URL =
   "https://pub-e25e16386a87449cbfc5fb4e20e977f0.r2.dev/data_pCosMx_new";
 
 const CALLOUT_TRANSITION =
-  "transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease";
+  "transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease, width 320ms cubic-bezier(0.22, 1, 0.36, 1)";
 
-// Native dark-mode Spatial-VisKit brand lockup (no white rectangular box)
+// Native dark-mode Spatial-VisKit brand lockup using the exact 1:1 logo.svg cat silhouette
 function DarkSpatialVisKitBrand() {
   return (
     <div className="inline-flex items-center gap-2.5 mb-3 select-none">
       <svg
-        width="36"
-        height="34"
-        viewBox="0 0 116 108"
+        width="40"
+        height="36"
+        viewBox="0 0 156 138"
         fill="none"
         aria-hidden="true"
         className="shrink-0"
       >
-        {/* Subtle spatial slide frame echoing logo_hor.svg */}
+        {/* Subtle spatial tissue slide frame echoing logo.svg */}
         <rect
-          x="52"
-          y="10"
-          width="56"
-          height="84"
-          rx="10"
+          x="74"
+          y="8"
+          width="74"
+          height="112"
+          rx="12"
           fill="rgba(236, 72, 153, 0.12)"
           stroke="rgba(255, 255, 255, 0.35)"
-          strokeWidth="3.5"
+          strokeWidth="4.5"
         />
         {/* Spatial tissue dots inside slide frame */}
-        <circle cx="72" cy="34" r="4.5" fill="#f472b6" />
-        <circle cx="88" cy="40" r="3.5" fill="#fbbf24" />
-        <circle cx="76" cy="54" r="5" fill="#ec4899" />
-        <circle cx="91" cy="60" r="4" fill="#e2e8f0" />
-        <circle cx="74" cy="74" r="3.8" fill="#fbbf24" />
-        <circle cx="88" cy="76" r="3.2" fill="#f9a8d4" />
-        {/* Crisp white sitting cat silhouette beside the slide */}
-        <path
-          d="M 16 94 C 10 93, 6 88, 6 80 C 6 72, 11 66, 15 66 C 17 66, 18 69, 16 71 C 13 73, 12 77, 13 82 C 14 86, 17 89, 21 89 C 20 78, 23 64, 30 53 C 35 45, 38 38, 39 31 C 37 26, 37 21, 39 17 L 41 10 C 41.5 8, 44 8, 45 10 L 49 16 C 50.5 16, 52 16, 53.5 16 L 56.5 11 C 58 9, 60 9, 60 12 L 60 19 C 63 21, 64.5 24, 65 26 C 68 27.5, 69 29, 68.5 31 C 68 32.5, 65 33, 63 34 C 62 36, 60 37.5, 57 38 C 59 44, 60 53, 59.5 64 C 59.5 74, 59 83, 60 90 C 62 90.5, 64 92, 64 94 L 50 94 C 48.5 94, 48 92.5, 48 91 L 48 84 C 44 87, 40 89, 36 90.5 L 41 91 C 43 91, 44 92.5, 44 94 Z"
-          fill="#f4f4f5"
-        />
+        <circle cx="98" cy="36" r="6" fill="#f472b6" />
+        <circle cx="122" cy="44" r="5" fill="#fbbf24" />
+        <circle cx="104" cy="64" r="6.5" fill="#ec4899" />
+        <circle cx="126" cy="72" r="5.5" fill="#e2e8f0" />
+        <circle cx="100" cy="92" r="5" fill="#fbbf24" />
+        <circle cx="120" cy="96" r="4.5" fill="#f9a8d4" />
+        {/* Exact 1:1 logo.svg sitting cat silhouette in crisp white */}
+        <g transform="translate(2, 4) scale(0.95)">
+          <path d={LOGO_CAT_PATH} fill="#f4f4f5" />
+        </g>
       </svg>
       <span className="text-xl sm:text-2xl font-bold tracking-tight text-white">
         Spatial-VisKit
@@ -55,10 +62,10 @@ function DarkSpatialVisKitBrand() {
   );
 }
 
-function DatasetLoaderModal({
+// In-place expandable dataset loader (renders right inside the Lite / Full callout card — no full-screen modal)
+function InlineDatasetLoader({
   mode,
   localDatasets,
-  onClose,
   onOpenLocal,
   onOpenRemote,
 }) {
@@ -69,198 +76,150 @@ function DatasetLoaderModal({
   const defaultTitle = isFull ? "Pipeline Analysis" : "My Spatial Dataset";
   const [title, setTitle] = useState(defaultTitle);
 
-  useEffect(() => {
-    const onKeyDown = (e) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   const activeTab = sourceTab === "local" && !hasLocal ? "remote" : sourceTab;
 
   return (
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/65 backdrop-blur-md p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <div className="flex flex-col gap-3 pt-2 border-t border-white/10">
+      {/* Source Switcher */}
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="loader-modal-title"
-        className="bg-zinc-900/92 backdrop-blur-xl text-white border border-white/15 rounded-2xl shadow-[0_28px_70px_rgba(0,0,0,0.65)] w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]"
+        className="inline-flex self-start rounded-lg bg-zinc-950/75 p-0.5 border border-white/10"
+        role="tablist"
       >
-        <div className="px-5 py-4 border-b border-white/10 flex items-start justify-between gap-3">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "remote"}
+          onClick={() => setSourceTab("remote")}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50 ${
+            activeTab === "remote"
+              ? "bg-white/15 text-white shadow-sm"
+              : "text-zinc-400 hover:text-zinc-200"
+          }`}
+        >
+          <Globe size={12} aria-hidden="true" />
+          Remote URL
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "local"}
+          disabled={!hasLocal}
+          onClick={() => setSourceTab("local")}
+          title={
+            hasLocal
+              ? `${localDatasets.length} local dataset(s) found`
+              : "No local datasets detected on this device"
+          }
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50 ${
+            !hasLocal
+              ? "text-zinc-600 cursor-not-allowed"
+              : activeTab === "local"
+                ? "bg-white/15 text-white shadow-sm cursor-pointer"
+                : "text-zinc-400 hover:text-zinc-200 cursor-pointer"
+          }`}
+        >
+          <HardDrive size={12} aria-hidden="true" />
+          Local Device
+          {hasLocal && (
+            <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-pink-500/25 text-pink-300 text-[10px] font-bold tabular-nums">
+              {localDatasets.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeTab === "remote" ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const trimmed = url.trim();
+            if (!trimmed) return;
+            onOpenRemote(trimmed, mode, title.trim() || defaultTitle);
+          }}
+          className="flex flex-col gap-2.5"
+        >
           <div>
-            <h2
-              id="loader-modal-title"
-              className="text-base font-bold text-white"
-            >
-              {isFull ? "Explore Pipeline Outputs" : "Explore My Own Dataset"}
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              {isFull
-                ? "Open a complete scSpatial-Kit output bundle exported for Spatial-VisKit."
-                : "Open a standalone AnnData Zarr dataset in Lite Mode."}
-            </p>
+            <label className="block text-[11px] font-semibold text-zinc-300 mb-1">
+              Dataset Base URL{" "}
+              <span className="font-normal text-zinc-500">
+                (R2, S3, or HTTP folder)
+              </span>
+            </label>
+            <input
+              type="url"
+              required
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://pub-xxx.r2.dev/my_dataset_bundle"
+              className="w-full px-3 py-1.5 rounded-lg border border-white/15 bg-zinc-950/75 text-white text-xs focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-500/20 placeholder-zinc-500"
+            />
           </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-zinc-300 mb-1">
+              Display Title
+            </label>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={defaultTitle}
+              className="w-full px-3 py-1.5 rounded-lg border border-white/15 bg-zinc-950/75 text-white text-xs focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-500/20 placeholder-zinc-500"
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm cursor-pointer mt-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+          >
+            {isFull ? "Launch Full Mode" : "Launch Lite Mode"}
+            <ArrowRight size={13} aria-hidden="true" />
+          </button>
+        </form>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-0.5">
+          {localDatasets.map((ds) => (
+            <button
+              key={ds.id}
+              type="button"
+              onClick={() => onOpenLocal(ds, mode)}
+              className="group flex items-center justify-between gap-2 text-left px-3 py-2 rounded-xl border border-white/10 bg-white/[0.04] hover:border-pink-400/60 hover:bg-white/[0.08] transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white truncate">
+                  {ds.name}
+                </div>
+                <div className="text-[10px] text-zinc-400 truncate font-mono">
+                  {ds.id}
+                </div>
+              </div>
+              <ArrowRight
+                size={13}
+                className="text-pink-400 shrink-0 group-hover:translate-x-0.5 transition-transform"
+                aria-hidden="true"
+              />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {isFull && (
+        <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-2">
+          <span className="text-[11px] text-zinc-400">
+            Pre-hosted CosMx dataset
+          </span>
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+            onClick={() =>
+              onOpenRemote(SAMPLE_URL, "full", "Sample Dataset (CosMx)")
+            }
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-pink-400/40 bg-pink-500/15 hover:bg-pink-500/25 text-pink-200 hover:text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
           >
-            <X size={17} aria-hidden="true" />
+            <Sparkles size={12} aria-hidden="true" />
+            Explore Sample Dataset
           </button>
         </div>
-
-        <div className="p-5 overflow-y-auto flex flex-col gap-4">
-          {/* Source Switcher */}
-          <div
-            className="inline-flex self-start rounded-lg bg-zinc-950/70 p-0.5 border border-white/10"
-            role="tablist"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "remote"}
-              onClick={() => setSourceTab("remote")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50 ${
-                activeTab === "remote"
-                  ? "bg-white/15 text-white shadow-sm"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <Globe size={13} aria-hidden="true" />
-              Remote URL
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "local"}
-              disabled={!hasLocal}
-              onClick={() => setSourceTab("local")}
-              title={
-                hasLocal
-                  ? `${localDatasets.length} local dataset(s) found`
-                  : "No local datasets detected on this device"
-              }
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50 ${
-                !hasLocal
-                  ? "text-zinc-600 cursor-not-allowed"
-                  : activeTab === "local"
-                    ? "bg-white/15 text-white shadow-sm cursor-pointer"
-                    : "text-zinc-400 hover:text-zinc-200 cursor-pointer"
-              }`}
-            >
-              <HardDrive size={13} aria-hidden="true" />
-              Local Device
-              {hasLocal && (
-                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-pink-500/25 text-pink-300 text-[10px] font-bold tabular-nums">
-                  {localDatasets.length}
-                </span>
-              )}
-            </button>
-          </div>
-
-          {activeTab === "remote" ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const trimmed = url.trim();
-                if (!trimmed) return;
-                onOpenRemote(trimmed, mode, title.trim() || defaultTitle);
-              }}
-              className="flex flex-col gap-3"
-            >
-              <div>
-                <label className="block text-[11px] font-semibold text-zinc-300 mb-1">
-                  Dataset Base URL{" "}
-                  <span className="font-normal text-zinc-500">
-                    (Cloudflare R2, S3, or static HTTP folder)
-                  </span>
-                </label>
-                <input
-                  type="url"
-                  required
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  placeholder="https://pub-xxx.r2.dev/my_dataset_bundle"
-                  className="w-full px-3 py-2 rounded-lg border border-white/15 bg-zinc-950/75 text-white text-xs focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-500/20 placeholder-zinc-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-zinc-300 mb-1">
-                  Display Title
-                </label>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder={defaultTitle}
-                  className="w-full px-3 py-2 rounded-lg border border-white/15 bg-zinc-950/75 text-white text-xs focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-500/20 placeholder-zinc-500"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm cursor-pointer mt-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
-              >
-                {isFull ? "Launch Full Mode" : "Launch Lite Mode"}
-                <ArrowRight size={14} aria-hidden="true" />
-              </button>
-            </form>
-          ) : (
-            <div className="flex flex-col gap-2">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-0.5">
-                {localDatasets.map((ds) => (
-                  <button
-                    key={ds.id}
-                    type="button"
-                    onClick={() => onOpenLocal(ds, mode)}
-                    className="group flex items-center justify-between gap-2 text-left px-3 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:border-pink-400/60 hover:bg-white/[0.08] transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">
-                        {ds.name}
-                      </div>
-                      <div className="text-[10px] text-zinc-400 truncate font-mono">
-                        {ds.id}
-                      </div>
-                    </div>
-                    <ArrowRight
-                      size={13}
-                      className="text-pink-400 shrink-0 group-hover:translate-x-0.5 transition-transform"
-                      aria-hidden="true"
-                    />
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {isFull && (
-            <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-3">
-              <span className="text-[11px] text-zinc-400">
-                Explore a pre-hosted CosMx dataset
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenRemote(SAMPLE_URL, "full", "Sample Dataset (CosMx)")
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-pink-400/40 bg-pink-500/15 hover:bg-pink-500/25 text-pink-200 hover:text-white text-xs font-semibold transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
-              >
-                <Sparkles size={13} aria-hidden="true" />
-                Explore Sample Dataset
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -268,9 +227,10 @@ function DatasetLoaderModal({
 // Dark-Room Editorial Light-and-Shadow BYOD Landing Page (Dark Mode Strictly Scoped Here)
 export default function ByodLanding() {
   const [localDatasets, setLocalDatasets] = useState([]);
-  const [modalMode, setModalMode] = useState(null); // "lite" | "full" | null
   const [hoveredStage, setHoveredStage] = useState(null); // "configure" | "lite" | "full" | null
   const [pinnedStage, setPinnedStage] = useState(null); // "configure" | "lite" | "full" | null
+  const [expandedStage, setExpandedStage] = useState(null); // "lite" | "full" | null
+  const [mobileExpanded, setMobileExpanded] = useState(null); // "lite" | "full" | null
   const closeTimerRef = useRef(null);
 
   const activeStage = pinnedStage || hoveredStage;
@@ -304,10 +264,23 @@ export default function ByodLanding() {
       setPinnedStage((prev) => {
         if (prev === stage) {
           setHoveredStage(null);
+          setExpandedStage(null);
           return null;
+        }
+        if (expandedStage && expandedStage !== stage) {
+          setExpandedStage(null);
         }
         return stage;
       });
+    },
+    [cancelCloseTimer, expandedStage],
+  );
+
+  const expandStageInPlace = useCallback(
+    (stage) => {
+      cancelCloseTimer();
+      setPinnedStage(stage);
+      setExpandedStage(stage);
     },
     [cancelCloseTimer],
   );
@@ -316,19 +289,20 @@ export default function ByodLanding() {
     cancelCloseTimer();
     setPinnedStage(null);
     setHoveredStage(null);
+    setExpandedStage(null);
   }, [cancelCloseTimer]);
 
   useEffect(() => () => cancelCloseTimer(), [cancelCloseTimer]);
 
-  // Dismiss active callout on Escape
+  // Dismiss active/expanded callout on Escape
   useEffect(() => {
-    if (!activeStage || modalMode) return undefined;
+    if (!activeStage) return undefined;
     const onKeyDown = (e) => {
       if (e.key === "Escape") dismissCallout();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeStage, modalMode, dismissCallout]);
+  }, [activeStage, dismissCallout]);
 
   useEffect(() => {
     let active = true;
@@ -363,6 +337,9 @@ export default function ByodLanding() {
       `/?data=${encodeURIComponent(remoteUrl)}&mode=${encodeURIComponent(mode)}&title=${encodeURIComponent(title)}`,
     );
   };
+
+  const isLiteExpanded = expandedStage === "lite" && activeStage === "lite";
+  const isFullExpanded = expandedStage === "full" && activeStage === "full";
 
   return (
     <div
@@ -407,22 +384,22 @@ export default function ByodLanding() {
       </header>
 
       {/* ================================================================
-          DESKTOP (lg+): ANCHORED DARK FROSTED-GLASS CALLOUT POPOVERS
+          DESKTOP (lg+): ANCHORED DARK FROSTED-GLASS IN-PLACE CALLOUTS
           ================================================================ */}
       <div className="hidden lg:block fixed inset-0 z-30 pointer-events-none">
-        {/* Stage 1 Callout — Emerging above the White Flashlight (Bottom-Left) */}
+        {/* Stage 1 Callout — Cleanly anchored above-right of the White Flashlight */}
         <div
           onMouseEnter={() => enterStage("configure")}
           onMouseLeave={leaveStage}
           onClick={(e) => e.stopPropagation()}
           aria-hidden={activeStage !== "configure"}
-          className={`absolute left-[4.5%] bottom-[21%] pb-5 ${
+          className={`absolute left-[6%] bottom-[27%] pb-5 ${
             activeStage === "configure"
               ? "pointer-events-auto"
               : "pointer-events-none"
           }`}
           style={{
-            transformOrigin: "26% 100%",
+            transformOrigin: "24% 100%",
             opacity: activeStage === "configure" ? 1 : 0,
             transform:
               activeStage === "configure"
@@ -434,7 +411,7 @@ export default function ByodLanding() {
           <section
             role="dialog"
             aria-label="Configure scSpatial-Kit"
-            className="relative w-[295px] bg-zinc-900/85 backdrop-blur-xl border border-white/15 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.55)] p-4 flex flex-col gap-3 text-white"
+            className="relative w-[295px] max-w-[calc(100vw-32px)] bg-zinc-900/90 backdrop-blur-xl border border-white/15 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.55)] p-4 flex flex-col gap-3 text-white"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -474,7 +451,7 @@ export default function ByodLanding() {
               Open Pipeline Configurator
               <ArrowRight size={13} aria-hidden="true" />
             </Link>
-            {/* Subtle directional caret pointing down toward the flashlight */}
+            {/* Subtle directional caret pointing down-left toward the white flashlight */}
             <span
               aria-hidden="true"
               className="absolute left-16 -bottom-1.5 w-3 h-3 rotate-45 bg-zinc-900/90 border-r border-b border-white/15"
@@ -482,13 +459,13 @@ export default function ByodLanding() {
           </section>
         </div>
 
-        {/* Stage 2 Callout — Emerging cleanly above the Small Black Cat */}
+        {/* Stage 2 Callout — Directly above the Small Black Cat (expands in-place!) */}
         <div
           onMouseEnter={() => enterStage("lite")}
           onMouseLeave={leaveStage}
           onClick={(e) => e.stopPropagation()}
           aria-hidden={activeStage !== "lite"}
-          className={`absolute left-[31%] bottom-[41%] pb-5 ${
+          className={`absolute left-[31.5%] bottom-[47%] pb-5 ${
             activeStage === "lite"
               ? "pointer-events-auto"
               : "pointer-events-none"
@@ -506,19 +483,34 @@ export default function ByodLanding() {
           <section
             role="dialog"
             aria-label="Explore My Own Dataset (Lite Mode)"
-            className="relative w-[295px] bg-zinc-900/85 backdrop-blur-xl border border-white/15 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.55)] p-4 flex flex-col gap-2.5 text-white"
+            className={`relative max-w-[calc(100vw-32px)] bg-zinc-900/90 backdrop-blur-xl border border-white/15 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.58)] p-4 flex flex-col gap-2.5 text-white ${
+              isLiteExpanded ? "w-[410px]" : "w-[295px]"
+            }`}
+            style={{ transition: "width 320ms cubic-bezier(0.22, 1, 0.36, 1)" }}
           >
             <div className="flex items-start justify-between gap-2">
-              <div>
-                <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-pink-300">
-                  Lite Mode
-                </span>
-                <h2 className="text-sm font-bold text-white leading-snug">
-                  Explore My Own Dataset
-                </h2>
-                <p className="text-[11px] text-zinc-300 mt-0.5 leading-snug">
-                  Open a standalone AnnData Zarr dataset.
-                </p>
+              <div className="flex items-start gap-2 min-w-0">
+                {isLiteExpanded && (
+                  <button
+                    type="button"
+                    onClick={() => setExpandedStage(null)}
+                    aria-label="Back to summary"
+                    className="mt-0.5 p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+                  >
+                    <ArrowLeft size={14} />
+                  </button>
+                )}
+                <div>
+                  <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-pink-300">
+                    Lite Mode
+                  </span>
+                  <h2 className="text-sm font-bold text-white leading-snug">
+                    Explore My Own Dataset
+                  </h2>
+                  <p className="text-[11px] text-zinc-300 mt-0.5 leading-snug">
+                    Open a standalone AnnData Zarr dataset.
+                  </p>
+                </div>
               </div>
               {pinnedStage === "lite" && (
                 <button
@@ -531,17 +523,25 @@ export default function ByodLanding() {
                 </button>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                dismissCallout();
-                setModalMode("lite");
-              }}
-              className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
-            >
-              Load Raw Dataset
-              <ArrowRight size={13} aria-hidden="true" />
-            </button>
+
+            {isLiteExpanded ? (
+              <InlineDatasetLoader
+                mode="lite"
+                localDatasets={localDatasets}
+                onOpenLocal={openLocalDataset}
+                onOpenRemote={openRemoteDataset}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => expandStageInPlace("lite")}
+                className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+              >
+                Load Raw Dataset
+                <ArrowRight size={13} aria-hidden="true" />
+              </button>
+            )}
+
             {/* Subtle directional caret pointing down toward the small black cat */}
             <span
               aria-hidden="true"
@@ -550,19 +550,19 @@ export default function ByodLanding() {
           </section>
         </div>
 
-        {/* Stage 3 Callout — Emerging beside the Large Wall Shadow Cat (Upper-Right) */}
+        {/* Stage 3 Callout — Anchored cleanly beside the Shadow Cat & label (expands in-place!) */}
         <div
           onMouseEnter={() => enterStage("full")}
           onMouseLeave={leaveStage}
           onClick={(e) => e.stopPropagation()}
           aria-hidden={activeStage !== "full"}
-          className={`absolute left-[46%] top-[36%] pr-5 ${
+          className={`absolute left-[48.5%] top-[27%] pr-5 ${
             activeStage === "full"
               ? "pointer-events-auto"
               : "pointer-events-none"
           }`}
           style={{
-            transformOrigin: "100% 45%",
+            transformOrigin: "100% 35%",
             opacity: activeStage === "full" ? 1 : 0,
             transform:
               activeStage === "full"
@@ -574,19 +574,34 @@ export default function ByodLanding() {
           <section
             role="dialog"
             aria-label="Explore Pipeline Outputs (Full Mode)"
-            className="relative w-[295px] bg-zinc-900/85 backdrop-blur-xl border border-white/15 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.55)] p-4 flex flex-col gap-2.5 text-white"
+            className={`relative max-w-[calc(100vw-32px)] bg-zinc-900/90 backdrop-blur-xl border border-white/15 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.58)] p-4 flex flex-col gap-2.5 text-white ${
+              isFullExpanded ? "w-[415px]" : "w-[295px]"
+            }`}
+            style={{ transition: "width 320ms cubic-bezier(0.22, 1, 0.36, 1)" }}
           >
             <div className="flex items-start justify-between gap-2">
-              <div>
-                <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-pink-300">
-                  Full Mode
-                </span>
-                <h2 className="text-sm font-bold text-white leading-snug">
-                  Explore Pipeline Outputs
-                </h2>
-                <p className="text-[11px] text-zinc-300 mt-0.5 leading-snug">
-                  Open a complete scSpatial-Kit output bundle.
-                </p>
+              <div className="flex items-start gap-2 min-w-0">
+                {isFullExpanded && (
+                  <button
+                    type="button"
+                    onClick={() => setExpandedStage(null)}
+                    aria-label="Back to summary"
+                    className="mt-0.5 p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+                  >
+                    <ArrowLeft size={14} />
+                  </button>
+                )}
+                <div>
+                  <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-pink-300">
+                    Full Mode
+                  </span>
+                  <h2 className="text-sm font-bold text-white leading-snug">
+                    Explore Pipeline Outputs
+                  </h2>
+                  <p className="text-[11px] text-zinc-300 mt-0.5 leading-snug">
+                    Open a complete scSpatial-Kit output bundle.
+                  </p>
+                </div>
               </div>
               {pinnedStage === "full" && (
                 <button
@@ -599,31 +614,38 @@ export default function ByodLanding() {
                 </button>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                dismissCallout();
-                setModalMode("full");
-              }}
-              className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
-            >
-              Load Pipeline Outputs
-              <ArrowRight size={13} aria-hidden="true" />
-            </button>
-            {/* Subtle directional caret pointing right toward the wall spotlight & shadow cat */}
+
+            {isFullExpanded ? (
+              <InlineDatasetLoader
+                mode="full"
+                localDatasets={localDatasets}
+                onOpenLocal={openLocalDataset}
+                onOpenRemote={openRemoteDataset}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => expandStageInPlace("full")}
+                className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+              >
+                Load Pipeline Outputs
+                <ArrowRight size={13} aria-hidden="true" />
+              </button>
+            )}
+
+            {/* Subtle directional caret pointing right toward the shadow cat & label */}
             <span
               aria-hidden="true"
-              className="absolute -right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rotate-45 bg-zinc-900/90 border-r border-t border-white/15"
+              className="absolute -right-1.5 top-10 w-3 h-3 rotate-45 bg-zinc-900/90 border-r border-t border-white/15"
             />
           </section>
         </div>
       </div>
 
       {/* ================================================================
-          MOBILE / TABLET (< lg): SLEEK DARK-MODE VERTICAL STACK
+          MOBILE / TABLET (< lg): SLEEK DARK-MODE VERTICAL STACK (IN-PLACE EXPAND)
           ================================================================ */}
       <main className="lg:hidden relative z-10 flex-1 flex flex-col gap-4 mt-6 px-6 pb-8 w-full max-w-xl mx-auto">
-        {/* Subtle ambient pink spotlight glow behind mobile cards */}
         <div
           aria-hidden="true"
           className="pointer-events-none fixed -top-24 -right-24 w-72 h-72 rounded-full bg-pink-600/20 blur-3xl -z-10"
@@ -658,59 +680,72 @@ export default function ByodLanding() {
           </Link>
         </section>
 
-        <section className="bg-zinc-900/80 backdrop-blur-md border border-white/10 rounded-2xl shadow-lg p-5 flex items-center justify-between gap-4">
-          <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-pink-300">
-              Lite Mode
-            </span>
-            <h2 className="text-base font-bold text-white">
-              Explore My Own Dataset
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Open a standalone AnnData Zarr dataset.
-            </p>
+        <section className="bg-zinc-900/80 backdrop-blur-md border border-white/10 rounded-2xl shadow-lg p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-pink-300">
+                Lite Mode
+              </span>
+              <h2 className="text-base font-bold text-white">
+                Explore My Own Dataset
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Open a standalone AnnData Zarr dataset.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setMobileExpanded((prev) => (prev === "lite" ? null : "lite"))
+              }
+              className="shrink-0 px-3.5 py-2 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer"
+            >
+              {mobileExpanded === "lite" ? "Close" : "Load Raw Dataset"}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setModalMode("lite")}
-            className="shrink-0 px-3.5 py-2 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer"
-          >
-            Load Raw Dataset
-          </button>
+          {mobileExpanded === "lite" && (
+            <InlineDatasetLoader
+              mode="lite"
+              localDatasets={localDatasets}
+              onOpenLocal={openLocalDataset}
+              onOpenRemote={openRemoteDataset}
+            />
+          )}
         </section>
 
-        <section className="bg-zinc-900/80 backdrop-blur-md border border-white/10 rounded-2xl shadow-lg p-5 flex items-center justify-between gap-4">
-          <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-pink-300">
-              Full Mode
-            </span>
-            <h2 className="text-base font-bold text-white">
-              Explore Pipeline Outputs
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Open a complete scSpatial-Kit output bundle.
-            </p>
+        <section className="bg-zinc-900/80 backdrop-blur-md border border-white/10 rounded-2xl shadow-lg p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-pink-300">
+                Full Mode
+              </span>
+              <h2 className="text-base font-bold text-white">
+                Explore Pipeline Outputs
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Open a complete scSpatial-Kit output bundle.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setMobileExpanded((prev) => (prev === "full" ? null : "full"))
+              }
+              className="shrink-0 px-3.5 py-2 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer"
+            >
+              {mobileExpanded === "full" ? "Close" : "Load Outputs"}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setModalMode("full")}
-            className="shrink-0 px-3.5 py-2 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer"
-          >
-            Load Outputs
-          </button>
+          {mobileExpanded === "full" && (
+            <InlineDatasetLoader
+              mode="full"
+              localDatasets={localDatasets}
+              onOpenLocal={openLocalDataset}
+              onOpenRemote={openRemoteDataset}
+            />
+          )}
         </section>
       </main>
-
-      {/* Clean Centered Dark Frosted-Glass Dataset Loader Modal */}
-      {modalMode && (
-        <DatasetLoaderModal
-          mode={modalMode}
-          localDatasets={localDatasets}
-          onClose={() => setModalMode(null)}
-          onOpenLocal={openLocalDataset}
-          onOpenRemote={openRemoteDataset}
-        />
-      )}
     </div>
   );
 }
