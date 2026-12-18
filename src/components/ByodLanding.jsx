@@ -2,14 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Globe,
-  HardDrive,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { ArrowLeft, Globe, HardDrive, Sparkles, X } from "lucide-react";
 import { API_BASE_URL } from "../config/config";
 import LightBeamScene from "./landing/LightBeamScene";
 import { LOGO_CAT_PATH } from "./landing/catSilhouettePath";
@@ -32,7 +25,6 @@ function DarkSpatialVisKitBrand() {
         aria-hidden="true"
         className="shrink-0"
       >
-        {/* Subtle spatial tissue slide frame echoing logo.svg */}
         <rect
           x="74"
           y="8"
@@ -43,14 +35,12 @@ function DarkSpatialVisKitBrand() {
           stroke="rgba(255, 255, 255, 0.35)"
           strokeWidth="4.5"
         />
-        {/* Spatial tissue dots inside slide frame */}
         <circle cx="98" cy="36" r="6" fill="#f472b6" />
         <circle cx="122" cy="44" r="5" fill="#fbbf24" />
         <circle cx="104" cy="64" r="6.5" fill="#ec4899" />
         <circle cx="126" cy="72" r="5.5" fill="#e2e8f0" />
         <circle cx="100" cy="92" r="5" fill="#fbbf24" />
         <circle cx="120" cy="96" r="4.5" fill="#f9a8d4" />
-        {/* Exact 1:1 logo.svg sitting cat silhouette in crisp white */}
         <g transform="translate(2, 4) scale(0.95)">
           <path d={LOGO_CAT_PATH} fill="#f4f4f5" />
         </g>
@@ -62,7 +52,7 @@ function DarkSpatialVisKitBrand() {
   );
 }
 
-// In-place expandable dataset loader (renders right inside the Lite / Full callout card — no full-screen modal)
+// In-place expandable dataset loader styled for crisp opaque white popout cards
 function InlineDatasetLoader({
   mode,
   localDatasets,
@@ -79,10 +69,10 @@ function InlineDatasetLoader({
   const activeTab = sourceTab === "local" && !hasLocal ? "remote" : sourceTab;
 
   return (
-    <div className="flex flex-col gap-3 pt-2 border-t border-white/10">
+    <div className="flex flex-col gap-3 pt-2.5 border-t border-slate-200/80 overflow-x-hidden">
       {/* Source Switcher */}
       <div
-        className="inline-flex self-start rounded-lg bg-zinc-950/75 p-0.5 border border-white/10"
+        className="inline-flex self-start rounded-lg bg-slate-100 p-0.5 border border-slate-200/80"
         role="tablist"
       >
         <button
@@ -90,10 +80,10 @@ function InlineDatasetLoader({
           role="tab"
           aria-selected={activeTab === "remote"}
           onClick={() => setSourceTab("remote")}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50 ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
             activeTab === "remote"
-              ? "bg-white/15 text-white shadow-sm"
-              : "text-zinc-400 hover:text-zinc-200"
+              ? "bg-white text-slate-900 shadow-sm"
+              : "text-slate-500 hover:text-slate-800"
           }`}
         >
           <Globe size={12} aria-hidden="true" />
@@ -110,18 +100,18 @@ function InlineDatasetLoader({
               ? `${localDatasets.length} local dataset(s) found`
               : "No local datasets detected on this device"
           }
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50 ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
             !hasLocal
-              ? "text-zinc-600 cursor-not-allowed"
+              ? "text-slate-400 cursor-not-allowed"
               : activeTab === "local"
-                ? "bg-white/15 text-white shadow-sm cursor-pointer"
-                : "text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                ? "bg-white text-slate-900 shadow-sm cursor-pointer"
+                : "text-slate-500 hover:text-slate-800 cursor-pointer"
           }`}
         >
           <HardDrive size={12} aria-hidden="true" />
           Local Device
           {hasLocal && (
-            <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-pink-500/25 text-pink-300 text-[10px] font-bold tabular-nums">
+            <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-primary-light text-primary-dark text-[10px] font-bold tabular-nums">
               {localDatasets.length}
             </span>
           )}
@@ -139,9 +129,9 @@ function InlineDatasetLoader({
           className="flex flex-col gap-2.5"
         >
           <div>
-            <label className="block text-[11px] font-semibold text-zinc-300 mb-1">
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
               Dataset Base URL{" "}
-              <span className="font-normal text-zinc-500">
+              <span className="font-normal text-slate-400">
                 (R2, S3, or HTTP folder)
               </span>
             </label>
@@ -151,12 +141,12 @@ function InlineDatasetLoader({
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://pub-xxx.r2.dev/my_dataset_bundle"
-              className="w-full px-3 py-1.5 rounded-lg border border-white/15 bg-zinc-950/75 text-white text-xs focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-500/20 placeholder-zinc-500"
+              className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50/70 text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-primary focus:ring-2 focus:ring-primary/15 placeholder-slate-400"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-zinc-300 mb-1">
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
               Display Title
             </label>
             <input
@@ -164,48 +154,45 @@ function InlineDatasetLoader({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={defaultTitle}
-              className="w-full px-3 py-1.5 rounded-lg border border-white/15 bg-zinc-950/75 text-white text-xs focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-500/20 placeholder-zinc-500"
+              className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50/70 text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-primary focus:ring-2 focus:ring-primary/15 placeholder-slate-400"
             />
           </div>
 
           <button
             type="submit"
-            className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm cursor-pointer mt-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+            className="inline-flex items-center justify-center py-2 px-3 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm cursor-pointer mt-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             {isFull ? "Launch Full Mode" : "Launch Lite Mode"}
-            <ArrowRight size={13} aria-hidden="true" />
           </button>
         </form>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-0.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto overflow-x-hidden pr-0.5">
           {localDatasets.map((ds) => (
             <button
               key={ds.id}
               type="button"
               onClick={() => onOpenLocal(ds, mode)}
-              className="group flex items-center justify-between gap-2 text-left px-3 py-2 rounded-xl border border-white/10 bg-white/[0.04] hover:border-pink-400/60 hover:bg-white/[0.08] transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+              className="group flex items-center justify-between gap-2 text-left px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/80 hover:border-primary hover:bg-primary-light/30 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             >
               <div className="min-w-0">
-                <div className="text-xs font-bold text-white truncate">
+                <div className="text-xs font-bold text-slate-900 truncate">
                   {ds.name}
                 </div>
-                <div className="text-[10px] text-zinc-400 truncate font-mono">
+                <div className="text-[10px] text-slate-500 truncate font-mono">
                   {ds.id}
                 </div>
               </div>
-              <ArrowRight
-                size={13}
-                className="text-pink-400 shrink-0 group-hover:translate-x-0.5 transition-transform"
-                aria-hidden="true"
-              />
+              <span className="text-[10px] font-bold text-primary shrink-0">
+                Open
+              </span>
             </button>
           ))}
         </div>
       )}
 
       {isFull && (
-        <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-zinc-400">
+        <div className="pt-2.5 border-t border-slate-200/80 flex items-center justify-between gap-2">
+          <span className="text-[11px] text-slate-500">
             Pre-hosted CosMx dataset
           </span>
           <button
@@ -213,7 +200,7 @@ function InlineDatasetLoader({
             onClick={() =>
               onOpenRemote(SAMPLE_URL, "full", "Sample Dataset (CosMx)")
             }
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-pink-400/40 bg-pink-500/15 hover:bg-pink-500/25 text-pink-200 hover:text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-primary/30 bg-primary-light/60 hover:bg-primary text-primary-dark hover:text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             <Sparkles size={12} aria-hidden="true" />
             Explore Sample Dataset
@@ -224,7 +211,7 @@ function InlineDatasetLoader({
   );
 }
 
-// Dark-Room Editorial Light-and-Shadow BYOD Landing Page (Dark Mode Strictly Scoped Here)
+// Dark-Room Editorial Light-and-Shadow BYOD Landing Page (Dark Room Strictly Scoped Here)
 export default function ByodLanding() {
   const [localDatasets, setLocalDatasets] = useState([]);
   const [hoveredStage, setHoveredStage] = useState(null); // "configure" | "lite" | "full" | null
@@ -378,16 +365,15 @@ export default function ByodLanding() {
           >
             <Sparkles size={12} aria-hidden="true" className="text-pink-400" />
             Try Sample Dataset
-            <ArrowRight size={12} aria-hidden="true" />
           </button>
         </div>
       </header>
 
       {/* ================================================================
-          DESKTOP (lg+): ANCHORED DARK FROSTED-GLASS IN-PLACE CALLOUTS
+          DESKTOP (lg+): BRIGHT SOLID OPAQUE WHITE IN-PLACE CALLOUT CARDS
           ================================================================ */}
       <div className="hidden lg:block fixed inset-0 z-30 pointer-events-none">
-        {/* Stage 1 Callout — Cleanly anchored above-right of the White Flashlight */}
+        {/* Stage 1 Callout — Cleanly anchored above the White Flashlight */}
         <div
           onMouseEnter={() => enterStage("configure")}
           onMouseLeave={leaveStage}
@@ -410,26 +396,26 @@ export default function ByodLanding() {
         >
           <section
             role="dialog"
-            aria-label="Configure scSpatial-Kit"
-            className="relative w-[295px] max-w-[calc(100vw-32px)] bg-zinc-900/90 backdrop-blur-xl border border-white/15 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.55)] p-4 flex flex-col gap-3 text-white"
+            aria-label="Configure Pipeline"
+            className="relative w-[295px] max-w-[calc(100vw-32px)] bg-white text-slate-900 border border-slate-200/90 rounded-2xl shadow-2xl p-4 flex flex-col gap-3"
           >
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start justify-between gap-2 overflow-x-hidden">
               <div className="flex items-center gap-2.5 min-w-0">
                 <img
                   src="/scspatialkit_icon.png"
                   alt="scSpatial-Kit"
-                  className="h-9 w-9 rounded-full bg-white p-0.5 ring-2 ring-white/90 shadow-sm object-contain shrink-0"
+                  className="h-9 w-9 rounded-full bg-white p-0.5 ring-2 ring-white border border-slate-200 shadow-sm object-contain shrink-0"
                 />
                 <div className="min-w-0">
-                  <h2 className="text-sm font-bold text-white leading-snug">
-                    Configure scSpatial-Kit
+                  <h2 className="text-sm font-bold text-slate-900 leading-snug">
+                    Configure Pipeline
                   </h2>
-                  <p className="text-[11px] text-zinc-300 mt-0.5 leading-snug">
-                    Build a ready-to-run{" "}
-                    <span className="font-mono text-[10px] text-pink-300">
+                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                    Set up &amp; run analysis with a visual{" "}
+                    <span className="font-mono text-[10px] text-primary-dark">
                       .toml
                     </span>{" "}
-                    config visually.
+                    builder.
                   </p>
                 </div>
               </div>
@@ -438,7 +424,7 @@ export default function ByodLanding() {
                   type="button"
                   onClick={dismissCallout}
                   aria-label="Close"
-                  className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
                   <X size={13} />
                 </button>
@@ -446,20 +432,19 @@ export default function ByodLanding() {
             </div>
             <Link
               href="/configure"
-              className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+              className="inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             >
               Open Pipeline Configurator
-              <ArrowRight size={13} aria-hidden="true" />
             </Link>
-            {/* Subtle directional caret pointing down-left toward the white flashlight */}
+            {/* Solid white directional caret pointing down-left toward the white flashlight */}
             <span
               aria-hidden="true"
-              className="absolute left-16 -bottom-1.5 w-3 h-3 rotate-45 bg-zinc-900/90 border-r border-b border-white/15"
+              className="absolute left-16 -bottom-1.5 w-3 h-3 rotate-45 bg-white border-r border-b border-slate-200/90"
             />
           </section>
         </div>
 
-        {/* Stage 2 Callout — Directly above the Small Black Cat (expands in-place!) */}
+        {/* Stage 2 Callout — Directly above the Small Mascot Cat (expands in-place!) */}
         <div
           onMouseEnter={() => enterStage("lite")}
           onMouseLeave={leaveStage}
@@ -482,33 +467,35 @@ export default function ByodLanding() {
         >
           <section
             role="dialog"
-            aria-label="Explore My Own Dataset (Lite Mode)"
-            className={`relative max-w-[calc(100vw-32px)] bg-zinc-900/90 backdrop-blur-xl border border-white/15 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.58)] p-4 flex flex-col gap-2.5 text-white ${
+            aria-label="Explore Dataset (Lite Mode)"
+            className={`relative max-w-[calc(100vw-32px)] bg-white text-slate-900 border border-slate-200/90 rounded-2xl shadow-2xl p-4 flex flex-col gap-2.5 ${
               isLiteExpanded ? "w-[410px]" : "w-[295px]"
             }`}
             style={{ transition: "width 320ms cubic-bezier(0.22, 1, 0.36, 1)" }}
           >
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start justify-between gap-2 overflow-x-hidden">
               <div className="flex items-start gap-2 min-w-0">
                 {isLiteExpanded && (
                   <button
                     type="button"
                     onClick={() => setExpandedStage(null)}
                     aria-label="Back to summary"
-                    className="mt-0.5 p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+                    className="mt-0.5 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                   >
                     <ArrowLeft size={14} />
                   </button>
                 )}
                 <div>
-                  <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-pink-300">
-                    Lite Mode
-                  </span>
-                  <h2 className="text-sm font-bold text-white leading-snug">
-                    Explore My Own Dataset
-                  </h2>
-                  <p className="text-[11px] text-zinc-300 mt-0.5 leading-snug">
-                    Open a standalone AnnData Zarr dataset.
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-sm font-bold text-slate-900 leading-snug">
+                      Explore Dataset
+                    </h2>
+                    <span className="inline-block px-1.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[9px] font-bold uppercase tracking-wider text-slate-600">
+                      LITE
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                    Inspect raw data without running a pipeline.
                   </p>
                 </div>
               </div>
@@ -517,7 +504,7 @@ export default function ByodLanding() {
                   type="button"
                   onClick={dismissCallout}
                   aria-label="Close"
-                  className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
                   <X size={13} />
                 </button>
@@ -535,17 +522,16 @@ export default function ByodLanding() {
               <button
                 type="button"
                 onClick={() => expandStageInPlace("lite")}
-                className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+                className="inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 Load Raw Dataset
-                <ArrowRight size={13} aria-hidden="true" />
               </button>
             )}
 
-            {/* Subtle directional caret pointing down toward the small black cat */}
+            {/* Solid white directional caret pointing down toward the small cat */}
             <span
               aria-hidden="true"
-              className="absolute left-1/2 -translate-x-1/2 -bottom-1.5 w-3 h-3 rotate-45 bg-zinc-900/90 border-r border-b border-white/15"
+              className="absolute left-1/2 -translate-x-1/2 -bottom-1.5 w-3 h-3 rotate-45 bg-white border-r border-b border-slate-200/90"
             />
           </section>
         </div>
@@ -556,7 +542,7 @@ export default function ByodLanding() {
           onMouseLeave={leaveStage}
           onClick={(e) => e.stopPropagation()}
           aria-hidden={activeStage !== "full"}
-          className={`absolute left-[48.5%] top-[27%] pr-5 ${
+          className={`absolute left-[44.5%] top-[26%] pr-5 ${
             activeStage === "full"
               ? "pointer-events-auto"
               : "pointer-events-none"
@@ -573,33 +559,35 @@ export default function ByodLanding() {
         >
           <section
             role="dialog"
-            aria-label="Explore Pipeline Outputs (Full Mode)"
-            className={`relative max-w-[calc(100vw-32px)] bg-zinc-900/90 backdrop-blur-xl border border-white/15 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.58)] p-4 flex flex-col gap-2.5 text-white ${
+            aria-label="Explore Analysis (Full Mode)"
+            className={`relative max-w-[calc(100vw-32px)] bg-white text-slate-900 border border-slate-200/90 rounded-2xl shadow-2xl p-4 flex flex-col gap-2.5 ${
               isFullExpanded ? "w-[415px]" : "w-[295px]"
             }`}
             style={{ transition: "width 320ms cubic-bezier(0.22, 1, 0.36, 1)" }}
           >
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start justify-between gap-2 overflow-x-hidden">
               <div className="flex items-start gap-2 min-w-0">
                 {isFullExpanded && (
                   <button
                     type="button"
                     onClick={() => setExpandedStage(null)}
                     aria-label="Back to summary"
-                    className="mt-0.5 p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+                    className="mt-0.5 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                   >
                     <ArrowLeft size={14} />
                   </button>
                 )}
                 <div>
-                  <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-pink-300">
-                    Full Mode
-                  </span>
-                  <h2 className="text-sm font-bold text-white leading-snug">
-                    Explore Pipeline Outputs
-                  </h2>
-                  <p className="text-[11px] text-zinc-300 mt-0.5 leading-snug">
-                    Open a complete scSpatial-Kit output bundle.
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-sm font-bold text-slate-900 leading-snug">
+                      Explore Analysis
+                    </h2>
+                    <span className="inline-block px-1.5 py-0.5 rounded-full bg-primary-light text-[9px] font-extrabold uppercase tracking-wider text-primary-dark">
+                      FULL
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                    Interactive visualization of pipeline outputs.
                   </p>
                 </div>
               </div>
@@ -608,7 +596,7 @@ export default function ByodLanding() {
                   type="button"
                   onClick={dismissCallout}
                   aria-label="Close"
-                  className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
                   <X size={13} />
                 </button>
@@ -626,24 +614,23 @@ export default function ByodLanding() {
               <button
                 type="button"
                 onClick={() => expandStageInPlace("full")}
-                className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+                className="inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 Load Pipeline Outputs
-                <ArrowRight size={13} aria-hidden="true" />
               </button>
             )}
 
-            {/* Subtle directional caret pointing right toward the shadow cat & label */}
+            {/* Solid white directional caret pointing right toward Explore Analysis */}
             <span
               aria-hidden="true"
-              className="absolute -right-1.5 top-10 w-3 h-3 rotate-45 bg-zinc-900/90 border-r border-t border-white/15"
+              className="absolute -right-1.5 top-10 w-3 h-3 rotate-45 bg-white border-r border-t border-slate-200/90"
             />
           </section>
         </div>
       </div>
 
       {/* ================================================================
-          MOBILE / TABLET (< lg): SLEEK DARK-MODE VERTICAL STACK (IN-PLACE EXPAND)
+          MOBILE / TABLET (< lg): CRISP SOLID WHITE CARDS OVER DARK ROOM
           ================================================================ */}
       <main className="lg:hidden relative z-10 flex-1 flex flex-col gap-4 mt-6 px-6 pb-8 w-full max-w-xl mx-auto">
         <div
@@ -651,46 +638,43 @@ export default function ByodLanding() {
           className="pointer-events-none fixed -top-24 -right-24 w-72 h-72 rounded-full bg-pink-600/20 blur-3xl -z-10"
         />
 
-        <section className="bg-zinc-900/80 backdrop-blur-md border border-white/10 rounded-2xl shadow-lg p-5 flex flex-col gap-3.5">
+        <section className="bg-white text-slate-900 border border-slate-200/90 rounded-2xl shadow-xl p-5 flex flex-col gap-3.5">
           <div className="flex items-center gap-3">
             <img
               src="/scspatialkit_icon.png"
               alt="scSpatial-Kit"
-              className="h-11 w-11 rounded-full bg-white p-0.5 ring-2 ring-white/90 shadow-sm object-contain shrink-0"
+              className="h-11 w-11 rounded-full bg-white p-0.5 ring-2 ring-white border border-slate-200 shadow-sm object-contain shrink-0"
             />
             <div>
-              <h2 className="text-base font-bold text-white">
-                Configure scSpatial-Kit
+              <h2 className="text-base font-bold text-slate-900">
+                Configure Pipeline
               </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Build a ready-to-run{" "}
-                <span className="font-mono text-[11px] text-pink-300">
-                  .toml
-                </span>{" "}
-                config visually.
+              <p className="text-xs text-slate-500 mt-0.5">
+                Set up &amp; run analysis visually.
               </p>
             </div>
           </div>
           <Link
             href="/configure"
-            className="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm"
+            className="inline-flex items-center justify-center w-full py-2.5 px-4 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm"
           >
             Open Pipeline Configurator
-            <ArrowRight size={14} aria-hidden="true" />
           </Link>
         </section>
 
-        <section className="bg-zinc-900/80 backdrop-blur-md border border-white/10 rounded-2xl shadow-lg p-5 flex flex-col gap-3">
+        <section className="bg-white text-slate-900 border border-slate-200/90 rounded-2xl shadow-xl p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-pink-300">
-                Lite Mode
-              </span>
-              <h2 className="text-base font-bold text-white">
-                Explore My Own Dataset
-              </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Open a standalone AnnData Zarr dataset.
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-base font-bold text-slate-900">
+                  Explore Dataset
+                </h2>
+                <span className="px-1.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[9px] font-bold uppercase tracking-wider text-slate-600">
+                  LITE
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Inspect raw data without running a pipeline.
               </p>
             </div>
             <button
@@ -700,7 +684,7 @@ export default function ByodLanding() {
               }
               className="shrink-0 px-3.5 py-2 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer"
             >
-              {mobileExpanded === "lite" ? "Close" : "Load Raw Dataset"}
+              {mobileExpanded === "lite" ? "Close" : "Load Dataset"}
             </button>
           </div>
           {mobileExpanded === "lite" && (
@@ -713,17 +697,19 @@ export default function ByodLanding() {
           )}
         </section>
 
-        <section className="bg-zinc-900/80 backdrop-blur-md border border-white/10 rounded-2xl shadow-lg p-5 flex flex-col gap-3">
+        <section className="bg-white text-slate-900 border border-slate-200/90 rounded-2xl shadow-xl p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-pink-300">
-                Full Mode
-              </span>
-              <h2 className="text-base font-bold text-white">
-                Explore Pipeline Outputs
-              </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Open a complete scSpatial-Kit output bundle.
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-base font-bold text-slate-900">
+                  Explore Analysis
+                </h2>
+                <span className="px-1.5 py-0.5 rounded-full bg-primary-light text-[9px] font-extrabold uppercase tracking-wider text-primary-dark">
+                  FULL
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Interactive visualization of pipeline outputs.
               </p>
             </div>
             <button
