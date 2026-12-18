@@ -10,8 +10,7 @@ import { LOGO_CAT_PATH } from "./landing/catSilhouettePath";
 const SAMPLE_URL =
   "https://pub-e25e16386a87449cbfc5fb4e20e977f0.r2.dev/data_pCosMx_new";
 
-const CALLOUT_TRANSITION =
-  "transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease, width 320ms cubic-bezier(0.22, 1, 0.36, 1)";
+const MORPH_TRANSITION = "all 280ms cubic-bezier(0.22, 1, 0.36, 1)";
 
 // Native dark-mode Spatial-VisKit brand lockup using the exact 1:1 logo.svg cat silhouette
 function DarkSpatialVisKitBrand() {
@@ -52,7 +51,7 @@ function DarkSpatialVisKitBrand() {
   );
 }
 
-// In-place expandable dataset loader styled for crisp opaque white popout cards
+// In-place expandable dataset loader styled for solid opaque #18191f dark cards (zero scrollbars)
 function InlineDatasetLoader({
   mode,
   localDatasets,
@@ -69,10 +68,10 @@ function InlineDatasetLoader({
   const activeTab = sourceTab === "local" && !hasLocal ? "remote" : sourceTab;
 
   return (
-    <div className="flex flex-col gap-3 pt-2.5 border-t border-slate-200/80 overflow-x-hidden">
+    <div className="flex flex-col gap-3 pt-3 mt-1 border-t border-white/10 overflow-x-hidden">
       {/* Source Switcher */}
       <div
-        className="inline-flex self-start rounded-lg bg-slate-100 p-0.5 border border-slate-200/80"
+        className="inline-flex self-start rounded-lg bg-[#101116] p-0.5 border border-white/10"
         role="tablist"
       >
         <button
@@ -80,10 +79,10 @@ function InlineDatasetLoader({
           role="tab"
           aria-selected={activeTab === "remote"}
           onClick={() => setSourceTab("remote")}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50 ${
             activeTab === "remote"
-              ? "bg-white text-slate-900 shadow-sm"
-              : "text-slate-500 hover:text-slate-800"
+              ? "bg-white/15 text-white shadow-sm"
+              : "text-zinc-400 hover:text-zinc-200"
           }`}
         >
           <Globe size={12} aria-hidden="true" />
@@ -100,18 +99,18 @@ function InlineDatasetLoader({
               ? `${localDatasets.length} local dataset(s) found`
               : "No local datasets detected on this device"
           }
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50 ${
             !hasLocal
-              ? "text-slate-400 cursor-not-allowed"
+              ? "text-zinc-600 cursor-not-allowed"
               : activeTab === "local"
-                ? "bg-white text-slate-900 shadow-sm cursor-pointer"
-                : "text-slate-500 hover:text-slate-800 cursor-pointer"
+                ? "bg-white/15 text-white shadow-sm cursor-pointer"
+                : "text-zinc-400 hover:text-zinc-200 cursor-pointer"
           }`}
         >
           <HardDrive size={12} aria-hidden="true" />
           Local Device
           {hasLocal && (
-            <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-primary-light text-primary-dark text-[10px] font-bold tabular-nums">
+            <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-pink-500/25 text-pink-300 text-[10px] font-bold tabular-nums">
               {localDatasets.length}
             </span>
           )}
@@ -129,9 +128,9 @@ function InlineDatasetLoader({
           className="flex flex-col gap-2.5"
         >
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+            <label className="block text-[11px] font-semibold text-zinc-300 mb-1">
               Dataset Base URL{" "}
-              <span className="font-normal text-slate-400">
+              <span className="font-normal text-zinc-500">
                 (R2, S3, or HTTP folder)
               </span>
             </label>
@@ -141,12 +140,12 @@ function InlineDatasetLoader({
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://pub-xxx.r2.dev/my_dataset_bundle"
-              className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50/70 text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-primary focus:ring-2 focus:ring-primary/15 placeholder-slate-400"
+              className="w-full px-3 py-1.5 rounded-lg border border-white/15 bg-[#101116] text-white text-xs focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-500/20 placeholder-zinc-500"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+            <label className="block text-[11px] font-semibold text-zinc-300 mb-1">
               Display Title
             </label>
             <input
@@ -154,35 +153,35 @@ function InlineDatasetLoader({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={defaultTitle}
-              className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50/70 text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-primary focus:ring-2 focus:ring-primary/15 placeholder-slate-400"
+              className="w-full px-3 py-1.5 rounded-lg border border-white/15 bg-[#101116] text-white text-xs focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-500/20 placeholder-zinc-500"
             />
           </div>
 
           <button
             type="submit"
-            className="inline-flex items-center justify-center py-2 px-3 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm cursor-pointer mt-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            className="inline-flex items-center justify-center py-2 px-3 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm cursor-pointer mt-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
           >
             {isFull ? "Launch Full Mode" : "Launch Lite Mode"}
           </button>
         </form>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto overflow-x-hidden pr-0.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto overflow-x-hidden pr-0.5">
           {localDatasets.map((ds) => (
             <button
               key={ds.id}
               type="button"
               onClick={() => onOpenLocal(ds, mode)}
-              className="group flex items-center justify-between gap-2 text-left px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/80 hover:border-primary hover:bg-primary-light/30 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="group flex items-center justify-between gap-2 text-left px-3 py-2 rounded-xl border border-white/10 bg-[#111218] hover:border-pink-400/60 hover:bg-white/[0.06] transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
             >
               <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-900 truncate">
+                <div className="text-xs font-bold text-white truncate">
                   {ds.name}
                 </div>
-                <div className="text-[10px] text-slate-500 truncate font-mono">
+                <div className="text-[10px] text-zinc-400 truncate font-mono">
                   {ds.id}
                 </div>
               </div>
-              <span className="text-[10px] font-bold text-primary shrink-0">
+              <span className="text-[10px] font-bold text-pink-400 shrink-0">
                 Open
               </span>
             </button>
@@ -191,8 +190,8 @@ function InlineDatasetLoader({
       )}
 
       {isFull && (
-        <div className="pt-2.5 border-t border-slate-200/80 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-500">
+        <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-2">
+          <span className="text-[11px] text-zinc-400">
             Pre-hosted CosMx dataset
           </span>
           <button
@@ -200,7 +199,7 @@ function InlineDatasetLoader({
             onClick={() =>
               onOpenRemote(SAMPLE_URL, "full", "Sample Dataset (CosMx)")
             }
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-primary/30 bg-primary-light/60 hover:bg-primary text-primary-dark hover:text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-pink-400/40 bg-pink-500/15 hover:bg-pink-500/25 text-pink-200 hover:text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
           >
             <Sparkles size={12} aria-hidden="true" />
             Explore Sample Dataset
@@ -281,7 +280,7 @@ export default function ByodLanding() {
 
   useEffect(() => () => cancelCloseTimer(), [cancelCloseTimer]);
 
-  // Dismiss active/expanded callout on Escape
+  // Dismiss active/expanded card on Escape
   useEffect(() => {
     if (!activeStage) return undefined;
     const onKeyDown = (e) => {
@@ -325,8 +324,11 @@ export default function ByodLanding() {
     );
   };
 
-  const isLiteExpanded = expandedStage === "lite" && activeStage === "lite";
-  const isFullExpanded = expandedStage === "full" && activeStage === "full";
+  const isConfigureActive = activeStage === "configure";
+  const isLiteActive = activeStage === "lite";
+  const isFullActive = activeStage === "full";
+  const isLiteExpanded = expandedStage === "lite" && isLiteActive;
+  const isFullExpanded = expandedStage === "full" && isFullActive;
 
   return (
     <div
@@ -370,267 +372,327 @@ export default function ByodLanding() {
       </header>
 
       {/* ================================================================
-          DESKTOP (lg+): BRIGHT SOLID OPAQUE WHITE IN-PLACE CALLOUT CARDS
+          DESKTOP (lg+): SINGLE-SOURCE-OF-TRUTH IN-PLACE MORPHING LABELS
+          Resting = crisp floating label; Hover = morphs into opaque #18191f card
+          + unfolds CTA; Click = expands in-place for dataset loader (zero bubbles!)
           ================================================================ */}
       <div className="hidden lg:block fixed inset-0 z-30 pointer-events-none">
-        {/* Stage 1 Callout — Cleanly anchored above the White Flashlight */}
-        <div
+        {/* Stage 1 — Bottom-Left (Configure Pipeline): expands upward cleanly */}
+        <section
+          role="region"
+          aria-label="Configure Pipeline"
           onMouseEnter={() => enterStage("configure")}
           onMouseLeave={leaveStage}
-          onClick={(e) => e.stopPropagation()}
-          aria-hidden={activeStage !== "configure"}
-          className={`absolute left-[6%] bottom-[27%] pb-5 ${
-            activeStage === "configure"
-              ? "pointer-events-auto"
-              : "pointer-events-none"
-          }`}
-          style={{
-            transformOrigin: "24% 100%",
-            opacity: activeStage === "configure" ? 1 : 0,
-            transform:
-              activeStage === "configure"
-                ? "translateY(0) scale(1)"
-                : "translateY(8px) scale(0.95)",
-            transition: CALLOUT_TRANSITION,
+          onClick={(e) => {
+            e.stopPropagation();
+            pinStage("configure");
           }}
+          className={`pointer-events-auto absolute left-[4.5%] bottom-[6%] rounded-2xl border overflow-x-hidden cursor-pointer ${
+            isConfigureActive
+              ? "w-[275px] bg-[#18191f] border-pink-400/40 shadow-[0_20px_50px_rgba(0,0,0,0.65)] p-4"
+              : "w-[235px] bg-transparent border-transparent shadow-none p-2"
+          }`}
+          style={{ transition: MORPH_TRANSITION }}
         >
-          <section
-            role="dialog"
-            aria-label="Configure Pipeline"
-            className="relative w-[295px] max-w-[calc(100vw-32px)] bg-white text-slate-900 border border-slate-200/90 rounded-2xl shadow-2xl p-4 flex flex-col gap-3"
-          >
-            <div className="flex items-start justify-between gap-2 overflow-x-hidden">
-              <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {isConfigureActive && (
                 <img
                   src="/scspatialkit_icon.png"
                   alt="scSpatial-Kit"
-                  className="h-9 w-9 rounded-full bg-white p-0.5 ring-2 ring-white border border-slate-200 shadow-sm object-contain shrink-0"
+                  className="h-8 w-8 rounded-full bg-white p-0.5 ring-2 ring-white/90 shadow-sm object-contain shrink-0"
                 />
-                <div className="min-w-0">
-                  <h2 className="text-sm font-bold text-slate-900 leading-snug">
-                    Configure Pipeline
-                  </h2>
-                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                    Set up &amp; run analysis with a visual{" "}
-                    <span className="font-mono text-[10px] text-primary-dark">
-                      .toml
-                    </span>{" "}
-                    builder.
-                  </p>
-                </div>
-              </div>
-              {pinnedStage === "configure" && (
-                <button
-                  type="button"
-                  onClick={dismissCallout}
-                  aria-label="Close"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                >
-                  <X size={13} />
-                </button>
               )}
+              <div className="min-w-0">
+                <h2
+                  className={`text-base font-bold leading-snug tracking-tight transition-colors ${
+                    isConfigureActive ? "text-pink-300" : "text-white"
+                  }`}
+                >
+                  Configure Pipeline
+                </h2>
+                <p className="text-[11.5px] text-zinc-400 mt-0.5 leading-snug">
+                  Set up &amp; run analysis
+                </p>
+              </div>
             </div>
-            <Link
-              href="/configure"
-              className="inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-            >
-              Open Pipeline Configurator
-            </Link>
-            {/* Solid white directional caret pointing down-left toward the white flashlight */}
-            <span
-              aria-hidden="true"
-              className="absolute left-16 -bottom-1.5 w-3 h-3 rotate-45 bg-white border-r border-b border-slate-200/90"
-            />
-          </section>
-        </div>
+            {pinnedStage === "configure" && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  dismissCallout();
+                }}
+                aria-label="Close"
+                className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
 
-        {/* Stage 2 Callout — Directly above the Small Mascot Cat (expands in-place!) */}
-        <div
+          {/* Smoothly unfolded CTA button */}
+          <div
+            className="grid"
+            style={{
+              gridTemplateRows: isConfigureActive ? "1fr" : "0fr",
+              opacity: isConfigureActive ? 1 : 0,
+              marginTop: isConfigureActive ? "12px" : "0px",
+              transition: MORPH_TRANSITION,
+            }}
+          >
+            <div className="overflow-hidden">
+              <Link
+                href="/configure"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-dark transition-colors shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+              >
+                Open Pipeline Configurator
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        {/* Stage 2 — Middle Floor (Explore Dataset LITE): expands upward cleanly */}
+        <section
+          role="region"
+          aria-label="Explore Dataset (Lite Mode)"
           onMouseEnter={() => enterStage("lite")}
           onMouseLeave={leaveStage}
-          onClick={(e) => e.stopPropagation()}
-          aria-hidden={activeStage !== "lite"}
-          className={`absolute left-[31.5%] bottom-[47%] pb-5 ${
-            activeStage === "lite"
-              ? "pointer-events-auto"
-              : "pointer-events-none"
-          }`}
-          style={{
-            transformOrigin: "50% 100%",
-            opacity: activeStage === "lite" ? 1 : 0,
-            transform:
-              activeStage === "lite"
-                ? "translateX(-50%) translateY(0) scale(1)"
-                : "translateX(-50%) translateY(8px) scale(0.95)",
-            transition: CALLOUT_TRANSITION,
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!isLiteExpanded) pinStage("lite");
           }}
+          className={`pointer-events-auto absolute left-[31.5%] -translate-x-1/2 bottom-[11%] max-w-[calc(100vw-32px)] rounded-2xl border overflow-x-hidden ${
+            isLiteExpanded
+              ? "w-[410px] bg-[#18191f] border-pink-400/40 shadow-[0_24px_60px_rgba(0,0,0,0.72)] p-4 cursor-default"
+              : isLiteActive
+                ? "w-[285px] bg-[#18191f] border-pink-400/35 shadow-[0_20px_50px_rgba(0,0,0,0.65)] p-4 cursor-pointer"
+                : "w-[270px] bg-transparent border-transparent shadow-none p-2 cursor-pointer text-center"
+          }`}
+          style={{ transition: MORPH_TRANSITION }}
         >
-          <section
-            role="dialog"
-            aria-label="Explore Dataset (Lite Mode)"
-            className={`relative max-w-[calc(100vw-32px)] bg-white text-slate-900 border border-slate-200/90 rounded-2xl shadow-2xl p-4 flex flex-col gap-2.5 ${
-              isLiteExpanded ? "w-[410px]" : "w-[295px]"
+          <div
+            className={`flex items-start gap-2 ${
+              isLiteActive ? "justify-between" : "justify-center"
             }`}
-            style={{ transition: "width 320ms cubic-bezier(0.22, 1, 0.36, 1)" }}
           >
-            <div className="flex items-start justify-between gap-2 overflow-x-hidden">
-              <div className="flex items-start gap-2 min-w-0">
-                {isLiteExpanded && (
-                  <button
-                    type="button"
-                    onClick={() => setExpandedStage(null)}
-                    aria-label="Back to summary"
-                    className="mt-0.5 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                  >
-                    <ArrowLeft size={14} />
-                  </button>
-                )}
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <h2 className="text-sm font-bold text-slate-900 leading-snug">
-                      Explore Dataset
-                    </h2>
-                    <span className="inline-block px-1.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[9px] font-bold uppercase tracking-wider text-slate-600">
-                      LITE
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                    Inspect raw data without running a pipeline.
-                  </p>
-                </div>
-              </div>
-              {pinnedStage === "lite" && (
+            <div className="flex items-start gap-2 min-w-0">
+              {isLiteExpanded && (
                 <button
                   type="button"
-                  onClick={dismissCallout}
-                  aria-label="Close"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpandedStage(null);
+                  }}
+                  aria-label="Back to summary"
+                  className="mt-0.5 p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
                 >
-                  <X size={13} />
+                  <ArrowLeft size={14} />
+                </button>
+              )}
+              <div className={isLiteActive ? "text-left" : "text-center"}>
+                <div
+                  className={`flex items-center gap-1.5 ${
+                    isLiteActive ? "justify-start" : "justify-center"
+                  }`}
+                >
+                  <h2
+                    className={`text-[15px] font-bold leading-snug tracking-tight transition-colors ${
+                      isLiteActive ? "text-pink-300" : "text-white"
+                    }`}
+                  >
+                    Explore Dataset
+                  </h2>
+                  <span
+                    className={`inline-block px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border transition-colors ${
+                      isLiteActive
+                        ? "bg-pink-500/20 border-pink-400/40 text-pink-200"
+                        : "bg-white/10 border-white/20 text-zinc-200"
+                    }`}
+                  >
+                    LITE
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
+                  Inspect raw data without running a pipeline
+                </p>
+              </div>
+            </div>
+            {pinnedStage === "lite" && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  dismissCallout();
+                }}
+                aria-label="Close"
+                className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          {/* Smoothly unfolded CTA button or expanded in-place dataset loader */}
+          <div
+            className="grid"
+            style={{
+              gridTemplateRows: isLiteActive ? "1fr" : "0fr",
+              opacity: isLiteActive ? 1 : 0,
+              marginTop: isLiteActive ? "12px" : "0px",
+              transition: MORPH_TRANSITION,
+            }}
+          >
+            <div className="overflow-hidden">
+              {isLiteExpanded ? (
+                <InlineDatasetLoader
+                  mode="lite"
+                  localDatasets={localDatasets}
+                  onOpenLocal={openLocalDataset}
+                  onOpenRemote={openRemoteDataset}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    expandStageInPlace("lite");
+                  }}
+                  className="inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+                >
+                  Load Raw Dataset
                 </button>
               )}
             </div>
+          </div>
+        </section>
 
-            {isLiteExpanded ? (
-              <InlineDatasetLoader
-                mode="lite"
-                localDatasets={localDatasets}
-                onOpenLocal={openLocalDataset}
-                onOpenRemote={openRemoteDataset}
-              />
-            ) : (
-              <button
-                type="button"
-                onClick={() => expandStageInPlace("lite")}
-                className="inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-              >
-                Load Raw Dataset
-              </button>
-            )}
-
-            {/* Solid white directional caret pointing down toward the small cat */}
-            <span
-              aria-hidden="true"
-              className="absolute left-1/2 -translate-x-1/2 -bottom-1.5 w-3 h-3 rotate-45 bg-white border-r border-b border-slate-200/90"
-            />
-          </section>
-        </div>
-
-        {/* Stage 3 Callout — Anchored cleanly beside the Shadow Cat & label (expands in-place!) */}
-        <div
+        {/* Stage 3 — Right Wall (Explore Analysis FULL): largest & boldest emphasis */}
+        <section
+          role="region"
+          aria-label="Explore Analysis (Full Mode)"
           onMouseEnter={() => enterStage("full")}
           onMouseLeave={leaveStage}
-          onClick={(e) => e.stopPropagation()}
-          aria-hidden={activeStage !== "full"}
-          className={`absolute left-[44.5%] top-[26%] pr-5 ${
-            activeStage === "full"
-              ? "pointer-events-auto"
-              : "pointer-events-none"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!isFullExpanded) pinStage("full");
+          }}
+          className={`pointer-events-auto absolute left-[41.5%] top-[28%] max-w-[calc(100vw-32px)] rounded-2xl border overflow-x-hidden ${
+            isFullExpanded
+              ? "w-[415px] bg-[#18191f] border-pink-400/45 shadow-[0_24px_60px_rgba(0,0,0,0.72)] p-4 cursor-default"
+              : isFullActive
+                ? "w-[310px] bg-[#18191f] border-pink-400/40 shadow-[0_20px_50px_rgba(0,0,0,0.65)] p-4 cursor-pointer"
+                : "w-[300px] bg-transparent border-transparent shadow-none p-2 cursor-pointer"
           }`}
           style={{
-            transformOrigin: "100% 35%",
-            opacity: activeStage === "full" ? 1 : 0,
-            transform:
-              activeStage === "full"
-                ? "translateX(-100%) translateY(0) scale(1)"
-                : "translateX(-96%) translateY(4px) scale(0.95)",
-            transition: CALLOUT_TRANSITION,
+            transition: MORPH_TRANSITION,
+            opacity: isLiteActive ? 0.3 : 1,
           }}
         >
-          <section
-            role="dialog"
-            aria-label="Explore Analysis (Full Mode)"
-            className={`relative max-w-[calc(100vw-32px)] bg-white text-slate-900 border border-slate-200/90 rounded-2xl shadow-2xl p-4 flex flex-col gap-2.5 ${
-              isFullExpanded ? "w-[415px]" : "w-[295px]"
-            }`}
-            style={{ transition: "width 320ms cubic-bezier(0.22, 1, 0.36, 1)" }}
-          >
-            <div className="flex items-start justify-between gap-2 overflow-x-hidden">
-              <div className="flex items-start gap-2 min-w-0">
-                {isFullExpanded && (
-                  <button
-                    type="button"
-                    onClick={() => setExpandedStage(null)}
-                    aria-label="Back to summary"
-                    className="mt-0.5 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                  >
-                    <ArrowLeft size={14} />
-                  </button>
-                )}
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <h2 className="text-sm font-bold text-slate-900 leading-snug">
-                      Explore Analysis
-                    </h2>
-                    <span className="inline-block px-1.5 py-0.5 rounded-full bg-primary-light text-[9px] font-extrabold uppercase tracking-wider text-primary-dark">
-                      FULL
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                    Interactive visualization of pipeline outputs.
-                  </p>
-                </div>
-              </div>
-              {pinnedStage === "full" && (
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2 min-w-0">
+              {isFullExpanded && (
                 <button
                   type="button"
-                  onClick={dismissCallout}
-                  aria-label="Close"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpandedStage(null);
+                  }}
+                  aria-label="Back to summary"
+                  className="mt-1 p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
                 >
-                  <X size={13} />
+                  <ArrowLeft size={14} />
+                </button>
+              )}
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2
+                    className="text-xl font-extrabold text-white leading-snug tracking-tight"
+                    style={
+                      !isFullActive
+                        ? { textShadow: "0 2px 10px rgba(59, 8, 34, 0.55)" }
+                        : undefined
+                    }
+                  >
+                    Explore Analysis
+                  </h2>
+                  <span
+                    className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider transition-colors ${
+                      isFullActive
+                        ? "bg-primary text-white"
+                        : "bg-white text-[#831843] shadow-sm"
+                    }`}
+                  >
+                    FULL
+                  </span>
+                </div>
+                <p
+                  className={`text-xs mt-1 leading-snug transition-colors ${
+                    isFullActive ? "text-zinc-300" : "text-pink-50/95"
+                  }`}
+                  style={
+                    !isFullActive
+                      ? { textShadow: "0 1px 6px rgba(59, 8, 34, 0.45)" }
+                      : undefined
+                  }
+                >
+                  Interactive visualization of pipeline outputs
+                </p>
+              </div>
+            </div>
+            {pinnedStage === "full" && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  dismissCallout();
+                }}
+                aria-label="Close"
+                className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          {/* Smoothly unfolded CTA button or expanded in-place dataset loader */}
+          <div
+            className="grid"
+            style={{
+              gridTemplateRows: isFullActive ? "1fr" : "0fr",
+              opacity: isFullActive ? 1 : 0,
+              marginTop: isFullActive ? "14px" : "0px",
+              transition: MORPH_TRANSITION,
+            }}
+          >
+            <div className="overflow-hidden">
+              {isFullExpanded ? (
+                <InlineDatasetLoader
+                  mode="full"
+                  localDatasets={localDatasets}
+                  onOpenLocal={openLocalDataset}
+                  onOpenRemote={openRemoteDataset}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    expandStageInPlace("full");
+                  }}
+                  className="inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50"
+                >
+                  Load Pipeline Outputs
                 </button>
               )}
             </div>
-
-            {isFullExpanded ? (
-              <InlineDatasetLoader
-                mode="full"
-                localDatasets={localDatasets}
-                onOpenLocal={openLocalDataset}
-                onOpenRemote={openRemoteDataset}
-              />
-            ) : (
-              <button
-                type="button"
-                onClick={() => expandStageInPlace("full")}
-                className="inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-              >
-                Load Pipeline Outputs
-              </button>
-            )}
-
-            {/* Solid white directional caret pointing right toward Explore Analysis */}
-            <span
-              aria-hidden="true"
-              className="absolute -right-1.5 top-10 w-3 h-3 rotate-45 bg-white border-r border-t border-slate-200/90"
-            />
-          </section>
-        </div>
+          </div>
+        </section>
       </div>
 
       {/* ================================================================
-          MOBILE / TABLET (< lg): CRISP SOLID WHITE CARDS OVER DARK ROOM
+          MOBILE / TABLET (< lg): OPAQUE DARK #18191f STACK (IN-PLACE EXPAND)
           ================================================================ */}
       <main className="lg:hidden relative z-10 flex-1 flex flex-col gap-4 mt-6 px-6 pb-8 w-full max-w-xl mx-auto">
         <div
@@ -638,19 +700,19 @@ export default function ByodLanding() {
           className="pointer-events-none fixed -top-24 -right-24 w-72 h-72 rounded-full bg-pink-600/20 blur-3xl -z-10"
         />
 
-        <section className="bg-white text-slate-900 border border-slate-200/90 rounded-2xl shadow-xl p-5 flex flex-col gap-3.5">
+        <section className="bg-[#18191f] text-white border border-white/10 rounded-2xl shadow-xl p-5 flex flex-col gap-3.5">
           <div className="flex items-center gap-3">
             <img
               src="/scspatialkit_icon.png"
               alt="scSpatial-Kit"
-              className="h-11 w-11 rounded-full bg-white p-0.5 ring-2 ring-white border border-slate-200 shadow-sm object-contain shrink-0"
+              className="h-10 w-10 rounded-full bg-white p-0.5 ring-2 ring-white/90 shadow-sm object-contain shrink-0"
             />
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-base font-bold text-white">
                 Configure Pipeline
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Set up &amp; run analysis visually.
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Set up &amp; run analysis
               </p>
             </div>
           </div>
@@ -662,19 +724,19 @@ export default function ByodLanding() {
           </Link>
         </section>
 
-        <section className="bg-white text-slate-900 border border-slate-200/90 rounded-2xl shadow-xl p-5 flex flex-col gap-3">
+        <section className="bg-[#18191f] text-white border border-white/10 rounded-2xl shadow-xl p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-1.5">
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-white">
                   Explore Dataset
                 </h2>
-                <span className="px-1.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[9px] font-bold uppercase tracking-wider text-slate-600">
+                <span className="px-1.5 py-0.5 rounded-full bg-white/10 border border-white/15 text-[9px] font-bold uppercase tracking-wider text-zinc-200">
                   LITE
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Inspect raw data without running a pipeline.
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Inspect raw data without running a pipeline
               </p>
             </div>
             <button
@@ -684,7 +746,7 @@ export default function ByodLanding() {
               }
               className="shrink-0 px-3.5 py-2 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer"
             >
-              {mobileExpanded === "lite" ? "Close" : "Load Dataset"}
+              {mobileExpanded === "lite" ? "Close" : "Load Raw Dataset"}
             </button>
           </div>
           {mobileExpanded === "lite" && (
@@ -697,19 +759,19 @@ export default function ByodLanding() {
           )}
         </section>
 
-        <section className="bg-white text-slate-900 border border-slate-200/90 rounded-2xl shadow-xl p-5 flex flex-col gap-3">
+        <section className="bg-[#18191f] text-white border border-white/10 rounded-2xl shadow-xl p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-1.5">
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-white">
                   Explore Analysis
                 </h2>
-                <span className="px-1.5 py-0.5 rounded-full bg-primary-light text-[9px] font-extrabold uppercase tracking-wider text-primary-dark">
+                <span className="px-2 py-0.5 rounded-full bg-primary text-[9px] font-extrabold uppercase tracking-wider text-white">
                   FULL
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Interactive visualization of pipeline outputs.
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Interactive visualization of pipeline outputs
               </p>
             </div>
             <button
@@ -719,7 +781,7 @@ export default function ByodLanding() {
               }
               className="shrink-0 px-3.5 py-2 rounded-xl bg-primary text-white hover:bg-primary-dark text-xs font-bold shadow-sm transition-colors cursor-pointer"
             >
-              {mobileExpanded === "full" ? "Close" : "Load Outputs"}
+              {mobileExpanded === "full" ? "Close" : "Load Pipeline Outputs"}
             </button>
           </div>
           {mobileExpanded === "full" && (
