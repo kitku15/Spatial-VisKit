@@ -1,12 +1,7 @@
 "use client";
 
-import dynamic from "next/dynamic";
-
-const ConditionsCausal = dynamic(
-  () => import("../../../views/ConditionsCausal"),
-  { ssr: false },
-);
+import UnifiedCellSignaling from "../../../components/ccc/UnifiedCellSignaling";
 
 export default function Page() {
-  return <ConditionsCausal />;
+  return <UnifiedCellSignaling initialTab="signalling3d" />;
 }

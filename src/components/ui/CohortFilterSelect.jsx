@@ -46,9 +46,9 @@ export default function CohortFilterSelect({ label = "Isolate Cohort" }) {
             }
             setActiveCohortId(e.target.value);
           }}
-          className={`border rounded px-2 h-8 text-xs outline-none focus:border-primary ${
+          className={`border rounded-md px-2 h-8 text-xs outline-none focus:border-borderDark ${
             activeCohortId
-              ? "border-primary bg-primary-light/50 text-primary-dark font-bold"
+              ? "border-ink bg-panel text-ink font-semibold"
               : "border-borderMain bg-panel text-textMain"
           }`}
         >
@@ -66,7 +66,7 @@ export default function CohortFilterSelect({ label = "Isolate Cohort" }) {
             </optgroup>
           )}
           {unsavedLassos.length > 0 && (
-            <optgroup label="Active Vitessce Lassos">
+            <optgroup label="Active Lasso Selections">
               {unsavedLassos.map((s) => (
                 <option key={s.id} value={`lasso::${s.id}`}>
                   [Lasso] {s.name} ({s.count.toLocaleString()} cells)
@@ -81,7 +81,7 @@ export default function CohortFilterSelect({ label = "Isolate Cohort" }) {
       </label>
 
       {activeCohortMask && (
-        <span className="inline-flex items-center gap-1 px-2 h-7 rounded bg-primary-light border border-primary/40 text-[11px] font-bold text-primary-dark">
+        <span className="inline-flex items-center gap-1 px-2 h-7 rounded-md bg-app border border-borderMain text-[11px] font-semibold text-textMain tabular-nums">
           {activeCohortMask.loading
             ? "Resolving..."
             : `${(activeCohortMask.nCells ?? 0).toLocaleString()} cells (${activeCohortMask.pctTotal ?? 0}%)`}

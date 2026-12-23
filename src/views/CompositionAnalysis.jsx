@@ -1,16 +1,19 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback } from "react";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../components/ui/PlotlyChart";
 import { themeColors, largeColorPalette } from "../config/config";
 import { resolveCategoryColor } from "../utils/colorUtils";
-import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
+import DockedToolbar from "../components/ui/DockedToolbar";
+import PanelCard from "../components/ui/PanelCard";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import ToolbarField from "../components/ui/ToolbarField";
+import ToolbarActionButton from "../components/ui/ToolbarActionButton";
+import TabLoadingScreen from "../components/ui/TabLoadingScreen";
 import CohortFilterSelect from "../components/ui/CohortFilterSelect";
 import DifferentialAbundancePanel from "../components/composition/DifferentialAbundancePanel";
 import LinkedSpatialPreview from "../components/composition/LinkedSpatialPreview";
-import { tabInfo } from "../constants/infoHelper";
 import { COMPOSITION_TOOLTIPS } from "../constants/compositionTooltips";
 import { useDataset } from "../providers/viewerContext";
 import { useCohorts } from "../providers/cohortContext";
@@ -19,9 +22,6 @@ import {
   useCompositionExtraQuery,
 } from "../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 function pickDefaultXAxis(cols) {
   for (const cand of ["DiseaseType", "Inflammation", "sample_id", "slide_id"]) {
@@ -583,19 +583,143 @@ export default function CompositionAnalysis({ customColors = {} }) {
     return Math.round(v).toLocaleString();
   };
 
+  if (loadingObs && !obsData) {
+    return (
+      <TabLoadingScreen
+        title="Loading Composition Analysis"
+        subtitle="Aggregating cell-type proportions, counts, and tissue densities…"
+      />
+    );
+  }
+
   return (
-    <div className="p-6 pb-24 flex flex-col gap-5 h-full bg-app overflow-y-auto">
-      {/* Step 1–3 Selection Panel */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded flex flex-wrap gap-x-5 gap-y-3 items-end">
+    <div className="flex flex-col h-full bg-app overflow-hidden">
+      {/* Unified Docked Chrome: Step 1-3 Selection + View/Metric/Sort Sub-Bar */}
+      <DockedToolbar
+        subRow={
+          <div className="w-full flex flex-wrap items-center justify-between gap-4 text-xs">
+            {/* View Mode Switcher */}
+            <div className="flex items-center gap-1.5">
+              <SegmentedControl
+                variant="neutral"
+                size="sm"
+                value={viewMode}
+                onChange={setViewMode}
+                ariaLabel="Composition view mode"
+                options={[
+                  { id: "stacked", label: "Stacked Bar" },
+                  { id: "heatmap", label: "Heatmap" },
+                  { id: "replicates", label: "Replicates (Box/Strip)" },
+                ]}
+              />
+              <InfoTooltip {...activeViewTooltip} />
+            </div>
+
+            {/* Metric Mode Toggle */}
+            <div className="flex items-center gap-1.5">
+              <SegmentedControl
+                size="sm"
+                value={effectiveMetric}
+                onChange={setMetricMode}
+                ariaLabel="Composition metric mode"
+                options={[
+                  { id: "proportion", label: "Proportions (%)" },
+                  { id: "counts", label: "Raw Counts" },
+                  {
+                    id: "density",
+                    label: "Cells / mm² (Occupied)",
+                    disabled: !hasArea,
+                    title: hasArea
+                      ? "Cells divided by occupied cellular area (mm²)"
+                      : "Cell area column not available for this dataset",
+                  },
+                ]}
+              />
+              <InfoTooltip {...COMPOSITION_TOOLTIPS.metric_mode} />
+            </div>
+
+            {/* Contextual Right Controls: Bar Sort OR Replicate Controls */}
+            {viewMode !== "replicates" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1.5 font-semibold text-textMuted">
+                  Sort:
+                  <select
+                    value={sortMode}
+                    onChange={(e) => setSortMode(e.target.value)}
+                    className="border border-borderMain rounded-md px-2 h-8 bg-panel text-textMain font-medium outline-none focus:border-borderDark"
+                  >
+                    <option value="alpha">Alphabetical</option>
+                    <option value="total">Total Cells (desc)</option>
+                    <option value="cluster">By Cluster Abundance</option>
+                  </select>
+                  <InfoTooltip {...COMPOSITION_TOOLTIPS.bar_sort} />
+                </label>
+
+                {sortMode === "cluster" && crossTab?.bLabels?.length > 0 && (
+                  <select
+                    value={crossTab.activeSortCluster}
+                    onChange={(e) => setSortCluster(e.target.value)}
+                    className="border border-borderMain bg-panel text-textMain rounded-md px-2 h-8 font-semibold outline-none focus:border-borderDark"
+                    aria-label="Sort by cluster"
+                  >
+                    {crossTab.bLabels.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1.5 font-semibold text-textMuted">
+                  Replicate:
+                  <select
+                    value={effectiveReplicateCol}
+                    onChange={(e) => setReplicateCol(e.target.value)}
+                    className="border border-borderMain rounded-md px-2 h-8 bg-panel text-textMain font-medium outline-none focus:border-borderDark"
+                  >
+                    {availableCols
+                      .filter((c) => c !== xaxisCol)
+                      .map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                  </select>
+                  <InfoTooltip {...COMPOSITION_TOOLTIPS.replicate_col} />
+                </label>
+
+                {crossTab?.bLabels?.length > 0 && (
+                  <label className="flex items-center gap-1.5 font-semibold text-textMuted">
+                    Cluster:
+                    <select
+                      value={replicateCluster}
+                      onChange={(e) => setReplicateCluster(e.target.value)}
+                      className="border border-borderMain rounded-md px-2 h-8 bg-panel text-textMain font-medium outline-none focus:border-borderDark"
+                    >
+                      <option value="All">All Clusters</option>
+                      {crossTab.bLabels.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+            )}
+          </div>
+        }
+      >
         {/* Filter */}
-        <div className="flex flex-wrap items-end gap-3 border-r border-borderMain pr-5">
-          <label className="text-sm font-semibold flex flex-col gap-1">
-            <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
-              Filter By (Subset)
-              <InfoTooltip {...COMPOSITION_TOOLTIPS.filter_by} />
-            </span>
+        <div className="flex flex-wrap items-end gap-3 border-r border-borderMain pr-4">
+          <ToolbarField
+            label="Filter By (Subset)"
+            tooltip={<InfoTooltip {...COMPOSITION_TOOLTIPS.filter_by} />}
+          >
             <select
-              className="border border-borderMain px-2.5 h-9 rounded outline-none w-44 bg-panel text-textMain text-sm focus:border-primary"
+              className="border border-borderMain px-2.5 h-8 rounded-md outline-none w-44 bg-panel text-textMain text-xs font-medium focus:border-borderDark"
               value={filterCol}
               onChange={(e) => setFilterCol(e.target.value)}
             >
@@ -606,15 +730,12 @@ export default function CompositionAnalysis({ customColors = {} }) {
                 </option>
               ))}
             </select>
-          </label>
+          </ToolbarField>
 
           {filterCol !== "None" && (
-            <label className="text-sm font-semibold flex flex-col gap-1">
-              <span className="text-primary-dark uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
-                Filter Value
-              </span>
+            <ToolbarField label="Filter Value">
               <select
-                className="border border-primary bg-primary-light text-primary-dark px-2.5 h-9 rounded outline-none w-44 text-sm focus:ring-1 focus:ring-primary"
+                className="border border-borderMain bg-panel text-textMain font-semibold px-2.5 h-8 rounded-md outline-none w-44 text-xs focus:border-borderDark"
                 value={effectiveFilterVal}
                 onChange={(e) => setFilterVal(e.target.value)}
               >
@@ -624,26 +745,22 @@ export default function CompositionAnalysis({ customColors = {} }) {
                   </option>
                 ))}
               </select>
-            </label>
+            </ToolbarField>
           )}
         </div>
 
         {/* Saved Cohort / Lasso Isolation */}
-        <div className="flex flex-col gap-1">
-          <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
-            Saved Cohort / ROI
-          </span>
+        <ToolbarField label="Saved Cohort / ROI">
           <CohortFilterSelect label="" />
-        </div>
+        </ToolbarField>
 
         {/* X-Axis Group */}
-        <label className="text-sm font-semibold flex flex-col gap-1">
-          <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
-            X-Axis Group
-            <InfoTooltip {...COMPOSITION_TOOLTIPS.xaxis_group} />
-          </span>
+        <ToolbarField
+          label="X-Axis Group"
+          tooltip={<InfoTooltip {...COMPOSITION_TOOLTIPS.xaxis_group} />}
+        >
           <select
-            className="border border-borderMain px-2.5 h-9 rounded outline-none w-48 bg-panel text-textMain text-sm focus:border-primary"
+            className="border border-borderMain px-2.5 h-8 rounded-md outline-none w-48 bg-panel text-textMain text-xs font-medium focus:border-borderDark"
             value={xaxisCol}
             onChange={(e) => setXaxisCol(e.target.value)}
           >
@@ -653,16 +770,15 @@ export default function CompositionAnalysis({ customColors = {} }) {
               </option>
             ))}
           </select>
-        </label>
+        </ToolbarField>
 
         {/* Breakdown / Cell Types */}
-        <label className="text-sm font-semibold flex flex-col gap-1">
-          <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
-            Breakdown / Colors
-            <InfoTooltip {...COMPOSITION_TOOLTIPS.breakdown_col} />
-          </span>
+        <ToolbarField
+          label="Breakdown / Colors"
+          tooltip={<InfoTooltip {...COMPOSITION_TOOLTIPS.breakdown_col} />}
+        >
           <select
-            className="border border-borderMain px-2.5 h-9 rounded outline-none w-52 bg-panel text-textMain text-sm focus:border-primary"
+            className="border border-borderMain px-2.5 h-8 rounded-md outline-none w-52 bg-panel text-textMain text-xs font-medium focus:border-borderDark"
             value={breakdownCol}
             onChange={(e) => {
               setBreakdownCol(e.target.value);
@@ -677,190 +793,34 @@ export default function CompositionAnalysis({ customColors = {} }) {
               </option>
             ))}
           </select>
-        </label>
+        </ToolbarField>
+      </DockedToolbar>
 
-        <div className="ml-auto flex items-center h-9">
-          <InfoModal
-            title={tabInfo.composition.title}
-            content={tabInfo.composition.content}
-          />
-        </div>
-      </div>
-
-      {/* View Mode, Metric Mode & Sorting Toolbar */}
-      <div className="bg-panel px-4 py-3 border border-borderLight shadow-sm rounded flex flex-wrap items-center justify-between gap-4 text-xs">
-        {/* View Mode Switcher */}
-        <div className="flex items-center gap-1.5">
-          <span className="font-bold uppercase tracking-wider text-textMuted mr-1">
-            View:
-          </span>
-          <div className="inline-flex rounded border border-borderMain overflow-hidden">
-            {[
-              { id: "stacked", label: "Stacked Bar" },
-              { id: "heatmap", label: "Heatmap" },
-              { id: "replicates", label: "Replicates (Box/Strip)" },
-            ].map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => setViewMode(v.id)}
-                className={`px-3 h-8 font-semibold transition-colors ${
-                  viewMode === v.id
-                    ? "bg-primary text-textInverse"
-                    : "bg-panel text-textMain hover:bg-app"
-                }`}
-              >
-                {v.label}
-              </button>
-            ))}
-          </div>
-          <InfoTooltip {...activeViewTooltip} />
-        </div>
-
-        {/* Metric Mode Toggle */}
-        <div className="flex items-center gap-1.5">
-          <span className="font-bold uppercase tracking-wider text-textMuted mr-1">
-            Metric:
-          </span>
-          <div className="inline-flex rounded border border-borderMain overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setMetricMode("proportion")}
-              className={`px-2.5 h-8 font-semibold transition-colors ${
-                effectiveMetric === "proportion"
-                  ? "bg-primary text-textInverse"
-                  : "bg-panel text-textMain hover:bg-app"
-              }`}
-            >
-              Proportions (%)
-            </button>
-            <button
-              type="button"
-              onClick={() => setMetricMode("counts")}
-              className={`px-2.5 h-8 font-semibold transition-colors ${
-                effectiveMetric === "counts"
-                  ? "bg-primary text-textInverse"
-                  : "bg-panel text-textMain hover:bg-app"
-              }`}
-            >
-              Raw Counts
-            </button>
-            <button
-              type="button"
-              disabled={!hasArea}
-              onClick={() => setMetricMode("density")}
-              title={
-                hasArea
-                  ? "Cells divided by occupied cellular area (mm²)"
-                  : "Cell area column not available for this dataset"
-              }
-              className={`px-2.5 h-8 font-semibold transition-colors ${
-                !hasArea
-                  ? "bg-app text-textMuted/50 cursor-not-allowed"
-                  : effectiveMetric === "density"
-                    ? "bg-primary text-textInverse"
-                    : "bg-panel text-textMain hover:bg-app"
-              }`}
-            >
-              Cells / mm² (Occupied)
-            </button>
-          </div>
-          <InfoTooltip {...COMPOSITION_TOOLTIPS.metric_mode} />
-        </div>
-
-        {/* Contextual Right Controls: Bar Sort OR Replicate Controls */}
-        {viewMode !== "replicates" ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 font-semibold text-textMuted">
-              Sort:
-              <select
-                value={sortMode}
-                onChange={(e) => setSortMode(e.target.value)}
-                className="border border-borderMain rounded px-2 h-8 bg-panel text-textMain font-medium outline-none focus:border-primary"
-              >
-                <option value="alpha">Alphabetical</option>
-                <option value="total">Total Cells (desc)</option>
-                <option value="cluster">By Cluster Abundance</option>
-              </select>
-              <InfoTooltip {...COMPOSITION_TOOLTIPS.bar_sort} />
-            </label>
-
-            {sortMode === "cluster" && crossTab?.bLabels?.length > 0 && (
-              <select
-                value={crossTab.activeSortCluster}
-                onChange={(e) => setSortCluster(e.target.value)}
-                className="border border-primary bg-primary-light text-primary-dark rounded px-2 h-8 font-semibold outline-none"
-                aria-label="Sort by cluster"
-              >
-                {crossTab.bLabels.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 font-semibold text-textMuted">
-              Replicate:
-              <select
-                value={effectiveReplicateCol}
-                onChange={(e) => setReplicateCol(e.target.value)}
-                className="border border-borderMain rounded px-2 h-8 bg-panel text-textMain font-medium outline-none focus:border-primary"
-              >
-                {availableCols
-                  .filter((c) => c !== xaxisCol)
-                  .map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-              </select>
-              <InfoTooltip {...COMPOSITION_TOOLTIPS.replicate_col} />
-            </label>
-
-            {crossTab?.bLabels?.length > 0 && (
-              <label className="flex items-center gap-1.5 font-semibold text-textMuted">
-                Cluster:
-                <select
-                  value={replicateCluster}
-                  onChange={(e) => setReplicateCluster(e.target.value)}
-                  className="border border-borderMain rounded px-2 h-8 bg-panel text-textMain font-medium outline-none focus:border-primary"
-                >
-                  <option value="All">All Clusters</option>
-                  {crossTab.bLabels.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Main Plot Card */}
-      <div className="bg-panel border border-borderLight shadow-sm rounded flex flex-col">
-        <div className="bg-app border-b border-borderLight px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-bold text-sm text-textMain">
-            {effectiveMetric === "proportion"
+      {/* Scrollable Dashboard Content */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-20 flex flex-col gap-4">
+      {/* Main Plot Card (Left) + Composition Summary Table (Right) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+        <PanelCard
+          className="xl:col-span-7"
+          title={`${
+            effectiveMetric === "proportion"
               ? "Proportions (%)"
               : effectiveMetric === "density"
                 ? `Cell Density (${areaUnitLabel})`
-                : "Raw Cell Counts"}{" "}
-            of <span className="text-primary">{breakdownCol}</span> across{" "}
-            <span className="text-primary">{xaxisCol}</span>
-            {filterCol !== "None" &&
-              ` (Filtered: ${filterCol} = ${effectiveFilterVal})`}
-          </h3>
-          {viewMode === "replicates" && replicatesPlot && (
-            <span className="text-xs text-textMuted">
-              {replicatesPlot.nReplicates} replicates ({effectiveReplicateCol})
-            </span>
-          )}
-        </div>
+                : "Raw Cell Counts"
+          } — ${breakdownCol} across ${xaxisCol}${
+            filterCol !== "None"
+              ? ` (${filterCol} = ${effectiveFilterVal})`
+              : ""
+          }`}
+          headerRight={
+            viewMode === "replicates" && replicatesPlot ? (
+              <span className="text-xs text-textMuted tabular-nums">
+                {replicatesPlot.nReplicates} replicates ({effectiveReplicateCol})
+              </span>
+            ) : null
+          }
+        >
 
         <div
           className="p-4 w-full"
@@ -961,35 +921,29 @@ export default function CompositionAnalysis({ customColors = {} }) {
             />
           ) : null}
         </div>
-      </div>
+      </PanelCard>
 
-      {/* Summary Table & One-Click CSV Export */}
-      {crossTab && (
-        <div className="bg-panel border border-borderLight shadow-sm rounded p-4 flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center">
-              <h3 className="font-bold text-sm text-textMain">
-                Composition Summary Table (
-                {effectiveMetric === "proportion"
-                  ? "Proportions %"
-                  : effectiveMetric === "density"
-                    ? areaUnitLabel
-                    : "Raw Counts"}
-                )
-              </h3>
-              <InfoTooltip {...COMPOSITION_TOOLTIPS.summary_table} />
-            </div>
+        {/* Summary Table & One-Click CSV Export */}
+        {crossTab && (
+          <PanelCard
+            className="xl:col-span-5"
+            title={`Composition Summary Table (${
+              effectiveMetric === "proportion"
+                ? "Proportions %"
+                : effectiveMetric === "density"
+                  ? areaUnitLabel
+                  : "Raw Counts"
+            })`}
+            tooltip={<InfoTooltip {...COMPOSITION_TOOLTIPS.summary_table} />}
+            headerRight={
+              <ToolbarActionButton size="sm" onClick={handleExportCsv}>
+                Export CSV
+              </ToolbarActionButton>
+            }
+            bodyClassName="p-3 flex-1 flex flex-col min-w-0"
+          >
 
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="px-3 py-1.5 rounded text-xs font-semibold bg-primary text-textInverse hover:bg-primary-dark transition-colors shadow-sm"
-            >
-              Export CSV
-            </button>
-          </div>
-
-          <div className="overflow-x-auto max-h-[360px] overflow-y-auto border border-borderLight rounded">
+            <div className="overflow-x-auto flex-1 max-h-[500px] overflow-y-auto border border-borderLight rounded">
             <table className="w-full text-xs text-left border-collapse">
               <thead className="sticky top-0 bg-app text-textMuted uppercase tracking-wider border-b border-borderLight z-10">
                 <tr>
@@ -1051,8 +1005,9 @@ export default function CompositionAnalysis({ customColors = {} }) {
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+          </PanelCard>
+        )}
+      </div>
 
       {/* Phase 2: Differential Abundance & Linked Spatial Preview */}
       {crossTab && (
@@ -1083,6 +1038,7 @@ export default function CompositionAnalysis({ customColors = {} }) {
           />
         </>
       )}
+      </div>
     </div>
   );
 }

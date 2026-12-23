@@ -35,3 +35,4 @@ public/unused
 .next
 out
 next-env.d.ts
+*.tsbuildinfo

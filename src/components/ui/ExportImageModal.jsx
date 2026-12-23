@@ -53,8 +53,8 @@ export default function ExportImageModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-[9999] flex items-center justify-center p-4">
-      <div className="bg-panel rounded-lg shadow-xl border border-borderMain w-full max-w-lg flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 max-h-[90vh]">
+    <div className="fixed inset-0 bg-black/50 z-[9999] flex items-center justify-center p-4 svk-fade-in">
+      <div className="bg-panel rounded-lg shadow-xl border border-borderMain w-full max-w-lg flex flex-col overflow-hidden svk-pop-in max-h-[90vh]">
         <div className="bg-app border-b border-borderLight px-4 py-3 flex justify-between items-center">
           <h2 className="font-bold text-base text-textMain">
             {enableFigureBuilder
@@ -64,7 +64,8 @@ export default function ExportImageModal({
           <button
             type="button"
             onClick={onClose}
-            className="text-textMuted hover:text-danger font-bold"
+            aria-label="Close export dialog"
+            className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-textMuted hover:text-danger hover:bg-danger-light font-bold cursor-pointer"
           >
             ✕
           </button>
@@ -84,7 +85,7 @@ export default function ExportImageModal({
               <div className="grid grid-cols-3 gap-2">
                 {[
                   { id: "side-by-side", label: "Side-by-Side" },
-                  { id: "spatial", label: "Spatial Only" },
+                  { id: "spatial", label: "Tissue Only" },
                   { id: "umap", label: "UMAP Only" },
                 ].map((opt) => (
                   <button
@@ -268,6 +269,7 @@ export default function ExportImageModal({
           <button
             type="button"
             disabled={isExporting}
+            aria-busy={isExporting}
             onClick={async () => {
               setIsExporting(true);
               try {
@@ -288,7 +290,7 @@ export default function ExportImageModal({
                 setIsExporting(false);
               }
             }}
-            className="px-4 py-2 rounded text-sm font-bold bg-primary text-textInverse hover:bg-primary-dark shadow-sm transition disabled:opacity-50"
+            className="min-w-[144px] px-4 py-2 rounded text-sm font-bold bg-primary text-textInverse hover:bg-primary-dark shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             {isExporting ? "Exporting PNG..." : "Download PNG"}
           </button>

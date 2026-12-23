@@ -3,28 +3,33 @@
 @tailwind utilities;
 
 :root {
-  /* --- UI BACKGROUNDS --- */
-  --bg-app: #f8fafc; /* Light gray background for the whole app */
-  --bg-panel: #ffffff; /* White for cards and panels */
-  --bg-header: #232834; /* Dark navy for the top header */
-  --bg-sidebar: #f1f5f9; /* Slightly darker gray for sidebar */
+  /* --- UI BACKGROUNDS (Berry Primary Brand Theme) --- */
+  --bg-app: #f8f7f9;
+  --bg-panel: #ffffff;
+  --bg-header: #18181b;
+  --bg-sidebar: #f3f1f5;
   --bg-selpanel: #64748b;
 
   /* --- BORDERS --- */
-  --border-light: #e2e8f0;
-  --border-main: #cbd5e1;
-  --border-dark: #94a3b8;
+  --border-light: #efecf1;
+  --border-main: #e2dde6;
+  --border-dark: #b5b1b8;
 
   /* --- TEXT COLORS --- */
-  --text-main: #1e293b; /* Dark gray for standard text */
-  --text-muted: #64748b; /* Lighter gray for secondary text */
-  --text-inverse: #ffffff; /* White text for dark backgrounds */
+  --text-main: #1e293b;
+  --text-muted: #64748b;
+  --text-inverse: #ffffff;
 
   /* --- BRAND / SEMANTIC COLORS --- */
-  /* Primary (Blue) */
-  --primary: #3b82f6;
-  --primary-light: #eff6ff;
-  --primary-dark: #1d4ed8;
+  /* Primary (Berry Magenta) */
+  --primary: #d81b60;
+  --primary-light: #fbe8ef;
+  --primary-dark: #a8154b;
+
+  /* Accent (Active nav, links, badges, focus rings) */
+  --accent: #b0154e;
+  --accent-light: #f7e7ed;
+  --accent-dark: #901140;
 
   /* Success (Green) */
   --success: #22c55e;
@@ -45,6 +50,12 @@
   --info: #a855f7;
   --info-light: #faf5ff;
   --info-dark: #7e22ce;
+
+  /* --- DESIGN SYSTEM: EMPHASIS TIERS --- */
+  /* Tier 2: calm high-contrast active state (mode switches, sliders, checkboxes) */
+  --ink-active: #18181b;
+  /* Subtle neutral track behind segmented controls */
+  --surface-track: #efecf1;
 }
 
 html,
@@ -54,6 +65,112 @@ body,
   margin: 0;
   background-color: var(--bg-app);
   color: var(--text-main);
+}
+
+/* Numeric alignment for counts, p-values, and data tables */
+table,
+th,
+td,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Consistent keyboard focus ring (unlayered so Tailwind outline-none never hides keyboard focus) */
+:focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px !important;
+}
+
+header :focus-visible,
+.bg-header :focus-visible {
+  outline-color: #f472b6 !important;
+}
+
+/*
+ * Tier 2 emphasis: native range sliders, checkboxes, and radios use calm
+ * neutral ink instead of Berry so data stays the colorful hero.
+ * (element+attribute specificity intentionally outranks legacy .accent-primary)
+ */
+input[type="range"],
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--ink-active);
+}
+
+/* Tactile press feedback for interactive buttons & popover triggers */
+button:not(:disabled),
+.svk-popover > summary {
+  transition-property:
+    color, background-color, border-color, box-shadow, opacity, transform, scale;
+  transition-duration: 130ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button:not(:disabled):active,
+.svk-popover > summary:active {
+  scale: 0.97;
+}
+
+[data-sliding-pill-group="true"] > button:active {
+  scale: 1;
+}
+
+/* Reusable native CSS entrance animations for modals & popovers */
+@keyframes svk-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes svk-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.svk-fade-in {
+  animation: svk-fade-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.svk-pop-in {
+  animation: svk-pop-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Lightweight native <details> popovers (hide default triangle marker) */
+.svk-popover > summary {
+  list-style: none;
+}
+.svk-popover > summary::-webkit-details-marker {
+  display: none;
+}
+.svk-popover[open] > div {
+  animation: svk-pop-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.svk-popover > summary .svk-chevron {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.svk-popover[open] > summary .svk-chevron {
+  transform: rotate(180deg);
+}
+
+/* Respect user reduced-motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Vitessce Fixes */

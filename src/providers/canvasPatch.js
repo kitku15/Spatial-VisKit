@@ -9,7 +9,15 @@ if (
   const originalGetContext = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (type, options) {
     if (type === "webgl" || type === "webgl2") {
-      options = { ...(options || {}), preserveDrawingBuffer: true };
+      // Allow high-FPS Three.js canvases to opt out explicitly without
+      // bypassing Vitessce/Deck.gl (whose luma.gl context creation may pass
+      // preserveDrawingBuffer: false by default).
+      const optOut =
+        this.dataset?.noPreserveBuffer === "true" ||
+        Boolean(this.closest?.("[data-no-preserve-buffer]"));
+      if (!optOut) {
+        options = { ...(options || {}), preserveDrawingBuffer: true };
+      }
     }
     return originalGetContext.call(this, type, options);
   };

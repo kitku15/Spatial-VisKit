@@ -1,14 +1,20 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useDeferredValue } from "react";
 import Link from "next/link";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../components/ui/PlotlyChart";
 import { themeColors } from "../config/config";
 import { resolveCategoryColor } from "../utils/colorUtils";
-import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
-import { tabInfo } from "../constants/infoHelper";
+import DockedToolbar from "../components/ui/DockedToolbar";
+import PanelCard from "../components/ui/PanelCard";
+import RangeSliderField from "../components/ui/RangeSliderField";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import ToolbarField from "../components/ui/ToolbarField";
+import SearchableSelect from "../components/ui/SearchableSelect";
+import SearchInput from "../components/ui/SearchInput";
+import ToolbarActionButton from "../components/ui/ToolbarActionButton";
+import TabLoadingScreen from "../components/ui/TabLoadingScreen";
 import { DE_TOOLTIPS } from "../constants/analysisTooltips";
 import { buildMultiplexHref } from "../utils/deepLinks";
 import { useDataset } from "../providers/viewerContext";
@@ -20,83 +26,9 @@ import {
   useGeneExpressionsQueries,
 } from "../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
-function SearchableSelect({ options, value, onChange, placeholder }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const wrapperRef = useRef(null);
-
-  useEffect(() => {
-    function handleClickOutside(e) {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  const filteredOptions = useMemo(() => {
-    const query = search.toLowerCase();
-    return options.filter((opt) => opt.original.toLowerCase().includes(query));
-  }, [options, search]);
-
-  return (
-    <div ref={wrapperRef} className="relative flex-1 max-w-[210px]">
-      <div
-        className="border border-borderMain bg-panel px-2 h-8 rounded flex items-center justify-between cursor-text"
-        onClick={() => setIsOpen(true)}
-      >
-        <input
-          type="text"
-          className="outline-none w-full text-xs px-1 bg-transparent text-textMain"
-          placeholder={value ? value.original : placeholder}
-          value={isOpen ? search : value ? value.original : ""}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setIsOpen(true);
-          }}
-        />
-        <button
-          type="button"
-          className="text-textMuted px-1 text-xs cursor-pointer hover:text-textMain"
-          onClick={(e) => {
-            e.stopPropagation();
-            setIsOpen(!isOpen);
-          }}
-        >
-          ▼
-        </button>
-      </div>
-      {isOpen && (
-        <div className="absolute z-20 w-full mt-1 bg-panel border border-borderMain rounded shadow-lg max-h-48 overflow-y-auto">
-          {filteredOptions.length > 0 ? (
-            filteredOptions.slice(0, 200).map((opt) => (
-              <div
-                key={opt.safe}
-                className="p-2 text-xs text-textMain hover:bg-primary-light cursor-pointer"
-                onClick={() => {
-                  onChange(opt);
-                  setSearch("");
-                  setIsOpen(false);
-                }}
-              >
-                {opt.original}
-              </div>
-            ))
-          ) : (
-            <div className="p-2 text-xs text-textMuted italic">
-              No genes found
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
+const VOLCANO_PLOT_CONFIG = { displayModeBar: true, responsive: true };
+const VOLCANO_PLOT_STYLE = { width: "100%", height: "100%" };
 
 function pickDefaultGene(
   availableGenes,
@@ -151,6 +83,8 @@ export default function DEAnalysis({ customColors = {} }) {
   // Interactive thresholds & UI state
   const [fcThreshold, setFcThreshold] = useState(1.0);
   const [padjThreshold, setPadjThreshold] = useState(0.05);
+  const deferredFcThreshold = useDeferredValue(fcThreshold);
+  const deferredPadjThreshold = useDeferredValue(padjThreshold);
   const [hideZeros, setHideZeros] = useState(false);
   const [bottomTab, setBottomTab] = useState("table"); // "table" | "markers"
   const [tableSearch, setTableSearch] = useState("");
@@ -158,7 +92,7 @@ export default function DEAnalysis({ customColors = {} }) {
   const [sortConfig, setSortConfig] = useState({ key: "pvals", dir: "asc" });
 
   // Cached queries
-  const { data: deMeta } = useAuxJsonQuery(
+  const { data: deMeta, isLoading: loadingDeMeta } = useAuxJsonQuery(
     dataUrl,
     "aux_data/de_analysis/de_metadata.json",
   );
@@ -242,7 +176,7 @@ export default function DEAnalysis({ customColors = {} }) {
     if (found) setCustomGene1(found);
   };
 
-  // Parse all DEG rows once with dynamic significance classification
+  // Parse all DEG rows once with dynamic significance classification (deferred so sliders stay 60fps)
   const degRows = useMemo(() => {
     if (!volcanoData?.names) return [];
     const rows = [];
@@ -251,8 +185,10 @@ export default function DEAnalysis({ customColors = {} }) {
       const logfc = Number(volcanoData.logfc[i]);
       const pval = Math.max(Number(volcanoData.pvals[i]), 1e-300);
       let status = "NS";
-      if (pval <= padjThreshold && logfc >= fcThreshold) status = "UP";
-      else if (pval <= padjThreshold && logfc <= -fcThreshold) status = "DOWN";
+      if (pval <= deferredPadjThreshold && logfc >= deferredFcThreshold)
+        status = "UP";
+      else if (pval <= deferredPadjThreshold && logfc <= -deferredFcThreshold)
+        status = "DOWN";
       rows.push({
         name,
         logfc,
@@ -262,7 +198,7 @@ export default function DEAnalysis({ customColors = {} }) {
       });
     }
     return rows;
-  }, [volcanoData, fcThreshold, padjThreshold]);
+  }, [volcanoData, deferredFcThreshold, deferredPadjThreshold]);
 
   const degCounts = useMemo(() => {
     let up = 0;
@@ -343,9 +279,9 @@ export default function DEAnalysis({ customColors = {} }) {
 
     const colors = degRows.map((r) =>
       r.status === "UP"
-        ? themeColors.danger
+        ? themeColors.success
         : r.status === "DOWN"
-          ? themeColors.primary
+          ? themeColors.danger
           : themeColors.neutral,
     );
     const hover = degRows.map(
@@ -449,19 +385,95 @@ export default function DEAnalysis({ customColors = {} }) {
     selectedCluster,
   ]);
 
-  const negLog10Cutoff = -Math.log10(Math.max(padjThreshold, 1e-300));
+  useEffect(() => {
+    if (!selectedAnnotation) return;
+    try {
+      sessionStorage.setItem("svk_active_color_category", selectedAnnotation);
+    } catch {
+      // ignore storage errors
+    }
+  }, [selectedAnnotation]);
+
+  const negLog10Cutoff = -Math.log10(Math.max(deferredPadjThreshold, 1e-300));
+
+  const volcanoLayout = useMemo(
+    () => ({
+      autosize: true,
+      xaxis: {
+        title: { text: "Log2 Fold Change", standoff: 12 },
+        zeroline: true,
+        zerolinecolor: themeColors.border,
+        automargin: true,
+      },
+      yaxis: {
+        title: { text: "-Log10(Adj. P-Value)", standoff: 12 },
+        zeroline: true,
+        automargin: true,
+      },
+      shapes: [
+        {
+          type: "line",
+          xref: "paper",
+          x0: 0,
+          x1: 1,
+          yref: "y",
+          y0: negLog10Cutoff,
+          y1: negLog10Cutoff,
+          line: { color: "#64748b", width: 1, dash: "dot" },
+        },
+        ...(deferredFcThreshold > 0
+          ? [
+              {
+                type: "line",
+                x0: deferredFcThreshold,
+                x1: deferredFcThreshold,
+                yref: "paper",
+                y0: 0,
+                y1: 1,
+                line: { color: "#64748b", width: 1, dash: "dot" },
+              },
+              {
+                type: "line",
+                x0: -deferredFcThreshold,
+                x1: -deferredFcThreshold,
+                yref: "paper",
+                y0: 0,
+                y1: 1,
+                line: { color: "#64748b", width: 1, dash: "dot" },
+              },
+            ]
+          : []),
+      ],
+      annotations: volcanoAnnotations,
+      showlegend: false,
+      margin: { l: 55, r: 15, t: 15, b: 50 },
+      paper_bgcolor: themeColors.paper,
+      plot_bgcolor: themeColors.paper,
+      font: { color: themeColors.label },
+    }),
+    [negLog10Cutoff, deferredFcThreshold, volcanoAnnotations],
+  );
+
+  if (loadingDeMeta && !deMeta) {
+    return (
+      <TabLoadingScreen
+        title="Loading Cell Type DE Analysis"
+        subtitle="Fetching differential expression metadata and marker tables…"
+      />
+    );
+  }
 
   return (
-    <div className="p-6 flex flex-col gap-4 h-full bg-app overflow-y-auto">
-      {/* Top Toolbar */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap gap-x-4 gap-y-3 items-end">
-        <label className="text-sm font-semibold flex flex-col gap-1">
-          <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
-            Annotation / Clustering
-            <InfoTooltip {...DE_TOOLTIPS.oneVsRest} />
-          </span>
+    <div className="flex flex-col h-full bg-app overflow-hidden">
+      {/* Docked Top Toolbar */}
+      <DockedToolbar>
+        <ToolbarField
+          label="Annotation / Clustering"
+          tooltip={<InfoTooltip {...DE_TOOLTIPS.oneVsRest} />}
+        >
           <select
-            className="border border-borderMain px-3 h-9 rounded outline-none w-56 bg-panel text-textMain focus:border-primary text-sm"
+            disabled={annotations.length <= 1}
+            className="border border-borderMain px-2.5 h-8 rounded-md outline-none w-56 bg-panel text-textMain focus:border-borderDark text-xs font-medium disabled:opacity-60 disabled:bg-app disabled:cursor-not-allowed"
             value={selectedAnnotation}
             onChange={(e) => setSelectedAnnotation(e.target.value)}
           >
@@ -471,14 +483,12 @@ export default function DEAnalysis({ customColors = {} }) {
               </option>
             ))}
           </select>
-        </label>
+        </ToolbarField>
 
-        <label className="text-sm font-semibold flex flex-col gap-1">
-          <span className="text-primary-dark uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
-            Target Cluster (vs Rest)
-          </span>
+        <ToolbarField label="Target Cluster (vs Rest)">
           <select
-            className="border border-primary bg-primary-light text-primary-dark px-3 h-9 rounded outline-none w-44 focus:ring-1 focus:ring-primary text-sm"
+            disabled={topGenesTable.length <= 1}
+            className="border border-borderMain bg-panel text-textMain px-2.5 h-8 rounded-md outline-none w-44 focus:border-borderDark text-xs font-semibold disabled:opacity-60 disabled:bg-app disabled:cursor-not-allowed"
             value={selectedCluster}
             onChange={(e) => {
               setSelectedCluster(e.target.value);
@@ -491,37 +501,28 @@ export default function DEAnalysis({ customColors = {} }) {
               </option>
             ))}
           </select>
-        </label>
+        </ToolbarField>
 
         {/* Threshold Sliders */}
         <div className="flex flex-wrap items-end gap-4 border-l border-borderMain pl-4">
-          <label className="flex flex-col gap-1">
-            <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
-              Min |Log2FC|:{" "}
-              <b className="text-textMain ml-1">{fcThreshold.toFixed(1)}</b>
-              <InfoTooltip {...DE_TOOLTIPS.thresholds} />
-            </span>
-            <div className="h-9 flex items-center">
-              <input
-                type="range"
-                min="0"
-                max="3"
-                step="0.1"
-                value={fcThreshold}
-                onChange={(e) => setFcThreshold(Number(e.target.value))}
-                className="w-28 accent-primary cursor-pointer"
-              />
-            </div>
-          </label>
+          <RangeSliderField
+            layout="stacked"
+            label="Min |Log2FC|"
+            tooltip={<InfoTooltip {...DE_TOOLTIPS.thresholds} />}
+            value={fcThreshold}
+            onChange={setFcThreshold}
+            min={0}
+            max={3}
+            step={0.1}
+            format={(v) => v.toFixed(1)}
+            trackClassName="w-24"
+          />
 
-          <label className="flex flex-col gap-1">
-            <span className="text-textMuted uppercase tracking-wide text-[11px] font-bold flex items-center h-4">
-              Max Adj. P
-            </span>
+          <ToolbarField label="Max Adj. P">
             <select
               value={padjThreshold}
               onChange={(e) => setPadjThreshold(Number(e.target.value))}
-              className="border border-borderMain bg-panel text-textMain px-2.5 h-9 rounded text-xs font-semibold outline-none focus:border-primary"
+              className="border border-borderMain bg-panel text-textMain px-2.5 h-8 rounded-md text-xs font-semibold outline-none focus:border-borderDark tabular-nums"
             >
               <option value={0.1}>0.10</option>
               <option value={0.05}>0.05</option>
@@ -529,15 +530,15 @@ export default function DEAnalysis({ customColors = {} }) {
               <option value={0.001}>0.001</option>
               <option value={1e-5}>1e-5</option>
             </select>
-          </label>
+          </ToolbarField>
         </div>
 
         {/* Live DEG KPI pills */}
-        <div className="flex items-center gap-1.5 text-xs font-bold h-9">
-          <span className="px-2.5 h-8 inline-flex items-center rounded bg-danger-light text-danger-dark">
+        <div className="flex items-center gap-1.5 text-xs font-bold h-8 tabular-nums">
+          <span className="px-2.5 h-8 inline-flex items-center rounded bg-success-light text-success-dark">
             Up: {degCounts.up}
           </span>
-          <span className="px-2.5 h-8 inline-flex items-center rounded bg-primary-light text-primary-dark">
+          <span className="px-2.5 h-8 inline-flex items-center rounded bg-danger-light text-danger-dark">
             Down: {degCounts.down}
           </span>
           <span className="px-2.5 h-8 inline-flex items-center rounded bg-app border border-borderLight text-textMuted">
@@ -545,100 +546,39 @@ export default function DEAnalysis({ customColors = {} }) {
           </span>
         </div>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2 min-h-[36px]">
-          <button
-            type="button"
+        <div className="ml-auto flex flex-wrap items-center gap-2 min-h-[32px]">
+          <ToolbarActionButton
             onClick={() => downloadCsv(false)}
             disabled={!degRows.length}
-            className="flex items-center gap-1.5 px-3 h-9 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary transition-colors shadow-sm disabled:opacity-50"
           >
-            Export Full CSV
-          </button>
-          <InfoModal
-            title={tabInfo.deAnalysis.title}
-            content={tabInfo.deAnalysis.content}
-          />
+            Export CSV
+          </ToolbarActionButton>
         </div>
-      </div>
+      </DockedToolbar>
 
+      {/* Scrollable Analytical Dashboard */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-16 flex flex-col gap-4">
       {/* Main Split Grid */}
       <div className="flex flex-col lg:flex-row gap-4 flex-1 min-h-[540px]">
         {/* Left: Interactive Volcano */}
-        <div className="w-full lg:w-[38%] bg-panel border border-borderLight shadow-sm rounded-lg p-4 flex flex-col min-h-[420px]">
-          <div className="flex items-center justify-between mb-1">
-            <h3 className="font-bold text-sm text-textMain flex items-center">
-              Volcano Plot
-              <InfoTooltip {...DE_TOOLTIPS.volcano} />
-            </h3>
+        <PanelCard
+          className="w-full lg:w-[38%] min-h-[420px]"
+          title={`Volcano Plot — Cluster ${selectedCluster} vs Rest`}
+          tooltip={<InfoTooltip {...DE_TOOLTIPS.volcano} />}
+          headerRight={
             <span className="text-[11px] text-textMuted">
-              Click any dot → inspect violin
+              Click any dot → violin
             </span>
-          </div>
-          <p className="text-xs text-textMuted mb-2 truncate">
-            Cluster <b className="text-textMain">{selectedCluster}</b> vs All
-            Other Cells
-          </p>
-          <div className="flex-1 relative min-h-0">
+          }
+          bodyClassName="p-3 flex-1 relative min-h-0"
+        >
             {volcanoTraces ? (
               <Plot
                 data={volcanoTraces}
-                layout={{
-                  autosize: true,
-                  xaxis: {
-                    title: { text: "Log2 Fold Change", standoff: 12 },
-                    zeroline: true,
-                    zerolinecolor: themeColors.border,
-                    automargin: true,
-                  },
-                  yaxis: {
-                    title: { text: "-Log10(Adj. P-Value)", standoff: 12 },
-                    zeroline: true,
-                    automargin: true,
-                  },
-                  shapes: [
-                    {
-                      type: "line",
-                      xref: "paper",
-                      x0: 0,
-                      x1: 1,
-                      yref: "y",
-                      y0: negLog10Cutoff,
-                      y1: negLog10Cutoff,
-                      line: { color: "#64748b", width: 1, dash: "dot" },
-                    },
-                    ...(fcThreshold > 0
-                      ? [
-                          {
-                            type: "line",
-                            x0: fcThreshold,
-                            x1: fcThreshold,
-                            yref: "paper",
-                            y0: 0,
-                            y1: 1,
-                            line: { color: "#64748b", width: 1, dash: "dot" },
-                          },
-                          {
-                            type: "line",
-                            x0: -fcThreshold,
-                            x1: -fcThreshold,
-                            yref: "paper",
-                            y0: 0,
-                            y1: 1,
-                            line: { color: "#64748b", width: 1, dash: "dot" },
-                          },
-                        ]
-                      : []),
-                  ],
-                  annotations: volcanoAnnotations,
-                  showlegend: false,
-                  margin: { l: 55, r: 15, t: 15, b: 50 },
-                  paper_bgcolor: themeColors.paper,
-                  plot_bgcolor: themeColors.paper,
-                  font: { color: themeColors.label },
-                }}
-                config={{ displayModeBar: true, responsive: true }}
+                layout={volcanoLayout}
+                config={VOLCANO_PLOT_CONFIG}
                 useResizeHandler
-                style={{ width: "100%", height: "100%" }}
+                style={VOLCANO_PLOT_STYLE}
                 onClick={(ev) => {
                   const pt = ev?.points?.[0];
                   if (pt?.customdata) selectGeneByName(pt.customdata);
@@ -651,50 +591,54 @@ export default function DEAnalysis({ customColors = {} }) {
                   : "No Volcano data found for this cluster."}
               </div>
             )}
-          </div>
-        </div>
+        </PanelCard>
 
         {/* Right: Violin + Tabbed DEG Table / Top Markers */}
         <div className="w-full lg:w-[62%] flex flex-col gap-4 min-h-0">
           {/* Top: Gene Violin */}
-          <div className="h-[48%] min-h-[240px] bg-panel border border-borderLight shadow-sm rounded-lg p-3 flex flex-col">
-            <div className="flex flex-wrap items-center gap-3 mb-2">
-              <h3 className="font-bold text-xs text-textMain flex items-center">
-                Gene Expression:
-                <InfoTooltip {...DE_TOOLTIPS.violin} />
-              </h3>
-              <SearchableSelect
-                options={availableGenes}
-                value={gene1}
-                onChange={setCustomGene1}
-                placeholder="Search gene..."
-              />
-              {violinSummary?.targetPct != null && (
-                <span className="text-[11px] font-semibold text-textMuted bg-app border border-borderLight px-2 py-0.5 rounded">
-                  Cluster {selectedCluster}:{" "}
-                  <b className="text-textMain">{violinSummary.targetPct}%</b>{" "}
-                  expr.
-                </span>
-              )}
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-textMuted cursor-pointer ml-auto">
-                <input
-                  type="checkbox"
-                  checked={hideZeros}
-                  onChange={(e) => setHideZeros(e.target.checked)}
-                  className="accent-primary"
+          <PanelCard
+            className="h-[48%] min-h-[240px]"
+            title="Gene Expression"
+            tooltip={<InfoTooltip {...DE_TOOLTIPS.violin} />}
+            badge={
+              <div className="flex items-center gap-2">
+                <SearchableSelect
+                  options={availableGenes}
+                  value={gene1}
+                  onChange={setCustomGene1}
+                  placeholder="Search gene..."
                 />
-                Hide Zeros
-              </label>
-              {gene1 && (
-                <Link
-                  href={buildMultiplexHref([gene1.original])}
-                  className="px-2.5 py-1 text-xs font-bold rounded bg-primary-light text-primary-dark border border-primary/40 hover:bg-primary hover:text-textInverse transition"
-                >
-                  Inspect in Multiplex →
-                </Link>
-              )}
-            </div>
-            <div className="flex-1 relative min-h-0">
+                {violinSummary?.targetPct != null && (
+                  <span className="text-[11px] font-semibold text-textMuted bg-panel border border-borderLight px-2 py-0.5 rounded tabular-nums">
+                    Cluster {selectedCluster}:{" "}
+                    <b className="text-textMain">{violinSummary.targetPct}%</b>{" "}
+                    expr.
+                  </span>
+                )}
+              </div>
+            }
+            headerRight={
+              <>
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-textMuted cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={hideZeros}
+                    onChange={(e) => setHideZeros(e.target.checked)}
+                  />
+                  Hide Zeros
+                </label>
+                {gene1 && (
+                  <Link
+                    href={buildMultiplexHref([gene1.original])}
+                    className="px-2.5 h-7 inline-flex items-center text-[11px] font-semibold rounded-md bg-panel text-textMain border border-borderMain hover:border-borderDark hover:bg-app transition-colors"
+                  >
+                    Inspect in Multiplex →
+                  </Link>
+                )}
+              </>
+            }
+            bodyClassName="p-2 flex-1 relative min-h-0"
+          >
               {violinSummary ? (
                 <Plot
                   data={violinSummary.traces}
@@ -727,75 +671,61 @@ export default function DEAnalysis({ customColors = {} }) {
                   Loading expression violin...
                 </div>
               )}
-            </div>
-          </div>
+          </PanelCard>
 
           {/* Bottom: Tabbed Full DEG Table vs Top Markers per Cluster */}
-          <div className="h-[52%] min-h-[250px] bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col overflow-hidden">
-            <div className="bg-app border-b border-borderLight px-3 py-2 flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded border border-borderMain overflow-hidden text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => setBottomTab("table")}
-                  className={`px-3 py-1 transition ${
-                    bottomTab === "table"
-                      ? "bg-primary text-textInverse"
-                      : "bg-panel text-textMuted hover:bg-borderLight"
-                  }`}
-                >
-                  Full DEG Table ({filteredSortedTable.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBottomTab("markers")}
-                  className={`px-3 py-1 transition ${
-                    bottomTab === "markers"
-                      ? "bg-primary text-textInverse"
-                      : "bg-panel text-textMuted hover:bg-borderLight"
-                  }`}
-                >
-                  Top Markers per Cluster
-                </button>
-              </div>
-
-              {bottomTab === "table" && (
+          <PanelCard
+            className="h-[52%] min-h-[250px]"
+            headerLeft={
+              <SegmentedControl
+                variant="neutral"
+                size="sm"
+                role="tablist"
+                value={bottomTab}
+                onChange={setBottomTab}
+                ariaLabel="DE bottom table view"
+                options={[
+                  {
+                    id: "table",
+                    label: `Full DEG Table (${filteredSortedTable.length})`,
+                  },
+                  { id: "markers", label: "Top Markers per Cluster" },
+                ]}
+              />
+            }
+            headerRight={
+              bottomTab === "table" ? (
                 <>
-                  <input
-                    type="text"
+                  <SearchInput
                     value={tableSearch}
-                    onChange={(e) => setTableSearch(e.target.value)}
-                    placeholder="Filter gene..."
-                    className="border border-borderMain bg-panel px-2.5 h-7 rounded text-xs w-36 outline-none focus:border-primary"
+                    onChange={setTableSearch}
+                    placeholder="Filter gene…"
+                    size="sm"
+                    className="w-36"
                   />
-                  <div className="inline-flex rounded border border-borderMain overflow-hidden text-[11px] font-bold">
-                    {["ALL", "UP", "DOWN"].map((dir) => (
-                      <button
-                        key={dir}
-                        type="button"
-                        onClick={() => setDirectionFilter(dir)}
-                        className={`px-2 py-0.5 transition ${
-                          directionFilter === dir
-                            ? "bg-primary text-textInverse"
-                            : "bg-panel text-textMuted hover:bg-borderLight"
-                        }`}
-                      >
-                        {dir}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
+                  <SegmentedControl
+                    size="sm"
+                    value={directionFilter}
+                    onChange={setDirectionFilter}
+                    ariaLabel="Direction filter"
+                    options={[
+                      { id: "ALL", label: "ALL" },
+                      { id: "UP", label: "UP" },
+                      { id: "DOWN", label: "DOWN" },
+                    ]}
+                  />
+                  <ToolbarActionButton
+                    size="sm"
                     onClick={() => downloadCsv(true)}
                     disabled={!filteredSortedTable.length}
-                    className="ml-auto text-xs font-bold text-primary hover:underline disabled:opacity-40"
                   >
-                    Export Filtered CSV
-                  </button>
+                    Filtered CSV
+                  </ToolbarActionButton>
                 </>
-              )}
-            </div>
-
-            <div className="flex-1 overflow-auto">
+              ) : null
+            }
+            bodyClassName="flex-1 overflow-auto"
+          >
               {bottomTab === "table" ? (
                 <table className="w-full text-xs text-left">
                   <thead className="bg-app sticky top-0 border-b border-borderMain z-10">
@@ -844,8 +774,8 @@ export default function DEAnalysis({ customColors = {} }) {
                         <tr
                           key={row.name}
                           onClick={() => selectGeneByName(row.name)}
-                          className={`border-b border-borderLight cursor-pointer hover:bg-primary-light/50 ${
-                            isActive ? "bg-primary-light/70 font-semibold" : ""
+                          className={`border-b border-borderLight cursor-pointer hover:bg-app ${
+                            isActive ? "bg-app font-semibold" : ""
                           }`}
                         >
                           <td className="px-3 py-1.5 font-mono text-textMain">
@@ -867,9 +797,9 @@ export default function DEAnalysis({ customColors = {} }) {
                             <span
                               className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
                                 row.status === "UP"
-                                  ? "bg-danger-light text-danger-dark"
+                                  ? "bg-success-light text-success-dark"
                                   : row.status === "DOWN"
-                                    ? "bg-primary-light text-primary-dark"
+                                    ? "bg-danger-light text-danger-dark"
                                     : "bg-app text-textMuted"
                               }`}
                             >
@@ -882,7 +812,7 @@ export default function DEAnalysis({ customColors = {} }) {
                           >
                             <Link
                               href={buildMultiplexHref([row.name])}
-                              className="text-[11px] font-bold text-primary hover:underline"
+                              className="text-[11px] font-semibold text-textMuted hover:text-textMain hover:underline"
                             >
                               Multiplex →
                             </Link>
@@ -946,8 +876,8 @@ export default function DEAnalysis({ customColors = {} }) {
                             setSelectedCluster(clusterName);
                             setCustomGene1(null);
                           }}
-                          className={`border-b border-borderLight cursor-pointer hover:bg-primary-light/40 ${
-                            isSelected ? "bg-primary-light/60" : ""
+                          className={`border-b border-borderLight cursor-pointer hover:bg-app ${
+                            isSelected ? "bg-app" : ""
                           }`}
                         >
                           <td className="px-3 py-2 font-semibold">
@@ -975,7 +905,7 @@ export default function DEAnalysis({ customColors = {} }) {
                                       setSelectedCluster(clusterName);
                                       selectGeneByName(g);
                                     }}
-                                    className="px-2 py-0.5 rounded bg-primary-light text-primary-dark border border-primary/30 hover:bg-primary hover:text-textInverse font-mono text-[11px] transition"
+                                    className="px-2 py-0.5 rounded bg-app text-textMain border border-borderMain hover:border-borderDark hover:bg-borderLight font-mono text-[11px] transition-colors cursor-pointer"
                                   >
                                     {g}
                                   </button>
@@ -993,9 +923,9 @@ export default function DEAnalysis({ customColors = {} }) {
                   </tbody>
                 </table>
               )}
-            </div>
-          </div>
+          </PanelCard>
         </div>
+      </div>
       </div>
     </div>
   );

@@ -66,6 +66,15 @@ from qc import (
     resolve_columns,
 )
 from composition import compute_diff_abundance, compute_composition_spatial
+from tissue3d import (
+    build_tissue3d_slide,
+    build_tissue3d_feature,
+    build_tissue3d_polygons,
+    build_tissue3d_polygon_mesh,
+    query_cell_neighbors,
+    resolve_lasso_cell_ids,
+)
+from signalling3d import build_signalling3d_catalog, build_signalling3d_pathway
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -89,6 +98,11 @@ genes_gzip_cache = TTLCache(maxsize=8, ttl=3600)
 obs_gzip_cache = TTLCache(maxsize=4, ttl=1800)
 locations_gzip_cache = TTLCache(maxsize=4, ttl=1800)
 expression_gzip_cache = TTLCache(maxsize=64, ttl=1800)
+tissue3d_slide_cache = TTLCache(maxsize=12, ttl=1800)
+tissue3d_feature_cache = TTLCache(maxsize=96, ttl=1800)
+tissue3d_poly_mesh_cache = TTLCache(maxsize=8, ttl=1800)
+signalling3d_catalog_cache = TTLCache(maxsize=12, ttl=1800)
+signalling3d_pathway_cache = TTLCache(maxsize=48, ttl=1800)
 
 
 def _json_gzip_response(gz_bytes: bytes, request: Request) -> Response:
@@ -263,12 +277,81 @@ def _get_effective_config(store, config_b64: str = None) -> dict:
     return base_cfg
 
 
+def _inspect_local_zarr_summary(zarr_dir: Path, cfg: dict) -> dict:
+    """Read n_cells, n_genes, and platform (CosMx/Xenium) from lightweight Zarr JSON metadata."""
+    n_cells = None
+    n_genes = None
+    obs_cols: list[str] = []
+
+    try:
+        zmeta_path = zarr_dir / ".zmetadata"
+        meta = None
+        if zmeta_path.is_file():
+            with open(zmeta_path, "r", encoding="utf-8") as f:
+                meta = json.load(f).get("metadata", {})
+
+        def _get_json(rel: str):
+            if meta is not None and rel in meta:
+                return meta[rel]
+            p = zarr_dir / rel
+            if p.is_file():
+                with open(p, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            return None
+
+        # Shape from X/.zattrs (sparse AnnData) or X/.zarray (dense AnnData)
+        for rel in ("X/.zattrs", "X/.zarray"):
+            obj = _get_json(rel)
+            if (
+                isinstance(obj, dict)
+                and isinstance(obj.get("shape"), list)
+                and len(obj["shape"]) == 2
+            ):
+                n_cells = int(obj["shape"][0])
+                n_genes = int(obj["shape"][1])
+                break
+
+        obs_attrs = _get_json("obs/.zattrs")
+        if isinstance(obs_attrs, dict):
+            obs_cols = obs_attrs.get("column-order") or []
+            if n_cells is None:
+                idx_key = obs_attrs.get("_index", "_index")
+                idx_arr = _get_json(f"obs/{idx_key}/.zarray")
+                if isinstance(idx_arr, dict) and idx_arr.get("shape"):
+                    n_cells = int(idx_arr["shape"][0])
+
+        if n_genes is None:
+            var_attrs = _get_json("var/.zattrs")
+            if isinstance(var_attrs, dict):
+                idx_key = var_attrs.get("_index", "_index")
+                idx_arr = _get_json(f"var/{idx_key}/.zarray")
+                if isinstance(idx_arr, dict) and idx_arr.get("shape"):
+                    n_genes = int(idx_arr["shape"][0])
+    except Exception:
+        pass
+
+    col_set = set(obs_cols)
+    spatial_key = str(cfg.get("spatial_key") or "").lower()
+    if {"Mean.DAPI", "Area.um2", "fov"} & col_set or spatial_key == "global":
+        platform = "CosMx"
+    elif {
+        "cell_area",
+        "nucleus_area",
+        "transcript_counts",
+    } & col_set or spatial_key == "spatial":
+        platform = "Xenium"
+    else:
+        platform = None
+
+    return {"platform": platform, "n_cells": n_cells, "n_genes": n_genes}
+
+
 @app.get("/api/local-datasets")
 def get_local_datasets():
     """Auto-discover local Module 10 dataset bundles under LOCAL_DATASETS_DIR."""
     root = get_local_datasets_root()
     if root is None:
-        return {"datasets": []}
+        return {"local_mode_available": False, "datasets": []}
 
     datasets = []
     for ds_id, ds_dir in discover_local_datasets().items():
@@ -287,6 +370,8 @@ def get_local_datasets():
         rel_label = (
             ds_dir.name if ds_dir == root else ds_dir.relative_to(root).as_posix()
         )
+        has_aux_data = (ds_dir / "aux_data").is_dir()
+        summary = _inspect_local_zarr_summary(ds_dir / zarr_name, cfg)
         datasets.append(
             {
                 "id": ds_id,
@@ -294,11 +379,94 @@ def get_local_datasets():
                 "path_label": rel_label,
                 "zarr_filename": zarr_name,
                 "has_segmentations": cfg.get("has_segmentations", True),
+                "has_aux_data": has_aux_data,
+                "recommended_mode": "full" if has_aux_data else "lite",
                 "relative_url": f"/api/local-data/{ds_id}",
+                "platform": summary["platform"],
+                "n_cells": summary["n_cells"],
+                "n_genes": summary["n_genes"],
             }
         )
 
-    return {"datasets": datasets}
+    return {"local_mode_available": True, "datasets": datasets}
+
+
+@app.get("/api/sample-centroids")
+def get_sample_centroids(
+    data_url: str,
+    slide: str = "All",
+    config_b64: str = None,
+):
+    """Return median spatial centroids per sample for a given slide (used for Vitessce sample labels)."""
+    store = _get_store(data_url)
+    cfg = _get_effective_config(store, config_b64)
+    spatial_key = cfg.get("spatial_key") or "global"
+    slide_col = cfg.get("slide_col") or "slide_id"
+    sample_col = cfg.get("sample_col") or "sample_id"
+
+    coords = store.get_obsm(spatial_key)
+    obs_df = store.obs_df
+    if (
+        coords is None
+        or obs_df is None
+        or coords.ndim != 2
+        or coords.shape[1] < 2
+        or sample_col not in obs_df.columns
+    ):
+        return {"slide": slide, "samples": []}
+
+    samples_arr = as_str_series(obs_df[sample_col], fill="").to_numpy()
+    mask = np.ones(len(samples_arr), dtype=bool)
+    if slide and slide != "All" and slide_col in obs_df.columns:
+        slides_arr = as_str_series(obs_df[slide_col], fill="").to_numpy()
+        mask &= slides_arr == str(slide)
+
+    cond_arr = None
+    for cand in ("Condition", "DiseaseType", "Inflammation", "TreatmentResponse"):
+        if cand in obs_df.columns:
+            cond_arr = as_str_series(obs_df[cand], fill="").to_numpy()
+            break
+
+    xs = np.asarray(coords[:, 0], dtype=float)
+    ys = np.asarray(coords[:, 1], dtype=float)
+    valid = mask & np.isfinite(xs) & np.isfinite(ys)
+
+    by_sample: dict[str, list[int]] = {}
+    idxs = np.nonzero(valid)[0]
+    for i in idxs:
+        s_val = str(samples_arr[i])
+        if not s_val or s_val in ("nan", "None", "All", "Unknown"):
+            continue
+        by_sample.setdefault(s_val, []).append(int(i))
+
+    out = []
+    for s_name, row_idxs in sorted(by_sample.items()):
+        arr_idx = np.asarray(row_idxs, dtype=int)
+        cond_val = None
+        if cond_arr is not None and len(arr_idx) > 0:
+            vals, counts = np.unique(cond_arr[arr_idx], return_counts=True)
+            top = str(vals[int(np.argmax(counts))])
+            if top and top not in ("nan", "None", "Unknown"):
+                cond_val = top
+        sx = xs[arr_idx]
+        sy = ys[arr_idx]
+        x_lo, x_hi = float(np.percentile(sx, 2)), float(np.percentile(sx, 98))
+        y_lo, y_hi = float(np.percentile(sy, 2)), float(np.percentile(sy, 98))
+        out.append(
+            {
+                "sample": s_name,
+                "x": float((x_lo + x_hi) * 0.5),
+                "y": float((y_lo + y_hi) * 0.5),
+                "min_y": y_lo,
+                "max_y": y_hi,
+                "span_x": max(x_hi - x_lo, 1.0),
+                "span_y": max(y_hi - y_lo, 1.0),
+                "n_cells": int(len(arr_idx)),
+                "condition": cond_val,
+            }
+        )
+
+    return {"slide": slide, "samples": out}
 
 
 @app.api_route("/api/local-data/{dataset_id}/{rel_path:path}", methods=["GET", "HEAD"])
@@ -632,10 +800,40 @@ def get_metadata(request: Request, data_url: str, config_b64: str = None):
         list(store.zarr_store["obsm"].keys()) if "obsm" in store.zarr_store else []
     )
 
+    # Identify genuinely categorical / discrete low-cardinality obs columns (< 100 unique values)
+    # so UI config editors never let users pick continuous float metrics like Mean.DAPI or Area.
+    categorical_obs_columns = []
+    categorical_obs_counts = {}
+    for col in store.obs_df.columns:
+        if str(col).startswith("_"):
+            continue
+        s = store.obs_df[col]
+        is_cat_like = (
+            isinstance(s.dtype, pd.CategoricalDtype)
+            or s.dtype == object
+            or pd.api.types.is_string_dtype(s)
+            or pd.api.types.is_bool_dtype(s)
+        )
+        # Allow discrete integer IDs like fov if low-cardinality, never floats
+        is_discrete_int = pd.api.types.is_integer_dtype(
+            s
+        ) and not pd.api.types.is_bool_dtype(s)
+        if not (is_cat_like or is_discrete_int):
+            continue
+        try:
+            nunique = int(s.nunique(dropna=True))
+        except Exception:
+            continue
+        if 1 <= nunique < 100:
+            categorical_obs_columns.append(str(col))
+            categorical_obs_counts[str(col)] = nunique
+
     payload = {
         "n_cells": len(store.obs_df),
         "n_genes": len(store.var_df),
         "obs_columns": list(store.obs_df.columns),
+        "categorical_obs_columns": categorical_obs_columns,
+        "categorical_obs_counts": categorical_obs_counts,
         "obsm_keys": obsm_keys,
         "hierarchy": hierarchy,
         **eff_cfg,
@@ -1782,3 +1980,307 @@ def post_cohort_export_muspan_csv(
             "Content-Disposition": f'attachment; filename="{safe_name}_selection.csv"'
         },
     )
+
+
+@app.get("/api/tissue3d/slide")
+def get_tissue3d_slide(
+    request: Request,
+    data_url: str,
+    slide: str = "All",
+    sample: str = "All",
+    category: str = "",
+    embedding: str = "obsm/X_umap",
+    label_col: str = "",
+    microenv: str = "All",
+    config_b64: str = None,
+):
+    """Return packed 3D Tissue Explorer buffers (XYZ with Proseg Z, UMAP, sizes, types, samples)."""
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    cache_key = (
+        data_url,
+        slide,
+        sample,
+        category,
+        embedding,
+        label_col,
+        microenv,
+        config_b64 or "",
+    )
+    gz = tissue3d_slide_cache.get(cache_key)
+    if gz is None:
+        try:
+            payload = build_tissue3d_slide(
+                store=store,
+                slide=slide,
+                sample=sample,
+                category=category,
+                embedding=embedding,
+                label_col=label_col,
+                eff_cfg=eff_cfg,
+                microenv=microenv,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except Exception as exc:
+            logging.exception("Error building /api/tissue3d/slide")
+            raise HTTPException(status_code=500, detail=str(exc))
+        gz = gzip.compress(json.dumps(payload).encode("utf-8"), compresslevel=5)
+        tissue3d_slide_cache[cache_key] = gz
+    return _json_gzip_response(gz, request)
+
+
+@app.get("/api/tissue3d/feature")
+def get_tissue3d_feature(
+    request: Request,
+    data_url: str,
+    feature_name: str,
+    feature_type: str = "gene",
+    slide: str = "All",
+    sample: str = "All",
+    microenv: str = "All",
+    config_b64: str = None,
+):
+    """Return uint8-quantized continuous feature overlay (gene, TF, or obs column) aligned with /api/tissue3d/slide."""
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    cache_key = (
+        data_url,
+        slide,
+        sample,
+        microenv,
+        feature_type,
+        feature_name,
+        config_b64 or "",
+    )
+    gz = tissue3d_feature_cache.get(cache_key)
+    if gz is None:
+        try:
+            payload = build_tissue3d_feature(
+                store=store,
+                slide=slide,
+                sample=sample,
+                feature_type=feature_type,
+                feature_name=feature_name,
+                eff_cfg=eff_cfg,
+                microenv=microenv,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except Exception as exc:
+            logging.exception("Error building /api/tissue3d/feature")
+            raise HTTPException(status_code=500, detail=str(exc))
+        gz = gzip.compress(json.dumps(payload).encode("utf-8"), compresslevel=5)
+        tissue3d_feature_cache[cache_key] = gz
+    return _json_gzip_response(gz, request)
+
+
+@app.get("/api/tissue3d/polygons")
+def get_tissue3d_polygons(
+    data_url: str,
+    xmin: float,
+    xmax: float,
+    ymin: float,
+    ymax: float,
+    slide: str = "All",
+    sample: str = "All",
+    microenv: str = "All",
+    max_cells: int = 3500,
+    config_b64: str = None,
+):
+    """Return cell segmentation polygons ONLY for cells inside the zoomed-in viewport (LOD)."""
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    try:
+        return build_tissue3d_polygons(
+            store=store,
+            slide=slide,
+            sample=sample,
+            xmin=xmin,
+            xmax=xmax,
+            ymin=ymin,
+            ymax=ymax,
+            max_cells=min(max(max_cells, 100), 6000),
+            eff_cfg=eff_cfg,
+            microenv=microenv,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logging.exception("Error loading /api/tissue3d/polygons")
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/api/tissue3d/polygon_mesh")
+def get_tissue3d_polygon_mesh(
+    request: Request,
+    data_url: str,
+    slide: str = "All",
+    sample: str = "All",
+    category: str = "",
+    microenv: str = "All",
+    force: bool = False,
+    config_b64: str = None,
+):
+    """Return gzipped binary triangulated filled-polygon mesh + border edge indices for GPU rendering."""
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    cache_key = (data_url, slide, sample, category, microenv, force, config_b64 or "")
+    gz = tissue3d_poly_mesh_cache.get(cache_key)
+    if gz is None:
+        try:
+            payload = build_tissue3d_polygon_mesh(
+                store=store,
+                slide=slide,
+                sample=sample,
+                category=category,
+                eff_cfg=eff_cfg,
+                microenv=microenv,
+                force=force,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except Exception as exc:
+            logging.exception("Error building /api/tissue3d/polygon_mesh")
+            raise HTTPException(status_code=500, detail=str(exc))
+        gz = gzip.compress(json.dumps(payload).encode("utf-8"), compresslevel=5)
+        tissue3d_poly_mesh_cache[cache_key] = gz
+    return _json_gzip_response(gz, request)
+
+
+class LassoIdsRequest(BaseModel):
+    viewer_indices: list[int]
+    slide: str = "All"
+    sample: str = "All"
+    microenv: str = "All"
+
+
+@app.post("/api/tissue3d/lasso_ids")
+def post_tissue3d_lasso_ids(
+    req: LassoIdsRequest,
+    data_url: str,
+    config_b64: str = None,
+):
+    """Resolve viewer indices selected by Freehand Lasso back to canonical obs cell IDs."""
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    cell_ids = resolve_lasso_cell_ids(
+        store=store,
+        slide=req.slide,
+        sample=req.sample,
+        viewer_indices=req.viewer_indices,
+        eff_cfg=eff_cfg,
+        microenv=req.microenv,
+    )
+    return {"count": len(cell_ids), "cellIds": cell_ids}
+
+
+@app.get("/api/tissue3d/neighbors")
+def get_tissue3d_neighbors(
+    data_url: str,
+    cell_idx: int,
+    slide: str = "All",
+    sample: str = "All",
+    category: str = "",
+    radius_um: float = 54.0,
+    max_contact_um: float = 30.0,
+    config_b64: str = None,
+):
+    """Return single-cell details, Delaunay direct neighbours, and radius neighbourhood."""
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    try:
+        return query_cell_neighbors(
+            store=store,
+            data_url=data_url,
+            slide=slide,
+            sample=sample,
+            category=category,
+            cell_idx=cell_idx,
+            radius_um=radius_um,
+            max_contact_um=max_contact_um,
+            eff_cfg=eff_cfg,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logging.exception("Error computing /api/tissue3d/neighbors")
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/api/signalling3d/catalog")
+def get_signalling3d_catalog(
+    request: Request,
+    data_url: str,
+    config_b64: str = None,
+):
+    """Return unified catalog of condition comparisons, sender->receiver pairs, LR interactions, and slides/samples."""
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    cache_key = (data_url, config_b64 or "")
+    gz = signalling3d_catalog_cache.get(cache_key)
+    if gz is None:
+        try:
+            payload = build_signalling3d_catalog(store=store, eff_cfg=eff_cfg)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except Exception as exc:
+            logging.exception("Error building /api/signalling3d/catalog")
+            raise HTTPException(status_code=500, detail=str(exc))
+        gz = gzip.compress(json.dumps(payload).encode("utf-8"), compresslevel=5)
+        signalling3d_catalog_cache[cache_key] = gz
+    return _json_gzip_response(gz, request)
+
+
+@app.get("/api/signalling3d/pathway")
+def get_signalling3d_pathway(
+    request: Request,
+    data_url: str,
+    comparison: str,
+    sender: str,
+    receiver: str,
+    lr: str = "",
+    test_slide: str = "All",
+    test_sample: str = "All",
+    ref_slide: str = "All",
+    ref_sample: str = "All",
+    config_b64: str = None,
+):
+    """Return layered Sender->Ligand->Receptor->Cascade->TF graph with log2FC and per-slide/sample pure RNA."""
+    store = _get_store(data_url)
+    eff_cfg = _get_effective_config(store, config_b64)
+    cache_key = (
+        data_url,
+        comparison,
+        sender,
+        receiver,
+        lr,
+        test_slide,
+        test_sample,
+        ref_slide,
+        ref_sample,
+        config_b64 or "",
+    )
+    gz = signalling3d_pathway_cache.get(cache_key)
+    if gz is None:
+        try:
+            payload = build_signalling3d_pathway(
+                store=store,
+                eff_cfg=eff_cfg,
+                comparison=comparison,
+                sender=sender,
+                receiver=receiver,
+                lr=lr,
+                test_slide=test_slide,
+                test_sample=test_sample,
+                ref_slide=ref_slide,
+                ref_sample=ref_sample,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except Exception as exc:
+            logging.exception("Error building /api/signalling3d/pathway")
+            raise HTTPException(status_code=500, detail=str(exc))
+        gz = gzip.compress(json.dumps(payload).encode("utf-8"), compresslevel=5)
+        signalling3d_pathway_cache[cache_key] = gz
+    return _json_gzip_response(gz, request)

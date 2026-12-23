@@ -1,310 +1,123 @@
 "use client";
 
-import { useMemo } from "react";
-import { Vitessce } from "vitessce";
-import { API_BASE_URL } from "../../config/config";
 import { useDataset } from "../../providers/viewerContext";
+import SpatialMapCanvas from "../spatial/SpatialMapCanvas";
 
 export default function VitessceSpatialCCC({
-  selectedSlide,
-  selectedSample,
+  selectedSlide = "All",
+  selectedSample = "All",
   selectedInteraction,
   ligand,
   receptor,
   datasetConfig,
-  layoutMode,
+  layoutMode = "vertical",
 }) {
-  const spatialKey = datasetConfig?.spatial_key || "global";
   const { dataUrl, configB64 } = useDataset();
-  const zarrUrl = `${dataUrl}/${datasetConfig?.zarr_filename}`;
   const isLR = Boolean(ligand && receptor);
 
-  const config = useMemo(() => {
-    if (!selectedInteraction || !datasetConfig || !dataUrl) return null;
+  if (!selectedInteraction || !datasetConfig || !dataUrl) {
+    return (
+      <div className="p-6 text-xs text-textMuted">
+        Select an interaction or NMF factor from the sidebar to visualize.
+      </div>
+    );
+  }
 
-    const slideVal = selectedSlide || "All";
-    const sampleVal = selectedSample || "All";
-    const isFiltered = slideVal !== "All" || sampleVal !== "All";
-    const apiOrigin =
-      API_BASE_URL ||
-      (typeof window !== "undefined" ? window.location.origin : "");
+  const scoreTitle = isLR
+    ? `Interaction Score: ${selectedInteraction.replace("LR_", "")}`
+    : `NMF Factor Score: ${selectedInteraction.replace("CCC_", "")}`;
 
-    const filterParams = new URLSearchParams({
-      data_url: dataUrl,
-      slide: slideVal,
-      sample: sampleVal,
-    });
-    if (configB64) filterParams.set("config_b64", configB64);
+  if (!isLR) {
+    return (
+      <SpatialMapCanvas
+        dataUrl={dataUrl}
+        configB64={configB64}
+        slide={selectedSlide || "All"}
+        sample={selectedSample || "All"}
+        categoryCol={datasetConfig?.primary_annotation || ""}
+        viewMode="Spatial"
+        feature={{
+          type: "obs",
+          name: selectedInteraction,
+          label: selectedInteraction.replace("CCC_", ""),
+        }}
+        title={scoreTitle}
+        defaultColormap={0}
+      />
+    );
+  }
 
-    const embeddingKey = `obsm/${spatialKey}`;
-    const segmentationsFile =
-      sampleVal !== "All"
-        ? `${dataUrl}/aux_data/segmentations/segmentations_${sampleVal}.json`
-        : slideVal !== "All"
-          ? `${apiOrigin}/api/vitessce/obs_segmentations.json?${filterParams.toString()}`
-          : `${dataUrl}/aux_data/segmentations/segmentations.json`;
-
-    const obsLocationsFile = isFiltered
-      ? {
-          fileType: "obsLocations.csv",
-          url: `${apiOrigin}/api/vitessce/obs_locations.csv?${filterParams.toString()}`,
-          options: {
-            obsIndex: "obs_id",
-            obsLocations: ["x", "y"],
-          },
-          coordinationValues: { obsType: "cell" },
-        }
-      : {
-          fileType: "obsLocations.anndata.zarr",
-          url: `${zarrUrl}/`,
-          options: { path: embeddingKey },
-          coordinationValues: { obsType: "cell" },
-        };
-
-    const filesScore = [
-      obsLocationsFile,
-      {
-        fileType: "anndata.zarr",
-        url: `${zarrUrl}/`,
-        options: {
-          obsFeatureColumns: [{ path: `obs/${selectedInteraction}` }],
-        },
-        coordinationValues: { obsType: "cell" },
-      },
-      {
-        fileType: "obsSegmentations.json",
-        url: segmentationsFile,
-        coordinationValues: { obsType: "cell" },
-      },
-    ];
-
-    const filesGene = [
-      obsLocationsFile,
-      {
-        fileType: "obsFeatureMatrix.anndata.zarr",
-        url: `${zarrUrl}/`,
-        options: { path: "X" },
-        coordinationValues: { obsType: "cell" },
-      },
-      {
-        fileType: "obsSegmentations.json",
-        url: segmentationsFile,
-        coordinationValues: { obsType: "cell" },
-      },
-    ];
-
-    const coordinationSpace = {
-      dataset: {
-        DS_SCORE: "dataset-score",
-        DS_GENE: "dataset-gene",
-      },
-      embeddingType: { ET1: "current_view" },
-      featureSelection: {
-        FS_SCORE: [selectedInteraction],
-      },
-      obsColorEncoding: {
-        OCE_SCORE: "geneSelection",
-        OCE_LIGAND: "geneSelection",
-        OCE_RECEPTOR: "geneSelection",
-      },
-      featureValueColormap: {
-        CM_SCORE: "plasma",
-        CM_LIGAND: "viridis",
-        CM_RECEPTOR: "viridis",
-      },
-      featureValueColormapRange: {
-        FVR_SCORE: [0.0, 1.0],
-        FVR_LIGAND: [0.0, 1.0],
-        FVR_RECEPTOR: [0.0, 1.0],
-      },
-      spatialSegmentationLayer: {
-        SSL_SCORE: {
-          opacity: 0.9,
-          radius: 1,
-          visible: true,
-          stroked: false,
-        },
-        SSL_LIGAND: {
-          opacity: 0.9,
-          radius: 1,
-          visible: true,
-          stroked: false,
-        },
-        SSL_RECEPTOR: {
-          opacity: 0.9,
-          radius: 1,
-          visible: true,
-          stroked: false,
-        },
-      },
-      spatialZoom: { SZ1: null },
-      spatialTargetX: { STX1: null },
-      spatialTargetY: { STY1: null },
-    };
-
-    if (isLR) {
-      coordinationSpace.featureSelection.FS_LIGAND = [ligand];
-      coordinationSpace.featureSelection.FS_RECEPTOR = [receptor];
-    }
-
-    const scoreScopes = {
-      dataset: "DS_SCORE",
-      spatialSegmentationLayer: "SSL_SCORE",
-      featureSelection: "FS_SCORE",
-      obsColorEncoding: "OCE_SCORE",
-      featureValueColormap: "CM_SCORE",
-      featureValueColormapRange: "FVR_SCORE",
-      spatialZoom: "SZ1",
-      spatialTargetX: "STX1",
-      spatialTargetY: "STY1",
-    };
-
-    const ligandScopes = isLR
-      ? {
-          dataset: "DS_GENE",
-          spatialSegmentationLayer: "SSL_LIGAND",
-          featureSelection: "FS_LIGAND",
-          obsColorEncoding: "OCE_LIGAND",
-          featureValueColormap: "CM_LIGAND",
-          featureValueColormapRange: "FVR_LIGAND",
-          spatialZoom: "SZ1",
-          spatialTargetX: "STX1",
-          spatialTargetY: "STY1",
-        }
-      : null;
-
-    const receptorScopes = isLR
-      ? {
-          dataset: "DS_GENE",
-          spatialSegmentationLayer: "SSL_RECEPTOR",
-          featureSelection: "FS_RECEPTOR",
-          obsColorEncoding: "OCE_RECEPTOR",
-          featureValueColormap: "CM_RECEPTOR",
-          featureValueColormapRange: "FVR_RECEPTOR",
-          spatialZoom: "SZ1",
-          spatialTargetX: "STX1",
-          spatialTargetY: "STY1",
-        }
-      : null;
-
-    const layout = [];
-
-    // 2. BUILD THE GRID DYNAMICALLY BASED ON LAYOUT MODE
-    if (isLR) {
-      if (layoutMode === "horizontal") {
-        // Original layout: Top Interaction, Bottom Left Ligand, Bottom Right Receptor
-        layout.push({
-          component: "spatial",
-          coordinationScopes: scoreScopes,
-          x: 0,
-          y: 0,
-          w: 12,
-          h: 6,
-          props: {
-            title: `Interaction Score: ${selectedInteraction.replace("LR_", "")}`,
-          },
-        });
-        layout.push({
-          component: "spatial",
-          coordinationScopes: ligandScopes,
-          x: 0,
-          y: 6,
-          w: 6,
-          h: 6,
-          props: { title: `Ligand Expression: ${ligand}` },
-        });
-        layout.push({
-          component: "spatial",
-          coordinationScopes: receptorScopes,
-          x: 6,
-          y: 6,
-          w: 6,
-          h: 6,
-          props: { title: `Receptor Expression: ${receptor}` },
-        });
-      } else {
-        // New layout: Left Interaction, Top Right Ligand, Bottom Right Receptor
-        layout.push({
-          component: "spatial",
-          coordinationScopes: scoreScopes,
-          x: 0,
-          y: 0,
-          w: 6,
-          h: 12,
-          props: {
-            title: `Interaction Score: ${selectedInteraction.replace("LR_", "")}`,
-          },
-        });
-        layout.push({
-          component: "spatial",
-          coordinationScopes: ligandScopes,
-          x: 6,
-          y: 0,
-          w: 6,
-          h: 6,
-          props: { title: `Ligand Expression: ${ligand}` },
-        });
-        layout.push({
-          component: "spatial",
-          coordinationScopes: receptorScopes,
-          x: 6,
-          y: 6,
-          w: 6,
-          h: 6,
-          props: { title: `Receptor Expression: ${receptor}` },
-        });
-      }
-    } else {
-      // NMF condition (single big screen)
-      layout.push({
-        component: "spatial",
-        coordinationScopes: scoreScopes,
-        x: 0,
-        y: 0,
-        w: 12,
-        h: 12,
-        props: {
-          title: `NMF Factor Score: ${selectedInteraction.replace("CCC_", "")}`,
-        },
-      });
-    }
-
-    return {
-      version: "1.0.15",
-      name: "Spatial CCC Viewer",
-      initStrategy: "auto",
-      datasets: [
-        { uid: "dataset-score", files: filesScore },
-        { uid: "dataset-gene", files: filesGene },
-      ],
-      coordinationSpace,
-      layout,
-    };
-  }, [
-    selectedSlide,
-    selectedSample,
-    selectedInteraction,
-    ligand,
-    receptor,
-    datasetConfig,
-    spatialKey,
-    dataUrl,
-    configB64,
-    zarrUrl,
-    layoutMode,
-    isLR,
-  ]);
-
-  if (!config)
-    return <div className="p-4 text-textMuted">Loading visualization...</div>;
+  // LR pair: 3 synchronized spatial views (Interaction Score + Ligand RNA + Receptor RNA)
+  const isHorizontal = layoutMode === "horizontal";
 
   return (
-    <div className="w-full h-full relative">
-      <Vitessce
-        key={`vitessce-spatial-ccc-${selectedSlide}-${selectedSample}-${selectedInteraction}`}
-        config={config}
-        theme="light"
-      />
+    <div
+      className={`w-full h-full min-h-0 grid gap-2 p-2 bg-app ${
+        isHorizontal ? "grid-cols-3 grid-rows-1" : "grid-cols-2 grid-rows-2"
+      }`}
+    >
+      <div
+        data-report-panel-label={scoreTitle}
+        className={`min-h-0 rounded-lg border border-borderLight overflow-hidden shadow-sm ${
+          isHorizontal ? "col-span-1" : "col-span-2"
+        }`}
+      >
+        <SpatialMapCanvas
+          dataUrl={dataUrl}
+          configB64={configB64}
+          slide={selectedSlide || "All"}
+          sample={selectedSample || "All"}
+          categoryCol={datasetConfig?.primary_annotation || ""}
+          viewMode="Spatial"
+          feature={{
+            type: "obs",
+            name: selectedInteraction,
+            label: selectedInteraction.replace("LR_", ""),
+          }}
+          title={scoreTitle}
+          compact={isHorizontal}
+          defaultColormap={0}
+          syncGroup="spatial-ccc-lr"
+        />
+      </div>
+
+      <div
+        data-report-panel-label={`Ligand: ${ligand}`}
+        className="min-h-0 rounded-lg border border-borderLight overflow-hidden shadow-sm"
+      >
+        <SpatialMapCanvas
+          dataUrl={dataUrl}
+          configB64={configB64}
+          slide={selectedSlide || "All"}
+          sample={selectedSample || "All"}
+          categoryCol={datasetConfig?.primary_annotation || ""}
+          viewMode="Spatial"
+          feature={{ type: "gene", name: ligand, label: ligand }}
+          title={`Ligand: ${ligand}`}
+          compact={true}
+          defaultColormap={1}
+          syncGroup="spatial-ccc-lr"
+        />
+      </div>
+
+      <div
+        data-report-panel-label={`Receptor: ${receptor}`}
+        className="min-h-0 rounded-lg border border-borderLight overflow-hidden shadow-sm"
+      >
+        <SpatialMapCanvas
+          dataUrl={dataUrl}
+          configB64={configB64}
+          slide={selectedSlide || "All"}
+          sample={selectedSample || "All"}
+          categoryCol={datasetConfig?.primary_annotation || ""}
+          viewMode="Spatial"
+          feature={{ type: "gene", name: receptor, label: receptor }}
+          title={`Receptor: ${receptor}`}
+          compact={true}
+          defaultColormap={1}
+          syncGroup="spatial-ccc-lr"
+        />
+      </div>
     </div>
   );
 }

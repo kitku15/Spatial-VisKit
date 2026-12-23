@@ -1,13 +1,17 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
-import InfoModal from "../components/ui/InfoModal";
+import Plot from "../components/ui/PlotlyChart";
 import InfoTooltip from "../components/ui/InfoTooltip";
+import SlideSampleFilterBar from "../components/ui/SlideSampleFilterBar";
+import DockedToolbar from "../components/ui/DockedToolbar";
+import PanelCard from "../components/ui/PanelCard";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import RangeSliderField from "../components/ui/RangeSliderField";
+import KpiCard, { KpiStrip } from "../components/ui/KpiCard";
+import TabLoadingScreen from "../components/ui/TabLoadingScreen";
 import InsightSpatialAndMarkers from "../components/annotation/InsightSpatialAndMarkers";
 import RelabelSandbox from "../components/annotation/RelabelSandbox";
-import { tabInfo } from "../constants/infoHelper";
 import { ANNOTATION_TOOLTIPS } from "../constants/annotationTooltips";
 import { themeColors } from "../config/config";
 import { resolveCategoryColor } from "../utils/colorUtils";
@@ -17,10 +21,6 @@ import {
   useCompositionExtraQuery,
 } from "../hooks/useDatasetQueries";
 import { computePairMetrics } from "../utils/annotationMetrics";
-
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 const hexToRgba = (hex, alpha) => {
   if (!hex || !hex.startsWith("#") || hex.length < 7) {
@@ -604,114 +604,111 @@ export default function CellTypeAnnotation({
     setPinnedInsight(null);
   };
 
-  return (
-    <div className="p-6 pb-24 flex flex-col gap-5 h-full bg-app overflow-y-auto">
-      {/* Top Step Builder Card */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded flex flex-col gap-4">
-        <div className="flex flex-wrap justify-between items-center gap-3">
-          <div>
-            <h2 className="text-xl font-bold text-textMain flex items-center">
-              <span>Annotation Flow &amp; Agreement Workbench</span>
-              <InfoTooltip {...ANNOTATION_TOOLTIPS.flow_steps} />
-            </h2>
-            <p className="text-xs text-textMuted mt-0.5">
-              Compare clustering resolutions, cell-type annotations, and
-              metadata with live ARI/NMI agreement scores, Sankey flows, and
-              Jaccard overlap matrices.
-            </p>
-          </div>
+  if (loadingObs && !obsData) {
+    return (
+      <TabLoadingScreen
+        title="Loading Cell Type Annotation"
+        subtitle="Building annotation flows and cell-type mappings…"
+      />
+    );
+  }
 
-          <div className="flex items-center gap-3">
+  return (
+    <div className="flex flex-col h-full bg-app overflow-hidden">
+      {/* Unified Docked Chrome: Scope & View (Row 1) + Flow Steps (Row 2) */}
+      <DockedToolbar
+        subRow={
+          <>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-textMuted flex items-center shrink-0">
+              <span>Flow Steps</span>
+              <InfoTooltip {...ANNOTATION_TOOLTIPS.flow_steps} />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              {selectedCols.map((col, index) => (
+                <div
+                  key={`col-select-${index}`}
+                  className="flex items-center gap-1.5 min-w-[165px] flex-1 max-w-[260px]"
+                >
+                  <span className="text-[10px] font-bold uppercase text-textMuted shrink-0 tabular-nums">
+                    {index + 1}.
+                  </span>
+                  <select
+                    aria-label={`Flow step ${index + 1}`}
+                    className="w-full border border-borderMain px-2.5 h-8 rounded-md text-xs font-medium bg-panel text-textMain outline-none focus:border-borderDark"
+                    value={col}
+                    onChange={(e) => handleColumnChange(index, e.target.value)}
+                  >
+                    {allowedOptions.map((opt) => (
+                      <option key={`opt-${index}-${opt.value}`} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedCols.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={() => removeColumn(index)}
+                      className="bg-danger-light/60 text-danger-dark w-7 h-8 flex items-center justify-center rounded-md hover:bg-danger hover:text-textInverse border border-danger/30 transition-colors shrink-0 cursor-pointer"
+                      title="Remove this step"
+                    >
+                      ✕
+                    </button>
+                  )}
+                  {index < selectedCols.length - 1 && (
+                    <span className="text-textMuted font-bold px-0.5 shrink-0">
+                      →
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+
             <button
               type="button"
               onClick={addColumn}
-              className="bg-success-light text-success-dark border border-success px-3.5 h-9 rounded text-xs hover:bg-success hover:text-textInverse transition flex items-center justify-center font-bold"
+              className="bg-panel text-textMain border border-borderMain px-3 h-8 rounded-md text-xs hover:border-borderDark hover:bg-app transition-colors flex items-center justify-center font-semibold cursor-pointer whitespace-nowrap shrink-0"
             >
-              + Add Flow Step
+              + Add Step
             </button>
-            <div className="pl-3 border-l border-borderMain flex items-center h-9">
-              <InfoModal
-                title={tabInfo.annotation.title}
-                content={tabInfo.annotation.content}
-              />
-            </div>
-          </div>
-        </div>
+          </>
+        }
+      >
+        {(availableSlides.length > 1 || availableSamples.length > 1) && (
+          <SlideSampleFilterBar
+            slides={availableSlides}
+            selectedSlide={selectedSlide}
+            onSlideChange={(nextSlide) => {
+              setSelectedSlide(nextSlide);
+              setSelectedSample("All");
+            }}
+            samples={availableSamples}
+            selectedSample={effectiveSample}
+            onSampleChange={setSelectedSample}
+            showSample={availableSamples.length > 1}
+            slideAriaLabel="Select annotation slide"
+            sampleAriaLabel="Select annotation sample"
+          />
+        )}
 
-        {/* Step Dropdowns */}
-        <div className="flex flex-wrap gap-3 items-end">
-          {selectedCols.map((col, index) => (
-            <div
-              key={`col-select-${index}`}
-              className="flex-1 min-w-[190px] flex items-end gap-1.5"
-            >
-              <div className="flex-1">
-                <label className="block text-[11px] font-bold text-textMuted mb-1 uppercase tracking-wider">
-                  Step {index + 1}
-                </label>
-                <select
-                  className="w-full border border-borderMain px-2.5 h-9 rounded text-sm bg-panel text-textMain outline-none focus:border-primary"
-                  value={col}
-                  onChange={(e) => handleColumnChange(index, e.target.value)}
-                >
-                  {allowedOptions.map((opt) => (
-                    <option key={`opt-${index}-${opt.value}`} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {selectedCols.length > 2 && (
-                <button
-                  type="button"
-                  onClick={() => removeColumn(index)}
-                  className="bg-danger-light text-danger w-9 h-9 flex items-center justify-center rounded hover:bg-danger hover:text-textInverse border border-danger-light transition-colors shrink-0"
-                  title="Remove this step"
-                >
-                  ✕
-                </button>
-              )}
-              {index < selectedCols.length - 1 && (
-                <div className="text-textMuted font-bold px-1.5 h-9 flex items-center">
-                  →
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Controls Toolbar: View Mode, Slide/Sample Filter, Min-Flow Slider / Matrix Mode */}
-      <div className="bg-panel px-4 py-3 border border-borderLight shadow-sm rounded flex flex-wrap items-center justify-between gap-4 text-xs">
         {/* View Mode Switcher */}
-        <div className="flex items-center gap-1.5">
-          <span className="font-bold uppercase tracking-wider text-textMuted mr-1">
-            View:
-          </span>
-          <div className="inline-flex rounded border border-borderMain overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setViewMode("sankey")}
-              className={`px-3 h-8 font-semibold transition-colors ${
-                viewMode === "sankey"
-                  ? "bg-primary text-textInverse"
-                  : "bg-panel text-textMain hover:bg-app"
-              }`}
-            >
-              Sankey Flow
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("matrix")}
-              className={`px-3 h-8 font-semibold transition-colors ${
-                viewMode === "matrix"
-                  ? "bg-primary text-textInverse"
-                  : "bg-panel text-textMain hover:bg-app"
-              }`}
-            >
-              Overlap Matrix
-            </button>
-          </div>
+        <div
+          className={`flex items-center gap-1.5 ${
+            availableSlides.length > 1 || availableSamples.length > 1
+              ? "border-l border-borderMain pl-4"
+              : ""
+          }`}
+        >
+          <SegmentedControl
+            variant="neutral"
+            value={viewMode}
+            onChange={setViewMode}
+            ariaLabel="Annotation view mode"
+            options={[
+              { id: "sankey", label: "Sankey Flow" },
+              { id: "matrix", label: "Overlap Matrix" },
+            ]}
+          />
           <InfoTooltip
             {...(viewMode === "matrix"
               ? ANNOTATION_TOOLTIPS.view_matrix
@@ -719,100 +716,49 @@ export default function CellTypeAnnotation({
           />
         </div>
 
-        {/* Slide / Sample Filter */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {availableSlides.length > 1 && (
-            <label className="flex items-center gap-1.5 font-semibold text-textMuted">
-              Slide:
-              <select
-                value={selectedSlide}
-                onChange={(e) => {
-                  setSelectedSlide(e.target.value);
-                  setSelectedSample("All");
-                }}
-                className="border border-borderMain rounded px-2 h-8 bg-panel text-textMain font-medium outline-none focus:border-primary max-w-[180px]"
-              >
-                {availableSlides.map((s) => (
-                  <option key={s} value={s}>
-                    {s === "All" ? "All Slides" : s}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {availableSamples.length > 1 && (
-            <label className="flex items-center gap-1.5 font-semibold text-textMuted">
-              Sample:
-              <select
-                value={effectiveSample}
-                onChange={(e) => setSelectedSample(e.target.value)}
-                className="border border-borderMain rounded px-2 h-8 bg-panel text-textMain font-medium outline-none focus:border-primary max-w-[180px]"
-              >
-                {availableSamples.map((s) => (
-                  <option key={s} value={s}>
-                    {s === "All" ? "All Samples" : s}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <InfoTooltip {...ANNOTATION_TOOLTIPS.slide_sample_filter} />
-        </div>
-
         {/* Contextual Controls: Min-Flow Slider (Sankey) OR Matrix Mode (Heatmap) */}
-        {viewMode === "sankey" ? (
-          <div className="flex flex-wrap items-center gap-2 min-h-[32px]">
-            <label className="flex items-center gap-2 h-8 font-semibold text-textMuted">
-              <span>Min Flow:</span>
-              <input
-                type="range"
+        <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
+          {viewMode === "sankey" ? (
+            <div className="flex flex-wrap items-center gap-2 min-h-[32px]">
+              <RangeSliderField
+                label="Min Flow"
+                value={minFlowPct}
+                onChange={setMinFlowPct}
                 min={0}
                 max={5}
                 step={0.1}
-                value={minFlowPct}
-                onChange={(e) => setMinFlowPct(parseFloat(e.target.value))}
-                className="w-28 accent-primary"
-                aria-label="Minimum flow percentage"
+                format={(v) => `${v.toFixed(1)}%`}
+                trackClassName="w-28"
+                ariaLabel="Minimum flow percentage"
               />
-              <span className="font-mono text-textMain w-10">
-                {minFlowPct.toFixed(1)}%
-              </span>
-            </label>
-            <InfoTooltip {...ANNOTATION_TOOLTIPS.min_flow} />
-            {sankeyModel && sankeyModel.hiddenLinks > 0 && (
-              <span className="text-[11px] bg-app border border-borderLight text-textMuted px-2 py-0.5 rounded">
-                {sankeyModel.hiddenLinks} tiny links hidden
-              </span>
-            )}
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded border border-borderMain overflow-hidden">
-              {[
-                { id: "row_pct", label: "Row %" },
-                { id: "col_pct", label: "Col %" },
-                { id: "jaccard", label: "Jaccard" },
-                { id: "counts", label: "Counts" },
-              ].map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setMatrixMode(m.id)}
-                  className={`px-2.5 h-8 font-semibold transition-colors ${
-                    matrixMode === m.id
-                      ? "bg-primary text-textInverse"
-                      : "bg-panel text-textMain hover:bg-app"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+              <InfoTooltip {...ANNOTATION_TOOLTIPS.min_flow} />
+              {sankeyModel && sankeyModel.hiddenLinks > 0 && (
+                <span className="text-[11px] bg-app border border-borderLight text-textMuted px-2 py-0.5 rounded tabular-nums">
+                  {sankeyModel.hiddenLinks} tiny links hidden
+                </span>
+              )}
             </div>
-            <InfoTooltip {...ANNOTATION_TOOLTIPS.matrix_mode} />
-          </div>
-        )}
-      </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <SegmentedControl
+                value={matrixMode}
+                onChange={setMatrixMode}
+                ariaLabel="Matrix normalization mode"
+                options={[
+                  { id: "row_pct", label: "Row %" },
+                  { id: "col_pct", label: "Col %" },
+                  { id: "jaccard", label: "Jaccard" },
+                  { id: "counts", label: "Counts" },
+                ]}
+              />
+              <InfoTooltip {...ANNOTATION_TOOLTIPS.matrix_mode} />
+            </div>
+          )}
+        </div>
+      </DockedToolbar>
 
+      {/* Scrollable Analytical Dashboard Content */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-20 flex flex-col gap-4">
       {/* Quantitative Agreement KPI Banner */}
       {activePair && (
         <div className="flex flex-col gap-2">
@@ -828,8 +774,8 @@ export default function CellTypeAnnotation({
                   onClick={() => setActivePairIdx(idx)}
                   className={`px-2.5 py-1 rounded border font-semibold transition-colors ${
                     effectivePairIdx === idx
-                      ? "bg-primary text-textInverse border-primary"
-                      : "bg-panel text-textMain border-borderLight hover:bg-hover"
+                      ? "bg-ink text-white border-ink"
+                      : "bg-panel text-textMain border-borderLight hover:border-borderDark hover:bg-app"
                   }`}
                 >
                   {p.labelA} → {p.labelB}
@@ -838,95 +784,63 @@ export default function CellTypeAnnotation({
             </div>
           )}
 
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="bg-panel p-3 border border-borderLight rounded shadow-sm">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted flex items-center">
-                <span>Adjusted Rand Index (ARI)</span>
-                <InfoTooltip {...ANNOTATION_TOOLTIPS.metric_ari} />
-              </div>
-              <div className="text-xl font-bold text-textMain mt-0.5 font-mono">
-                {activePair.metrics.ari.toFixed(3)}
-              </div>
-              <div className="text-[11px] text-textMuted">
-                {activePair.labelA} ↔ {activePair.labelB}
-              </div>
-            </div>
-
-            <div className="bg-panel p-3 border border-borderLight rounded shadow-sm">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted flex items-center">
-                <span>Normalized Mutual Info (NMI)</span>
-                <InfoTooltip {...ANNOTATION_TOOLTIPS.metric_nmi} />
-              </div>
-              <div className="text-xl font-bold text-textMain mt-0.5 font-mono">
-                {activePair.metrics.nmi.toFixed(3)}
-              </div>
-              <div className="text-[11px] text-textMuted">
-                0 (independent) → 1 (identical)
-              </div>
-            </div>
-
-            <div className="bg-panel p-3 border border-borderLight rounded shadow-sm">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted flex items-center">
-                <span>Weighted Mean Purity</span>
-                <InfoTooltip {...ANNOTATION_TOOLTIPS.metric_purity} />
-              </div>
-              <div className="text-xl font-bold text-textMain mt-0.5 font-mono">
-                {(activePair.metrics.weightedPurity * 100).toFixed(1)}%
-              </div>
-              <div className="text-[11px] text-textMuted">
-                Dominant-match cohesion
-              </div>
-            </div>
-
-            <div className="bg-panel p-3 border border-borderLight rounded shadow-sm">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted flex items-center">
-                <span>Mean Norm. Entropy</span>
-                <InfoTooltip {...ANNOTATION_TOOLTIPS.metric_entropy} />
-              </div>
-              <div className="text-xl font-bold text-textMain mt-0.5 font-mono">
-                {activePair.metrics.meanNormEntropy.toFixed(3)}
-              </div>
-              <div className="text-[11px] text-textMuted">
-                Lower = cleaner transitions
-              </div>
-            </div>
-
-            <div className="bg-panel p-3 border border-borderLight rounded shadow-sm">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-textMuted">
-                Cells Compared
-              </div>
-              <div className="text-xl font-bold text-textMain mt-0.5 font-mono">
-                {activePair.metrics.total.toLocaleString()}
-              </div>
-              <div className="text-[11px] text-textMuted">
-                {activePair.metrics.rowLabels.length} →{" "}
-                {activePair.metrics.colLabels.length} groups
-              </div>
-            </div>
-          </div>
+          <KpiStrip columns={5}>
+            <KpiCard
+              label="Adjusted Rand Index (ARI)"
+              tooltip={<InfoTooltip {...ANNOTATION_TOOLTIPS.metric_ari} />}
+              value={activePair.metrics.ari.toFixed(3)}
+              subtext={`${activePair.labelA} ↔ ${activePair.labelB}`}
+            />
+            <KpiCard
+              label="Normalized Mutual Info (NMI)"
+              tooltip={<InfoTooltip {...ANNOTATION_TOOLTIPS.metric_nmi} />}
+              value={activePair.metrics.nmi.toFixed(3)}
+              subtext="0 (independent) → 1 (identical)"
+            />
+            <KpiCard
+              label="Weighted Mean Purity"
+              tooltip={<InfoTooltip {...ANNOTATION_TOOLTIPS.metric_purity} />}
+              value={`${(activePair.metrics.weightedPurity * 100).toFixed(1)}%`}
+              subtext="Dominant-match cohesion"
+            />
+            <KpiCard
+              label="Mean Norm. Entropy"
+              tooltip={<InfoTooltip {...ANNOTATION_TOOLTIPS.metric_entropy} />}
+              value={activePair.metrics.meanNormEntropy.toFixed(3)}
+              subtext="Lower = cleaner transitions"
+            />
+            <KpiCard
+              label="Cells Compared"
+              value={activePair.metrics.total.toLocaleString()}
+              subtext={`${activePair.metrics.rowLabels.length} → ${activePair.metrics.colLabels.length} groups`}
+            />
+          </KpiStrip>
         </div>
       )}
 
       {/* Main Split: Visualization (Left) + Bidirectional Insights (Right) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
         {/* Left: Sankey OR Matrix (8/12) */}
-        <div className="xl:col-span-8 bg-panel p-4 border border-borderLight shadow-sm rounded flex flex-col">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <h3 className="font-bold text-sm text-textMain">
-              {viewMode === "sankey"
-                ? `Multi-Step Annotation Flow (${selectedCols
-                    .map((c) => colLabelMap[c] || c)
-                    .join(" → ")})`
-                : `Overlap Matrix: ${activePair?.labelA || ""} vs. ${
-                    activePair?.labelB || ""
-                  }`}
-            </h3>
+        <PanelCard
+          className="xl:col-span-8"
+          title={
+            viewMode === "sankey"
+              ? `Multi-Step Annotation Flow (${selectedCols
+                  .map((c) => colLabelMap[c] || c)
+                  .join(" → ")})`
+              : `Overlap Matrix: ${activePair?.labelA || ""} vs. ${
+                  activePair?.labelB || ""
+                }`
+          }
+          headerRight={
             <span className="text-[11px] text-textMuted">
               Click any{" "}
               {viewMode === "sankey" ? "node or ribbon" : "matrix cell"} to pin
               in Insights
             </span>
-          </div>
+          }
+          bodyClassName="p-3 flex-1 flex flex-col"
+        >
 
           <div
             className="w-full bg-app border border-borderLight rounded flex items-center justify-center"
@@ -986,25 +900,26 @@ export default function CellTypeAnnotation({
               />
             ) : null}
           </div>
-        </div>
+        </PanelCard>
 
         {/* Right: Bidirectional Node & Bridge Insights (4/12) */}
-        <div className="xl:col-span-4 bg-panel p-4 border border-borderLight shadow-sm rounded flex flex-col max-h-[600px] overflow-y-auto">
-          <div className="flex items-center justify-between border-b border-borderLight pb-2 mb-3">
-            <h3 className="font-bold text-sm text-textMain flex items-center">
-              <span>Insights</span>
-              <InfoTooltip {...ANNOTATION_TOOLTIPS.insight_panel} />
-            </h3>
-            {pinnedInsight && (
+        <PanelCard
+          className="xl:col-span-4 max-h-[600px]"
+          title="Insights"
+          tooltip={<InfoTooltip {...ANNOTATION_TOOLTIPS.insight_panel} />}
+          headerRight={
+            pinnedInsight ? (
               <button
                 type="button"
                 onClick={() => setPinnedInsight(null)}
-                className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100"
+                className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 cursor-pointer"
               >
                 Pinned ✕
               </button>
-            )}
-          </div>
+            ) : null
+          }
+          bodyClassName="p-4 flex-1 overflow-y-auto"
+        >
 
           {!activeInsight ? (
             <p className="text-xs text-textMuted leading-relaxed">
@@ -1014,8 +929,8 @@ export default function CellTypeAnnotation({
             </p>
           ) : activeInsight.kind === "bridge" ? (
             <div className="flex flex-col gap-3 text-xs">
-              <div className="bg-primary-light/60 border border-primary/30 p-3 rounded">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-primary-dark mb-1">
+              <div className="bg-app border border-borderMain p-3 rounded-md">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-textMuted mb-1">
                   Selected Bridge / Flow
                 </div>
                 <div className="text-sm font-bold text-textMain">
@@ -1041,7 +956,7 @@ export default function CellTypeAnnotation({
                   <div className="text-[10px] uppercase font-bold text-textMuted">
                     Jaccard Overlap
                   </div>
-                  <div className="text-base font-bold font-mono text-primary">
+                  <div className="text-base font-bold font-mono tabular-nums text-textMain">
                     {activeInsight.jaccard.toFixed(3)}
                   </div>
                 </div>
@@ -1179,7 +1094,7 @@ export default function CellTypeAnnotation({
               />
             </div>
           )}
-        </div>
+        </PanelCard>
       </div>
 
       {/* Phase 2: Interactive Cluster Relabeling & Export Sandbox */}
@@ -1193,6 +1108,7 @@ export default function CellTypeAnnotation({
           onChangeRelabelState={setRelabelState}
         />
       )}
+      </div>
     </div>
   );
 }

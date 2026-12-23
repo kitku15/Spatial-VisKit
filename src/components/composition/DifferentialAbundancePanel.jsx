@@ -1,16 +1,12 @@
 "use client";
 
 import { useState, useMemo, useCallback } from "react";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../ui/PlotlyChart";
 import { themeColors } from "../../config/config";
 import InfoTooltip from "../ui/InfoTooltip";
 import { COMPOSITION_TOOLTIPS } from "../../constants/compositionTooltips";
 import { useCompositionDiffAbundanceQuery } from "../../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 function sigStars(q) {
   if (q === null || q === undefined) return "";
@@ -224,7 +220,7 @@ export default function DifferentialAbundancePanel({
   }
 
   return (
-    <div className="bg-panel border border-borderLight shadow-sm rounded p-4 flex flex-col gap-4">
+    <div className="bg-panel border border-borderLight shadow-xs rounded-lg p-4 flex flex-col gap-4">
       {/* Header & 2-Group Comparison Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-borderLight pb-3">
         <div>
@@ -305,7 +301,7 @@ export default function DifferentialAbundancePanel({
             type="button"
             onClick={handleExportStatsCsv}
             disabled={!rows.length}
-            className="px-3 h-8 rounded font-semibold bg-primary text-textInverse hover:bg-primary-dark disabled:opacity-50 transition-colors"
+            className="px-3 h-8 rounded-md border border-borderMain bg-panel text-textMain font-semibold hover:border-borderDark hover:bg-app disabled:opacity-45 transition-colors cursor-pointer"
           >
             Export Stats CSV
           </button>

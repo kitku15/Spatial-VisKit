@@ -3,7 +3,7 @@ export default function ExportButton({ onClick, title = "Export Image" }) {
     <button
       onClick={onClick}
       title={title}
-      className="absolute top-2 right-2 z-50 bg-panel text-textMuted hover:text-primary border border-borderMain hover:border-primary shadow-sm rounded p-1.5 transition-colors group"
+      className="absolute top-2 right-2 z-50 w-9 h-9 inline-flex items-center justify-center bg-panel text-textMuted hover:text-primary border border-borderMain hover:border-primary shadow-sm rounded transition-colors cursor-pointer group"
     >
       <svg
         className="w-5 h-5"
@@ -24,7 +24,7 @@ export default function ExportButton({ onClick, title = "Export Image" }) {
         />
       </svg>
       {/* Tooltip on hover */}
-      <span className="absolute hidden group-hover:block top-full mt-2 right-0 w-max bg-gray-800 text-white text-xs py-1 px-2 rounded">
+      <span className="absolute top-full mt-2 right-0 w-max bg-header text-textInverse border border-white/10 shadow-md text-xs py-1 px-2 rounded pointer-events-none opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-[opacity,transform] duration-150 ease-out">
         {title}
       </span>
     </button>

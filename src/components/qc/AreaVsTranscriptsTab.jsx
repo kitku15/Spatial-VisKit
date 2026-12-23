@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import QcPlot from "./QcPlot";
-import QcInfoTooltip from "./QcInfoTooltip";
+import InfoTooltip from "../ui/InfoTooltip";
 import { QC_TOOLTIPS } from "../../constants/qcTooltips";
 import { themeColors } from "../../config/config";
 
@@ -194,7 +194,7 @@ export default function AreaVsTranscriptsTab({ areaVsCounts }) {
         <div>
           <h3 className="font-bold text-textMain text-base flex items-center">
             <span>Cell Area vs. Total Transcripts (2D Density)</span>
-            <QcInfoTooltip {...QC_TOOLTIPS.biv_heatmap} />
+            <InfoTooltip {...QC_TOOLTIPS.biv_heatmap} />
           </h3>
           <p className="text-xs text-textMuted">
             {areaVsCounts.n_cells.toLocaleString()} post-filter cells • Median
@@ -212,7 +212,7 @@ export default function AreaVsTranscriptsTab({ areaVsCounts }) {
                 onClick={() => setScaleMode("log10")}
                 className={`px-2.5 h-8 font-semibold transition-colors ${
                   scaleMode === "log10"
-                    ? "bg-primary text-textInverse"
+                    ? "bg-ink text-white"
                     : "bg-panel text-textMain hover:bg-app"
                 }`}
               >
@@ -223,14 +223,14 @@ export default function AreaVsTranscriptsTab({ areaVsCounts }) {
                 onClick={() => setScaleMode("linear")}
                 className={`px-2.5 h-8 font-semibold transition-colors ${
                   scaleMode === "linear"
-                    ? "bg-primary text-textInverse"
+                    ? "bg-ink text-white"
                     : "bg-panel text-textMain hover:bg-app"
                 }`}
               >
                 Linear (p99)
               </button>
             </div>
-            <QcInfoTooltip {...QC_TOOLTIPS.biv_scale} />
+            <InfoTooltip {...QC_TOOLTIPS.biv_scale} />
           </div>
 
           <label className="flex items-center gap-1.5 cursor-pointer font-medium text-textMain">
@@ -241,7 +241,7 @@ export default function AreaVsTranscriptsTab({ areaVsCounts }) {
               className="accent-primary"
             />
             Density Slope Lines
-            <QcInfoTooltip {...QC_TOOLTIPS.biv_slopes} />
+            <InfoTooltip {...QC_TOOLTIPS.biv_slopes} />
           </label>
           <label className="flex items-center gap-1.5 cursor-pointer font-medium text-textMain">
             <input
@@ -251,7 +251,7 @@ export default function AreaVsTranscriptsTab({ areaVsCounts }) {
               className="accent-primary"
             />
             Quadrant Guides
-            <QcInfoTooltip {...QC_TOOLTIPS.biv_quadrants} />
+            <InfoTooltip {...QC_TOOLTIPS.biv_quadrants} />
           </label>
         </div>
       </div>

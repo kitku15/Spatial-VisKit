@@ -81,8 +81,6 @@ export default function CohortDrawer() {
       .catch(() => {});
   }, [isDrawerOpen, dataUrl, configB64, schema, newCol]);
 
-  if (!isDrawerOpen) return null;
-
   const savedSelectionIds = new Set(
     cohorts.map((c) => c.sourceSelectionId).filter(Boolean),
   );
@@ -223,13 +221,28 @@ export default function CohortDrawer() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/30 backdrop-blur-[1px]">
+    <div
+      aria-hidden={!isDrawerOpen}
+      inert={!isDrawerOpen}
+      className={`fixed inset-0 z-50 flex justify-end bg-black/30 backdrop-blur-[1px] transition-opacity duration-200 ease-out ${
+        isDrawerOpen
+          ? "opacity-100 pointer-events-auto"
+          : "opacity-0 pointer-events-none"
+      }`}
+    >
       <div
         className="flex-1"
         onClick={() => setIsDrawerOpen(false)}
         aria-hidden="true"
       />
-      <div className="w-full max-w-md bg-panel border-l border-borderMain shadow-2xl flex flex-col h-full overflow-hidden">
+      <div
+        role="dialog"
+        aria-modal={isDrawerOpen ? "true" : undefined}
+        aria-label="Cohorts and Saved ROIs"
+        className={`w-full max-w-md bg-panel border-l border-borderMain shadow-2xl flex flex-col h-full overflow-hidden transition-transform duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isDrawerOpen ? "translate-x-0" : "translate-x-full"
+        }`}
+      >
         {/* Header */}
         <div className="px-5 py-4 border-b border-borderLight flex items-center justify-between bg-app">
           <div>
@@ -243,7 +256,7 @@ export default function CohortDrawer() {
           <button
             type="button"
             onClick={() => setIsDrawerOpen(false)}
-            className="w-8 h-8 rounded hover:bg-borderLight text-textMuted hover:text-textMain font-bold cursor-pointer"
+            className="w-9 h-9 inline-flex items-center justify-center rounded-lg hover:bg-borderLight text-textMuted hover:text-textMain font-bold cursor-pointer shrink-0"
             aria-label="Close Cohorts Drawer"
           >
             ✕
@@ -378,8 +391,9 @@ export default function CohortDrawer() {
                         type="button"
                         onClick={() => handleExportMuSpAn(c)}
                         disabled={exportBusy}
+                        aria-busy={exportBusy}
                         title="Export selection as MuSpAn CSV"
-                        className="text-[11px] font-semibold px-2 py-0.5 rounded border border-borderMain bg-panel text-textMain hover:border-primary hover:text-primary cursor-pointer"
+                        className="text-[11px] font-semibold px-2 py-0.5 rounded border border-borderMain bg-panel text-textMain hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                       >
                         MuSpAn CSV
                       </button>
@@ -482,16 +496,16 @@ export default function CohortDrawer() {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="px-2 py-2 text-xs font-semibold rounded border border-borderMain bg-panel text-textMain hover:border-primary hover:text-primary cursor-pointer"
+              className="px-2 py-2 text-xs font-semibold rounded border border-borderMain bg-panel text-textMain hover:border-primary hover:text-primary cursor-pointer whitespace-nowrap truncate"
               title="Import Spatial-VisKit Cohorts JSON or Pipeline/QuPath GeoJSON"
             >
-              Import JSON / GeoJSON
+              Import JSON/Geo
             </button>
             <button
               type="button"
               onClick={exportCohortsJson}
               disabled={cohorts.length === 0}
-              className="px-2 py-2 text-xs font-semibold rounded border border-borderMain bg-panel text-textMain hover:border-primary hover:text-primary disabled:opacity-40 cursor-pointer"
+              className="px-2 py-2 text-xs font-semibold rounded border border-borderMain bg-panel text-textMain hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
               title="Export Cohorts JSON to share with collaborators"
             >
               Export JSON
@@ -500,10 +514,11 @@ export default function CohortDrawer() {
               type="button"
               onClick={handleExportGeoJSON}
               disabled={cohorts.length === 0 || exportBusy}
-              className="px-2 py-2 text-xs font-bold rounded bg-primary text-textInverse hover:bg-primary-dark disabled:opacity-40 cursor-pointer"
-              title="Export ROIs as GeoJSON"
+              aria-busy={exportBusy}
+              className="px-2 py-2 text-xs font-bold rounded bg-primary text-textInverse hover:bg-primary-dark disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+              title="Export ROIs as GeoJSON for scSpatial-Kit pipeline"
             >
-              Pipeline GeoJSON
+              Export GeoJSON
             </button>
           </div>
           <input

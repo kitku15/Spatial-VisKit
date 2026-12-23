@@ -1,11 +1,14 @@
 "use client";
 
+import { useContext, useMemo } from "react";
 import { useQuery, useQueries } from "@tanstack/react-query";
 import * as d3 from "d3";
 import { API_BASE_URL } from "../config/config";
+import { ViewerContext } from "../providers/viewerContext";
+import { applyCustomCategoriesToObs } from "../hooks/useCustomCategories";
 
-export async function fetchJson(url) {
-  const res = await fetch(url);
+export async function fetchJson(url, signal) {
+  const res = await fetch(url, signal ? { signal } : undefined);
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} fetching ${url}`);
   }
@@ -21,9 +24,10 @@ export function useMetadataQuery(dataUrl, configB64 = "", options = {}) {
   const cleanUrl = normalizeDataUrl(dataUrl);
   return useQuery({
     queryKey: ["metadata", cleanUrl, configB64 || ""],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       fetchJson(
         `${API_BASE_URL}/api/metadata?data_url=${encodeURIComponent(cleanUrl)}&config_b64=${configB64 || ""}`,
+        signal,
       ),
     enabled: Boolean(cleanUrl) && (options.enabled ?? true),
     ...options,
@@ -35,9 +39,10 @@ export function useGenesQuery(dataUrl, options = {}) {
   const cleanUrl = normalizeDataUrl(dataUrl);
   return useQuery({
     queryKey: ["genes", cleanUrl],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       fetchJson(
         `${API_BASE_URL}/api/genes?data_url=${encodeURIComponent(cleanUrl)}`,
+        signal,
       ),
     enabled: Boolean(cleanUrl) && (options.enabled ?? true),
     ...options,
@@ -47,22 +52,31 @@ export function useGenesQuery(dataUrl, options = {}) {
 /** GET /api/obs (pass options.cols = ["col1", ...] to fetch only specific columns) */
 export function useObsQuery(dataUrl, configB64 = "", options = {}) {
   const cleanUrl = normalizeDataUrl(dataUrl);
+  const viewerCtx = useContext(ViewerContext);
+  const customCategories = viewerCtx?.customCategories;
   const { cols, ...queryOptions } = options;
   const colsParam =
     Array.isArray(cols) && cols.length > 0 ? cols.join(",") : "";
-  return useQuery({
+  const query = useQuery({
     queryKey: ["obs", cleanUrl, configB64 || "", colsParam],
-    queryFn: () => {
+    queryFn: ({ signal }) => {
       const qs = new URLSearchParams({
         data_url: cleanUrl,
         config_b64: configB64 || "",
       });
       if (colsParam) qs.set("cols", colsParam);
-      return fetchJson(`${API_BASE_URL}/api/obs?${qs.toString()}`);
+      return fetchJson(`${API_BASE_URL}/api/obs?${qs.toString()}`, signal);
     },
     enabled: Boolean(cleanUrl) && (queryOptions.enabled ?? true),
     ...queryOptions,
   });
+
+  const augmentedData = useMemo(
+    () => applyCustomCategoriesToObs(query.data, customCategories),
+    [query.data, customCategories],
+  );
+
+  return { ...query, data: augmentedData };
 }
 
 /** GET /api/locations */
@@ -70,9 +84,10 @@ export function useLocationsQuery(dataUrl, configB64 = "", options = {}) {
   const cleanUrl = normalizeDataUrl(dataUrl);
   return useQuery({
     queryKey: ["locations", cleanUrl, configB64 || ""],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       fetchJson(
         `${API_BASE_URL}/api/locations?data_url=${encodeURIComponent(cleanUrl)}&config_b64=${configB64 || ""}`,
+        signal,
       ),
     enabled: Boolean(cleanUrl) && (options.enabled ?? true),
     ...options,

@@ -1,27 +1,32 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../components/ui/PlotlyChart";
 import {
   themeColors,
   largeColorPalette,
   DEFAULT_MORPH_METRIC,
 } from "../config/config";
 import VitessceSpatialStats from "../components/vitessce/VitessceSpatialStats";
-import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
-import { tabInfo } from "../constants/infoHelper";
+import DockedToolbar from "../components/ui/DockedToolbar";
+import CardHeader from "../components/ui/CardHeader";
+import PanelCard from "../components/ui/PanelCard";
+import RangeSliderField from "../components/ui/RangeSliderField";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import SearchInput from "../components/ui/SearchInput";
+import PinToReportButton from "../components/ui/PinToReportButton";
+import { captureSpatialContainer } from "../utils/reportCapture";
+import SlideSampleFilterBar from "../components/ui/SlideSampleFilterBar";
+import ToolbarActionButton from "../components/ui/ToolbarActionButton";
+import TabLoadingScreen from "../components/ui/TabLoadingScreen";
 import { SPATIAL_STATS_TOOLTIPS } from "../constants/analysisTooltips";
 import { buildMultiplexHref } from "../utils/deepLinks";
 import { resolveCategoryColor } from "../utils/colorUtils";
 import { useDataset } from "../providers/viewerContext";
 import { useAuxJsonQuery, useAuxCsvQuery } from "../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 const CONTROL_PROBE_RE = /^(negprb|systemcontrol|blank|negative|falsecode)/i;
 
@@ -31,16 +36,31 @@ export default function SpatialStats({
   customColors = {},
   datasetConfig,
 }) {
-  const dynamicAnnotations = datasetConfig?.dynamic_annotations || [];
+  const dynamicAnnotations = useMemo(
+    () => datasetConfig?.dynamic_annotations || [],
+    [datasetConfig],
+  );
   const extraObsSets = useMemo(
     () => datasetConfig?.extra_obs_sets || [],
     [datasetConfig],
   );
   const { dataUrl } = useDataset();
 
+  const primaryAnnCol = datasetConfig?.primary_annotation || "";
+  const primaryAnnOptionName = useMemo(() => {
+    if (!primaryAnnCol) return "";
+    const match = extraObsSets.find(
+      (s) => s.path === `obs/${primaryAnnCol}` || s.name === primaryAnnCol,
+    );
+    return match ? match.name : primaryAnnCol;
+  }, [primaryAnnCol, extraObsSets]);
+
   const [activeTab, setActiveTab] = useState("nhood");
+  const mapWrapRef = useRef(null);
   const [activeCategory, setActiveCategory] = useState(
-    dynamicAnnotations[0]?.name || "Cell Clusters (Leiden)",
+    primaryAnnOptionName ||
+      dynamicAnnotations[0]?.name ||
+      "Cell Clusters (Leiden)",
   );
 
   const hierarchy = useMemo(
@@ -102,27 +122,27 @@ export default function SpatialStats({
     ? `aux_data/spatial_stats/${selectedSample}`
     : "";
 
-  const { data: nhoodData = null } = useAuxJsonQuery(
+  const { data: nhoodData = null, isLoading: loadingNhood } = useAuxJsonQuery(
     dataUrl,
     hasSample ? `${sampleBase}/nhood_enrichment_${selectedSample}.json` : "",
     { enabled: hasSample, retry: false },
   );
-  const { data: centralityData = null } = useAuxJsonQuery(
+  const { data: centralityData = null, isLoading: loadingCentrality } = useAuxJsonQuery(
     dataUrl,
     hasSample ? `${sampleBase}/centrality_scores_${selectedSample}.json` : "",
     { enabled: hasSample, retry: false },
   );
-  const { data: pcfData = null } = useAuxJsonQuery(
+  const { data: pcfData = null, isLoading: loadingPcf } = useAuxJsonQuery(
     dataUrl,
     hasSample ? `${sampleBase}/cross_pcf_all.json` : "",
     { enabled: hasSample, retry: false },
   );
-  const { data: moranCsv } = useAuxCsvQuery(
+  const { data: moranCsv, isLoading: loadingMoran } = useAuxCsvQuery(
     dataUrl,
     hasSample ? `${sampleBase}/moranI_results_${selectedSample}.csv` : "",
     { enabled: hasSample, retry: false },
   );
-  const { data: morphCsv } = useAuxCsvQuery(
+  const { data: morphCsv, isLoading: loadingMorph } = useAuxCsvQuery(
     dataUrl,
     hasSample ? `${sampleBase}/morphometrics.csv` : "",
     { enabled: hasSample, retry: false },
@@ -130,6 +150,26 @@ export default function SpatialStats({
 
   const moranData = useMemo(() => moranCsv || null, [moranCsv]);
   const morphData = useMemo(() => morphCsv || null, [morphCsv]);
+
+  // Automatically align Tissue Map "Color By" with the exact clustering/annotation
+  // used to compute Spatial Statistics so clicking heatmap/PCF/morph elements always matches.
+  useEffect(() => {
+    const statClusters =
+      (Array.isArray(nhoodData?.clusters) && nhoodData.clusters.length > 0
+        ? nhoodData.clusters
+        : null) ||
+      (centralityData && Object.keys(centralityData).length > 0
+        ? Object.keys(centralityData)
+        : null);
+    if (!statClusters || statClusters.length === 0) return;
+
+    const allNumeric = statClusters.every((c) => /^\d+$/.test(String(c).trim()));
+    if (allNumeric && dynamicAnnotations[0]?.name) {
+      setActiveCategory(dynamicAnnotations[0].name);
+    } else if (!allNumeric && primaryAnnOptionName) {
+      setActiveCategory(primaryAnnOptionName);
+    }
+  }, [nhoodData, centralityData, dynamicAnnotations, primaryAnnOptionName]);
 
   // Neighborhood controls
   const [zThreshold, setZThreshold] = useState(0);
@@ -289,46 +329,35 @@ export default function SpatialStats({
 
     return (
       <div className="flex flex-col h-full overflow-hidden">
-        <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 bg-app border-b border-borderLight text-xs">
-          <span className="font-bold text-textMain flex items-center">
-            Neighborhood Z-Scores
-            <InfoTooltip {...SPATIAL_STATS_TOOLTIPS.nhood} />
-          </span>
-
-          <label className="flex items-center gap-1.5 text-textMuted font-semibold">
-            Min |Z|: <b className="text-textMain">{zThreshold.toFixed(1)}</b>
-            <input
-              type="range"
-              min="0"
-              max="5"
-              step="0.5"
-              value={zThreshold}
-              onChange={(e) => setZThreshold(Number(e.target.value))}
-              className="w-20 accent-primary cursor-pointer"
-            />
-          </label>
-
-          <div className="inline-flex rounded border border-borderMain overflow-hidden text-[11px] font-bold">
-            {[
-              { id: "ALL", label: "All" },
-              { id: "CLUSTERED", label: "Clustered (Z>0)" },
-              { id: "DISPERSED", label: "Dispersed (Z<0)" },
-            ].map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setNhoodMode(m.id)}
-                className={`px-2 py-0.5 ${
-                  nhoodMode === m.id
-                    ? "bg-primary text-textInverse"
-                    : "bg-panel text-textMuted"
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <CardHeader
+          title="Neighborhood Z-Scores"
+          tooltip={<InfoTooltip {...SPATIAL_STATS_TOOLTIPS.nhood} />}
+          right={
+            <>
+              <RangeSliderField
+                label="Min |Z|"
+                value={zThreshold}
+                onChange={setZThreshold}
+                min={0}
+                max={5}
+                step={0.5}
+                format={(v) => v.toFixed(1)}
+                trackClassName="w-20"
+              />
+              <SegmentedControl
+                size="sm"
+                value={nhoodMode}
+                onChange={setNhoodMode}
+                ariaLabel="Neighborhood enrichment filter"
+                options={[
+                  { id: "ALL", label: "All" },
+                  { id: "CLUSTERED", label: "Clustered (Z>0)" },
+                  { id: "DISPERSED", label: "Dispersed (Z<0)" },
+                ]}
+              />
+            </>
+          }
+        />
 
         <div className="flex-1 min-h-0 p-2">
           <Plot
@@ -472,7 +501,7 @@ export default function SpatialStats({
           <button
             type="button"
             onClick={addPairToOverlay}
-            className="px-2.5 h-8 rounded bg-primary text-textInverse font-bold hover:bg-primary-dark"
+            className="px-2.5 h-8 rounded-md bg-ink text-white font-semibold hover:opacity-90 cursor-pointer"
           >
             + Overlay Pair (max 4)
           </button>
@@ -482,7 +511,7 @@ export default function SpatialStats({
                 key={pk}
                 onClick={() => syncClustersToMap(pk.split("|"))}
                 title="Click to isolate this pair on the spatial map"
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-primary-light text-primary-dark font-semibold cursor-pointer hover:bg-primary hover:text-textInverse transition"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-borderMain bg-panel text-textMain font-semibold cursor-pointer hover:border-borderDark hover:bg-app transition-colors"
               >
                 {pk.replace("|", "↔")}
                 {pcfOverlayPairs.length > 1 && (
@@ -771,20 +800,20 @@ export default function SpatialStats({
                 <option value="pval_z_sim_fdr_bh">FDR (z-sim BH)</option>
                 <option value="pval_sim">Raw pval_sim</option>
               </select>
-              <input
-                type="text"
+              <SearchInput
                 value={moranSearch}
-                onChange={(e) => setMoranSearch(e.target.value)}
-                placeholder="Search gene..."
-                className="border border-borderMain bg-panel px-2 h-7 rounded text-[11px] w-28 outline-none focus:border-primary"
+                onChange={setMoranSearch}
+                placeholder="Search gene…"
+                size="sm"
+                className="w-32"
               />
-              <button
-                type="button"
+              <ToolbarActionButton
+                size="sm"
                 onClick={exportMoranCsv}
-                className="ml-auto text-[11px] font-bold text-primary hover:underline"
+                className="ml-auto"
               >
                 Export CSV
-              </button>
+              </ToolbarActionButton>
             </div>
 
             <div className="h-52 p-2 shrink-0">
@@ -824,19 +853,19 @@ export default function SpatialStats({
                     <tr
                       key={row.gene}
                       onClick={() => syncGeneToMap(row.gene)}
-                      className={`border-b border-borderLight cursor-pointer hover:bg-primary-light/50 ${
+                      className={`border-b border-borderLight cursor-pointer hover:bg-app ${
                         syncedGene === row.gene
-                          ? "bg-primary-light/80 font-bold"
+                          ? "bg-app font-bold"
                           : ""
                       }`}
                     >
                       <td className="px-3 py-1 font-mono font-semibold text-textMain">
                         {row.gene}
                       </td>
-                      <td className="px-3 py-1 text-right font-mono text-primary font-bold">
+                      <td className="px-3 py-1 text-right font-mono text-textMain font-bold tabular-nums">
                         {row.I.toFixed(4)}
                       </td>
-                      <td className="px-3 py-1 text-right font-mono text-textMuted">
+                      <td className="px-3 py-1 text-right font-mono text-textMuted tabular-nums">
                         {row.pval.toExponential(2)}
                       </td>
                       <td
@@ -845,7 +874,7 @@ export default function SpatialStats({
                       >
                         <Link
                           href={buildMultiplexHref([row.gene])}
-                          className="text-[11px] font-bold text-primary hover:underline"
+                          className="text-[11px] font-semibold text-textMuted hover:text-textMain hover:underline"
                         >
                           Multiplex →
                         </Link>
@@ -861,106 +890,100 @@ export default function SpatialStats({
     );
   };
 
+  const isInitialLoading =
+    hasSample &&
+    (loadingNhood || loadingCentrality || loadingPcf || loadingMoran || loadingMorph) &&
+    !nhoodData &&
+    !centralityData &&
+    !pcfData &&
+    !moranData &&
+    !morphData;
+
+  if (isInitialLoading) {
+    return (
+      <TabLoadingScreen
+        title="Loading Spatial Statistics"
+        subtitle={`Fetching neighborhood enrichment, PCF, morphometrics, and Moran's I for ${selectedSample}…`}
+      />
+    );
+  }
+
   return (
-    <div className="p-6 flex flex-col gap-4 h-full bg-app">
-      {/* Top Toolbar */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-col xl:flex-row justify-between xl:items-center gap-4">
-        <div className="flex flex-wrap gap-4 items-center">
-          <h2 className="text-lg font-bold text-textMain border-r border-borderMain pr-4">
-            Spatial Analytics
-          </h2>
-          <label className="text-xs font-bold uppercase tracking-wide flex items-center gap-2 text-textMuted">
-            Slide:
-            <select
-              className="border border-borderMain rounded px-2.5 h-9 bg-panel text-textMain font-normal normal-case tracking-normal outline-none focus:border-primary"
-              value={selectedSlide}
-              onChange={handleSlideChange}
-            >
-              {availableSlides.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-xs font-bold uppercase tracking-wide flex items-center gap-2 text-textMuted">
-            Sample:
-            <select
-              className="border border-borderMain rounded px-2.5 h-9 bg-panel text-textMain font-normal normal-case tracking-normal disabled:opacity-50 outline-none focus:border-primary"
-              value={selectedSample}
-              onChange={(e) => setSelectedSample(e.target.value)}
-              disabled={availableSamples.length <= 1}
-            >
-              {availableSamples.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <div className="flex items-center gap-3 xl:ml-auto flex-wrap">
-          <div className="flex items-center gap-2 border-r border-borderMain pr-3">
-            <span className="text-xs font-bold text-textMuted uppercase tracking-wide flex items-center">
-              Spatial Map:
-              <InfoTooltip
-                title="Spatial Map Coloring"
-                what="Changes the category used to color cells on the right-hand spatial map."
-                lookFor="Spatial statistics are precomputed per sample on the primary clustering."
-              />
-            </span>
-            <select
-              className="border border-primary rounded px-2.5 h-9 text-xs bg-primary-light text-primary-dark font-semibold outline-none"
-              value={activeCategory}
-              onChange={(e) => setActiveCategory(e.target.value)}
-            >
-              {dynamicAnnotations.map((ann) => (
-                <option key={ann.name} value={ann.name}>
-                  {ann.name}
-                </option>
-              ))}
-              {hasMuspanRoi &&
-                !extraObsSets.some((s) => s.name === "MuSpAn ROI") && (
-                  <option value="MuSpAn ROI">MuSpAn ROI</option>
-                )}
-              {extraObsSets.map((s) => (
-                <option key={s.name} value={s.name}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-center h-9 gap-1 bg-borderLight p-1 rounded">
-            {[
+    <div className="flex flex-col h-full bg-app overflow-hidden">
+      {/* Docked Top Toolbar + Underline Section Sub-Tabs */}
+      <DockedToolbar
+        subtabs={
+          <SegmentedControl
+            value={activeTab}
+            onChange={setActiveTab}
+            variant="underline"
+            role="tablist"
+            ariaLabel="Spatial statistics tabs"
+            options={[
               { id: "nhood", label: "Neighborhoods" },
               { id: "pcf", label: "Distances (PCF)" },
               { id: "morph", label: "Morphology" },
               { id: "centrality", label: "Autocorrelation" },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-3 h-full flex items-center justify-center rounded text-xs font-bold transition ${
-                  activeTab === tab.id
-                    ? "bg-panel shadow text-primary"
-                    : "text-textMuted hover:bg-borderMain hover:text-textMain"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <InfoModal
-            title={tabInfo.stats.title}
-            content={tabInfo.stats.content}
+            ]}
           />
-        </div>
-      </div>
+        }
+      >
+        <SlideSampleFilterBar
+          slides={availableSlides}
+          selectedSlide={selectedSlide}
+          onSlideChange={(nextSlide) =>
+            handleSlideChange({ target: { value: nextSlide } })
+          }
+          samples={availableSamples}
+          selectedSample={selectedSample}
+          onSampleChange={setSelectedSample}
+          allowAllSamples={false}
+          slideAriaLabel="Select spatial stats slide"
+          sampleAriaLabel="Select spatial stats sample"
+        />
 
+        <div className="flex items-center gap-2 border-l border-borderMain pl-4 ml-auto">
+          <span className="text-xs font-semibold text-textMuted flex items-center whitespace-nowrap">
+            Tissue Map:
+            <InfoTooltip
+              title="Tissue Map Coloring"
+              what="Changes the category used to color cells on the tissue map."
+              lookFor="Spatial statistics are precomputed per sample on the primary clustering."
+            />
+          </span>
+          <select
+            className="border border-borderMain rounded-md px-2.5 h-8 text-xs bg-panel text-textMain font-semibold outline-none focus:border-borderDark cursor-pointer"
+            value={activeCategory}
+            onChange={(e) => setActiveCategory(e.target.value)}
+          >
+            {primaryAnnOptionName &&
+              !extraObsSets.some((s) => s.name === primaryAnnOptionName) &&
+              !dynamicAnnotations.some(
+                (a) => a.name === primaryAnnOptionName,
+              ) && (
+                <option value={primaryAnnOptionName}>
+                  {primaryAnnOptionName}
+                </option>
+              )}
+            {dynamicAnnotations.map((ann) => (
+              <option key={ann.name} value={ann.name}>
+                {ann.name}
+              </option>
+            ))}
+            {hasMuspanRoi &&
+              !extraObsSets.some((s) => s.name === "MuSpAn ROI") && (
+                <option value="MuSpAn ROI">MuSpAn ROI</option>
+              )}
+            {extraObsSets.map((s) => (
+              <option key={s.name} value={s.name}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </DockedToolbar>
+
+      <div className="flex-1 min-h-0 p-4 flex flex-col overflow-hidden">
       {!hasSample ? (
         <div className="flex items-center justify-center h-full text-textMuted bg-panel border border-borderLight shadow-sm rounded-lg flex-1">
           <p className="p-6 text-center text-sm">
@@ -970,44 +993,105 @@ export default function SpatialStats({
         </div>
       ) : (
         <div className="flex-1 w-full flex flex-col lg:flex-row gap-4 overflow-hidden min-h-0">
-          <div className="flex-1 min-w-0 bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col overflow-hidden relative">
-            {activeTab === "nhood" && renderNeighborhoods()}
-            {activeTab === "pcf" && renderDistances()}
-            {activeTab === "morph" && renderMorphometrics()}
-            {activeTab === "centrality" && renderAutocorrelation()}
-          </div>
-          <div className="flex-1 min-w-0 border border-borderLight rounded-lg relative bg-panel overflow-hidden flex flex-col">
-            <div className="bg-app border-b border-borderLight px-3 py-1.5 flex items-center justify-between gap-2 shrink-0 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="font-bold text-textMain shrink-0">
-                  Spatial Map
+          {/* Left: Tissue Map */}
+          <PanelCard
+            className="flex-1"
+            title="Tissue Map"
+            badge={
+              syncedGene ? (
+                <span className="px-2 py-0.5 rounded bg-panel border border-borderMain text-textMain text-[11px] font-semibold truncate">
+                  Synced Gene: <span className="font-mono">{syncedGene}</span>
                 </span>
-                {syncedGene ? (
-                  <span className="px-2 py-0.5 rounded bg-primary-light text-primary-dark font-bold truncate">
-                    Synced Gene: {syncedGene}
-                  </span>
-                ) : syncedClusters ? (
-                  <span className="px-2 py-0.5 rounded bg-primary-light text-primary-dark font-bold truncate">
-                    Synced: Cluster{syncedClusters.length > 1 ? "s" : ""}{" "}
-                    {syncedClusters.join(" & ")}
-                  </span>
-                ) : (
-                  <span className="text-textMuted text-[11px] truncate">
-                    Click any plot element on the left to sync
-                  </span>
+              ) : syncedClusters ? (
+                <span className="px-2 py-0.5 rounded bg-panel border border-borderMain text-textMain text-[11px] font-semibold truncate">
+                  Synced: Cluster{syncedClusters.length > 1 ? "s" : ""}{" "}
+                  {syncedClusters.join(" & ")}
+                </span>
+              ) : (
+                <span className="text-textMuted text-[11px] truncate">
+                  Click any plot element on the right to sync
+                </span>
+              )
+            }
+            headerRight={
+              <>
+                {(syncedGene || syncedClusters) && (
+                  <ToolbarActionButton size="sm" onClick={resetMapSync}>
+                    Show All / Reset
+                  </ToolbarActionButton>
                 )}
-              </div>
-              {(syncedGene || syncedClusters) && (
-                <button
-                  type="button"
-                  onClick={resetMapSync}
-                  className="px-2.5 py-0.5 rounded bg-panel border border-borderMain text-[11px] font-bold text-textMain hover:border-primary hover:text-primary shrink-0"
-                >
-                  Show All Clusters / Reset
-                </button>
-              )}
-            </div>
-            <div className="flex-1 min-h-0 relative">
+                <PinToReportButton
+                  size="sm"
+                  label="Pin"
+                  onCapture={async () => {
+                    const snap = await captureSpatialContainer(
+                      mapWrapRef.current,
+                    );
+                    const tabLabels = {
+                      nhood: "Neighborhood Enrichment",
+                      pcf: "Cross-PCF Distances",
+                      morph: "Morphometrics",
+                      centrality: "Autocorrelation / Moran's I",
+                    };
+                    const clustersList = Array.isArray(nhoodData?.clusters)
+                      ? nhoodData.clusters
+                      : Object.keys(centralityData || {});
+                    const legend = syncedGene
+                      ? {
+                          type: "colorbar",
+                          title: `Moran's I Gene: ${syncedGene}`,
+                          min: "Low",
+                          max: "High",
+                          colormap: "plasma",
+                        }
+                      : {
+                          type: "categorical",
+                          title: activeCategory || "Clusters",
+                          items: clustersList.map((cl, idx) => ({
+                            label: String(cl),
+                            color: resolveCategoryColor(
+                              primaryAnnCol || activeCategory,
+                              String(cl),
+                              customColors,
+                              idx,
+                            ),
+                          })),
+                        };
+                    return {
+                      sourceTab: "Spatial Statistics",
+                      title: syncedGene
+                        ? `Spatial Stats (${syncedGene}) — ${selectedSample}`
+                        : syncedClusters
+                          ? `Spatial Stats (${syncedClusters.join(" & ")}) — ${selectedSample}`
+                          : `Spatial Stats (${tabLabels[activeTab] || activeTab}) — ${selectedSample}`,
+                      imageDataUrl: snap.dataUrl,
+                      width: snap.width,
+                      height: snap.height,
+                      parameters: {
+                        Sample: selectedSample,
+                        Slide: selectedSlide || "All",
+                        Analysis: tabLabels[activeTab] || activeTab,
+                        ColorBy: activeCategory,
+                        ...(syncedGene ? { SyncedGene: syncedGene } : {}),
+                        ...(syncedClusters
+                          ? { SyncedClusters: syncedClusters.join(", ") }
+                          : {}),
+                      },
+                      stats: [
+                        { label: "Sample", value: selectedSample },
+                        {
+                          label: "Clusters",
+                          value: String(clustersList.length || "-"),
+                        },
+                      ],
+                      legend,
+                    };
+                  }}
+                />
+              </>
+            }
+          >
+            <div className="flex-1 min-h-0 relative h-full" ref={mapWrapRef}>
               <VitessceSpatialStats
                 n={n}
                 r={r}
@@ -1020,9 +1104,18 @@ export default function SpatialStats({
                 syncedGene={syncedGene}
               />
             </div>
-          </div>
+          </PanelCard>
+
+          {/* Right: Spatial Statistics Plots */}
+          <PanelCard className="flex-1">
+            {activeTab === "nhood" && renderNeighborhoods()}
+            {activeTab === "pcf" && renderDistances()}
+            {activeTab === "morph" && renderMorphometrics()}
+            {activeTab === "centrality" && renderAutocorrelation()}
+          </PanelCard>
         </div>
       )}
+      </div>
     </div>
   );
 }

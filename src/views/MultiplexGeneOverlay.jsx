@@ -1,13 +1,26 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import {
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+  useCallback,
+  useDeferredValue,
+} from "react";
+import { Eye, EyeOff } from "lucide-react";
+import MultiplexCanvas from "../components/multiplex/MultiplexCanvas";
 import { channelColorMap, defaultChannelColorNames } from "../config/config";
-import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
+import SearchableSelect from "../components/ui/SearchableSelect";
+import PinToReportButton from "../components/ui/PinToReportButton";
+import DockedToolbar from "../components/ui/DockedToolbar";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import SlideSampleFilterBar from "../components/ui/SlideSampleFilterBar";
+import ToolbarActionButton from "../components/ui/ToolbarActionButton";
+import TabLoadingScreen from "../components/ui/TabLoadingScreen";
+import { captureCanvasElement } from "../utils/reportCapture";
 import CoExpressionPanel from "../components/multiplex/CoExpressionPanel";
-import { tabInfo } from "../constants/infoHelper";
 import { MULTIPLEX_TOOLTIPS } from "../constants/multiplexTooltips";
 import { computeCoExpressionAndProximity } from "../utils/multiplexAnalytics";
 import { useDataset } from "../providers/viewerContext";
@@ -19,9 +32,6 @@ import {
   useGeneExpressionsQueries,
 } from "../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 // Richer publication-grade ink equivalents for Light (white) canvas background
 const LIGHT_INK_MAP = {
@@ -77,81 +87,6 @@ function pickClusterColumn(obsData, metaData) {
   return null;
 }
 
-function SearchableSelect({ options, value, onChange, placeholder }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const wrapperRef = useRef(null);
-
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  const filteredOptions = useMemo(() => {
-    const query = search.toLowerCase();
-    return options.filter((opt) => opt.original.toLowerCase().includes(query));
-  }, [options, search]);
-
-  return (
-    <div ref={wrapperRef} className="relative flex-1 min-w-0">
-      <div
-        className="border border-borderMain bg-panel px-2 h-8 rounded flex items-center justify-between cursor-text"
-        onClick={() => setIsOpen(true)}
-      >
-        <input
-          type="text"
-          className="outline-none flex-1 w-full text-xs px-1 bg-transparent truncate text-textMain"
-          placeholder={value ? value.original : placeholder}
-          value={isOpen ? search : value ? value.original : ""}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setIsOpen(true);
-          }}
-        />
-        <button
-          type="button"
-          className="text-textMuted px-1.5 cursor-pointer hover:text-textMain flex-shrink-0 text-[10px]"
-          onClick={(e) => {
-            e.stopPropagation();
-            setIsOpen(!isOpen);
-          }}
-        >
-          ▼
-        </button>
-      </div>
-
-      {isOpen && (
-        <div className="absolute z-50 w-full mt-1 bg-panel border border-borderMain rounded shadow-lg max-h-48 overflow-y-auto">
-          {filteredOptions.length > 0 ? (
-            filteredOptions.slice(0, 200).map((opt) => (
-              <div
-                key={opt.safe}
-                className="p-2 text-xs text-textMain hover:bg-primary-light cursor-pointer"
-                onClick={() => {
-                  onChange(opt);
-                  setSearch("");
-                  setIsOpen(false);
-                }}
-              >
-                {opt.original}
-              </div>
-            ))
-          ) : (
-            <div className="p-2 text-xs text-textMuted italic">
-              No genes found
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function MultiplexGeneOverlay() {
   const { dataUrl, configB64 } = useDataset();
   const { data: metaData } = useMetadataQuery(dataUrl, configB64);
@@ -175,7 +110,7 @@ export default function MultiplexGeneOverlay() {
 
   const [channels, setChannels] = useState([]);
   const [soloChannelId, setSoloChannelId] = useState(null);
-  const [pointSize, setPointSize] = useState(3.5);
+  const deferredChannels = useDeferredValue(channels);
   const [showBackground, setShowBackground] = useState(true);
   const [canvasTheme, setCanvasTheme] = useState("dark"); // "dark" | "light"
   const [exportingPng, setExportingPng] = useState(false);
@@ -183,6 +118,7 @@ export default function MultiplexGeneOverlay() {
   const [clusterFilterVal, setClusterFilterVal] = useState("All");
 
   const plotContainerRef = useRef(null);
+  const exportCanvasRef = useRef(null);
 
   const selectedGeneSafes = useMemo(
     () =>
@@ -215,12 +151,13 @@ export default function MultiplexGeneOverlay() {
     return ["__ALL__", ...(hierarchy[selectedSlide] || [])];
   }, [selectedSlide, hierarchy]);
 
-  // Auto-select the first real sample once hierarchy loads (or if selectedSample is no longer valid)
+  // Reset selectedSample to __ALL__ if it is no longer valid for the active slide
   useEffect(() => {
-    const realSamples = availableSamples.filter((s) => s !== "__ALL__");
-    if (realSamples.length === 0) return;
-    if (selectedSample === "__ALL__" || !realSamples.includes(selectedSample)) {
-      setSelectedSample(realSamples[0]);
+    if (
+      selectedSample !== "__ALL__" &&
+      !availableSamples.includes(selectedSample)
+    ) {
+      setSelectedSample("__ALL__");
     }
   }, [availableSamples, selectedSample]);
 
@@ -260,14 +197,9 @@ export default function MultiplexGeneOverlay() {
     }
   }, [genes, channels.length]);
 
-  const handleSlideChange = (e) => {
-    const nextSlide = e.target.value;
+  const handleSlideChange = (nextSlide) => {
     setSelectedSlide(nextSlide);
-    const nextSamples =
-      nextSlide === "__ALL__"
-        ? Array.from(new Set(Object.values(hierarchy).flat()))
-        : hierarchy[nextSlide] || [];
-    setSelectedSample(nextSamples[0] || "__ALL__");
+    setSelectedSample("__ALL__");
   };
 
   const updateChannel = (id, field, value) => {
@@ -310,25 +242,77 @@ export default function MultiplexGeneOverlay() {
     ]);
   };
 
-  // 1. Pre-index cells belonging to selectedSample ONCE per sample change (~20k indices)
-  const sampleIndices = useMemo(() => {
-    if (!locData?.x || selectedSample === "__ALL__") return [];
-    const indices = [];
-    const target = String(selectedSample);
+  // 1. Pre-index cells belonging to selectedSlide / selectedSample (with stride cap at 250k for 1M+ datasets)
+  const { sampleIndices, totalMatchingCells } = useMemo(() => {
+    if (!locData?.x) return { sampleIndices: [], totalMatchingCells: 0 };
+    const allMatching = [];
+    const wantSlide = selectedSlide !== "__ALL__" ? String(selectedSlide) : null;
+    const wantSample =
+      selectedSample !== "__ALL__" ? String(selectedSample) : null;
+
     for (let i = 0; i < locData.x.length; i++) {
-      let cellSample =
-        locData.sample && locData.sample[i] != null
-          ? String(locData.sample[i])
-          : "All";
       const cellSlide =
         locData.slide && locData.slide[i] != null
           ? String(locData.slide[i])
           : "All";
+      let cellSample =
+        locData.sample && locData.sample[i] != null
+          ? String(locData.sample[i])
+          : "All";
       if (cellSample === "All" && cellSlide !== "All") cellSample = cellSlide;
-      if (cellSample === target) indices.push(i);
+      if (wantSlide && cellSlide !== wantSlide) continue;
+      if (wantSample && cellSample !== wantSample) continue;
+      allMatching.push(i);
     }
-    return indices;
-  }, [locData, selectedSample]);
+
+    const total = allMatching.length;
+    const MAX_POINTS = 1500000;
+    if (total <= MAX_POINTS) {
+      return { sampleIndices: allMatching, totalMatchingCells: total };
+    }
+    const step = Math.ceil(total / MAX_POINTS);
+    const sampled = [];
+    for (let i = 0; i < total; i += step) {
+      sampled.push(allMatching[i]);
+    }
+    return { sampleIndices: sampled, totalMatchingCells: total };
+  }, [locData, selectedSlide, selectedSample]);
+
+  // Tile slides side-by-side when viewing All Slides + All Samples to prevent cross-slide overlap
+  const slideXOffsets = useMemo(() => {
+    if (
+      !locData?.x ||
+      !locData?.slide ||
+      selectedSlide !== "__ALL__" ||
+      selectedSample !== "__ALL__"
+    ) {
+      return null;
+    }
+    const bounds = new Map();
+    for (let s = 0; s < sampleIndices.length; s++) {
+      const i = sampleIndices[s];
+      const sl = String(locData.slide[i] ?? "All");
+      const x = locData.x[i];
+      if (!Number.isFinite(x)) continue;
+      const b = bounds.get(sl);
+      if (!b) bounds.set(sl, { minX: x, maxX: x });
+      else {
+        if (x < b.minX) b.minX = x;
+        if (x > b.maxX) b.maxX = x;
+      }
+    }
+    if (bounds.size <= 1) return null;
+    const offsets = new Map();
+    let cursor = 0;
+    const sortedSlides = Array.from(bounds.keys()).sort();
+    for (const sl of sortedSlides) {
+      const { minX, maxX } = bounds.get(sl);
+      const span = Math.max(maxX - minX, 1);
+      offsets.set(sl, cursor - minX);
+      cursor += span + Math.max(span * 0.08, 200);
+    }
+    return offsets;
+  }, [locData, sampleIndices, selectedSlide, selectedSample]);
 
   // 2. Precompute dense Float32Array + sample-level min/max/p99 ONCE per gene load
   const channelStatsMap = useMemo(() => {
@@ -437,9 +421,9 @@ export default function MultiplexGeneOverlay() {
     return sampleIndices.filter((i) => cArr[i] === effectiveClusterVal);
   }, [sampleIndices, effectiveClusterVal, clusterCol, obsData]);
 
-  // Active (unmuted + respecting Solo) channels with resolved min/max contrast
+  // Active (unmuted + respecting Solo) channels with resolved min/max contrast (deferred so sliders stay 60fps)
   const activeChannelSpecs = useMemo(() => {
-    return channels
+    return deferredChannels
       .filter((ch) => {
         if (!ch.gene || !channelStatsMap[ch.gene.safe]) return false;
         if (soloChannelId !== null) return ch.id === soloChannelId;
@@ -464,7 +448,7 @@ export default function MultiplexGeneOverlay() {
           maxContrast: maxC,
         };
       });
-  }, [channels, channelStatsMap, soloChannelId, canvasTheme]);
+  }, [deferredChannels, channelStatsMap, soloChannelId, canvasTheme]);
 
   // Compute overlap swatch for first two active channels
   const overlapLegendItem = useMemo(() => {
@@ -495,39 +479,159 @@ export default function MultiplexGeneOverlay() {
     );
   }, [locData, filteredSampleIndices, activeChannelSpecs]);
 
-  // 3. Fast per-sample RGB blending loop (iterates only ~20k sample cells!)
-  const plotData = useMemo(() => {
+  // Compute sample label anchors (above each biopsy top edge) when viewing All Samples
+  const sampleLabels = useMemo(() => {
+    if (
+      !locData?.x ||
+      !locData?.y ||
+      selectedSample !== "__ALL__" ||
+      sampleIndices.length === 0
+    ) {
+      return [];
+    }
+
+    let condArr = null;
+    if (obsData) {
+      for (const cand of [
+        "Condition",
+        "DiseaseType",
+        "Inflammation",
+        "TreatmentResponse",
+      ]) {
+        if (obsData[cand]) {
+          condArr = obsData[cand];
+          break;
+        }
+      }
+    }
+
+    const groups = new Map();
+    for (let s = 0; s < sampleIndices.length; s++) {
+      const i = sampleIndices[s];
+      const cellSlide =
+        locData.slide && locData.slide[i] != null
+          ? String(locData.slide[i])
+          : "All";
+      let cellSample =
+        locData.sample && locData.sample[i] != null
+          ? String(locData.sample[i])
+          : "All";
+      if (cellSample === "All" && cellSlide !== "All") cellSample = cellSlide;
+      if (!cellSample || cellSample === "All") continue;
+
+      const px = slideXOffsets
+        ? locData.x[i] + (slideXOffsets.get(cellSlide) || 0)
+        : locData.x[i];
+      const py = locData.y[i];
+      if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+
+      let g = groups.get(cellSample);
+      if (!g) {
+        g = {
+          sample: cellSample,
+          minX: px,
+          maxX: px,
+          minY: py,
+          maxY: py,
+          nCells: 0,
+          condCounts: new Map(),
+        };
+        groups.set(cellSample, g);
+      } else {
+        if (px < g.minX) g.minX = px;
+        if (px > g.maxX) g.maxX = px;
+        if (py < g.minY) g.minY = py;
+        if (py > g.maxY) g.maxY = py;
+      }
+      g.nCells += 1;
+      if (condArr && condArr[i] != null) {
+        const cv = String(condArr[i]);
+        if (cv && cv !== "nan" && cv !== "None" && cv !== "Unknown") {
+          g.condCounts.set(cv, (g.condCounts.get(cv) || 0) + 1);
+        }
+      }
+    }
+
+    const out = [];
+    for (const g of groups.values()) {
+      let topCond = null;
+      let topCnt = 0;
+      for (const [k, cnt] of g.condCounts.entries()) {
+        if (cnt > topCnt) {
+          topCnt = cnt;
+          topCond = k;
+        }
+      }
+      out.push({
+        sample: g.sample,
+        x: (g.minX + g.maxX) * 0.5,
+        y: (g.minY + g.maxY) * 0.5,
+        minY: g.minY,
+        spanX: Math.max(g.maxX - g.minX, 1),
+        spanY: Math.max(g.maxY - g.minY, 1),
+        nCells: g.nCells,
+        condition: topCond,
+      });
+    }
+    return out.sort((a, b) => a.sample.localeCompare(b.sample));
+  }, [locData, obsData, sampleIndices, selectedSample, slideXOffsets]);
+
+  // 3. Fast packed Float32/Uint8 WebGL buffer builder for 60fps MultiplexCanvas
+  const canvasPayload = useMemo(() => {
     if (!locData?.x || sampleIndices.length === 0) return null;
     if (activeChannelSpecs.length === 0) return null;
 
-    const xCoords = [];
-    const yCoords = [];
-    const colors = [];
-    const hoverTexts = [];
+    const nMax = sampleIndices.length;
+    const posBuf = new Float32Array(nMax * 2);
+    const colBuf = new Uint8Array(nMax * 4);
+    let outCount = 0;
+
     const isLight = canvasTheme === "light";
-    const bgColorCss = isLight ? "rgb(226,232,240)" : "rgb(32,34,40)";
+    const bgR = isLight ? 226 : 32;
+    const bgG = isLight ? 232 : 34;
+    const bgB = isLight ? 240 : 40;
     const clusterArr = clusterCol && obsData ? obsData[clusterCol] : null;
     const filterActive = effectiveClusterVal !== "All" && Boolean(clusterArr);
     const useCoPosOnly = coPositiveOnly && activeChannelSpecs.length >= 2;
-    const overlapCss = overlapLegendItem
-      ? rgbToCss(overlapLegendItem.rgb)
-      : "rgb(255,255,255)";
+    const ovR = overlapLegendItem ? overlapLegendItem.rgb[0] : 255;
+    const ovG = overlapLegendItem ? overlapLegendItem.rgb[1] : 255;
+    const ovB = overlapLegendItem ? overlapLegendItem.rgb[2] : 255;
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+
+    const pushPoint = (px, py, r, g, b, a = 235) => {
+      const pIdx = outCount * 2;
+      posBuf[pIdx] = px;
+      posBuf[pIdx + 1] = py;
+      const cIdx = outCount * 4;
+      colBuf[cIdx] = r;
+      colBuf[cIdx + 1] = g;
+      colBuf[cIdx + 2] = b;
+      colBuf[cIdx + 3] = a;
+      outCount += 1;
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (py < minY) minY = py;
+      if (py > maxY) maxY = py;
+    };
 
     for (let s = 0; s < sampleIndices.length; s++) {
       const i = sampleIndices[s];
-      const inCluster = !filterActive || clusterArr[i] === effectiveClusterVal;
+      const px = slideXOffsets
+        ? locData.x[i] +
+          (slideXOffsets.get(String(locData.slide?.[i] ?? "All")) || 0)
+        : locData.x[i];
+      const py = locData.y[i];
+      if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
 
-      let hoverStr = `<b>${locData.id ? locData.id[i] : i}</b>`;
-      if (clusterArr) {
-        hoverStr += `<br>${clusterCol}: ${clusterArr[i]}`;
-      }
+      const inCluster = !filterActive || clusterArr[i] === effectiveClusterVal;
 
       if (!inCluster) {
         if (!showBackground) continue;
-        xCoords.push(locData.x[i]);
-        yCoords.push(locData.y[i]);
-        colors.push(bgColorCss);
-        hoverTexts.push(hoverStr);
+        pushPoint(px, py, bgR, bgG, bgB, 170);
         continue;
       }
 
@@ -536,20 +640,13 @@ export default function MultiplexGeneOverlay() {
         const s2 = activeChannelSpecs[1];
         const v1 = s1.dense[i];
         const v2 = s2.dense[i];
-        hoverStr += `<br>${s1.name}: ${v1.toFixed(2)}<br>${s2.name}: ${v2.toFixed(2)}`;
         const isDoublePos = v1 > s1.minCutoff && v2 > s2.minCutoff;
         if (!isDoublePos) {
           if (!showBackground) continue;
-          xCoords.push(locData.x[i]);
-          yCoords.push(locData.y[i]);
-          colors.push(bgColorCss);
-          hoverTexts.push(hoverStr);
+          pushPoint(px, py, bgR, bgG, bgB, 170);
           continue;
         }
-        xCoords.push(locData.x[i]);
-        yCoords.push(locData.y[i]);
-        colors.push(overlapCss);
-        hoverTexts.push(`${hoverStr}<br><b>Double+</b>`);
+        pushPoint(px, py, ovR, ovG, ovB, 240);
         continue;
       }
 
@@ -578,42 +675,32 @@ export default function MultiplexGeneOverlay() {
             b += norm * spec.rgb[2];
           }
         }
-        hoverStr += `<br>${spec.name}: ${v.toFixed(2)}`;
       }
 
       if (!isExpressed) {
         if (!showBackground) continue;
-        xCoords.push(locData.x[i]);
-        yCoords.push(locData.y[i]);
-        colors.push(bgColorCss);
-        hoverTexts.push(hoverStr);
+        pushPoint(px, py, bgR, bgG, bgB, 170);
         continue;
       }
 
-      xCoords.push(locData.x[i]);
-      yCoords.push(locData.y[i]);
-      colors.push(
-        `rgb(${Math.max(0, Math.min(255, Math.round(r)))},${Math.max(
-          0,
-          Math.min(255, Math.round(g)),
-        )},${Math.max(0, Math.min(255, Math.round(b)))})`,
+      pushPoint(
+        px,
+        py,
+        Math.max(0, Math.min(255, Math.round(r))),
+        Math.max(0, Math.min(255, Math.round(g))),
+        Math.max(0, Math.min(255, Math.round(b))),
+        238,
       );
-      hoverTexts.push(hoverStr);
     }
 
-    if (xCoords.length === 0) return "EMPTY";
+    if (outCount === 0) return "EMPTY";
 
-    return [
-      {
-        x: xCoords,
-        y: yCoords,
-        text: hoverTexts,
-        mode: "markers",
-        type: "scattergl",
-        hoverinfo: "text",
-        marker: { color: colors, size: pointSize, opacity: 0.92 },
-      },
-    ];
+    return {
+      positions: posBuf.subarray(0, outCount * 2),
+      colors: colBuf.subarray(0, outCount * 4),
+      count: outCount,
+      bounds: { minX, maxX, minY, maxY },
+    };
   }, [
     locData,
     sampleIndices,
@@ -625,24 +712,19 @@ export default function MultiplexGeneOverlay() {
     coPositiveOnly,
     overlapLegendItem,
     showBackground,
-    pointSize,
+    slideXOffsets,
   ]);
 
-  // Export PNG with composited legend bar
+  // Export PNG directly from WebGL canvas with composited legend bar
   const handleExportPng = useCallback(async () => {
-    const graphDiv = plotContainerRef.current?.querySelector(".js-plotly-plot");
-    if (!graphDiv || activeChannelSpecs.length === 0) return;
+    const srcCanvas = exportCanvasRef.current;
+    if (!srcCanvas || activeChannelSpecs.length === 0) return;
     setExportingPng(true);
     try {
       const W = 1600;
       const H = 1050;
       const HEADER_H = 74;
-      const dataUrlImg = await Plotly.toImage(graphDiv, {
-        format: "png",
-        width: W,
-        height: H,
-        scale: 1,
-      });
+      const dataUrlImg = srcCanvas.toDataURL("image/png");
 
       const img = new Image();
       await new Promise((res, rej) => {
@@ -717,367 +799,361 @@ export default function MultiplexGeneOverlay() {
 
   if (isLoading) {
     return (
-      <div className="p-6 text-textMuted">
-        Loading spatial coordinates and expression matrix...
-      </div>
+      <TabLoadingScreen
+        title="Loading Multiplex Gene Overlay"
+        subtitle="Preparing spatial coordinates and gene expression channels…"
+      />
     );
   }
 
   const isLight = canvasTheme === "light";
 
   return (
-    <div className="p-6 pb-20 flex flex-col gap-4 h-full bg-app overflow-y-auto">
-      {/* Top Controls & Channels Panel */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded flex flex-col gap-4 z-20">
-        <div className="flex flex-wrap gap-4 items-center border-b border-borderLight pb-3">
-          <span className="font-bold text-xs text-textMain uppercase tracking-wide">
-            Spatial Context:
-          </span>
+    <div className="flex flex-col h-full bg-app overflow-hidden">
+      {/* Docked Top Controls & Channel Strip */}
+      <DockedToolbar
+        className="z-20"
+        subRow={
+          <div className="w-full flex flex-wrap gap-3 items-stretch">
+            {channels.map((ch, idx) => {
+              const st = ch.gene ? channelStatsMap[ch.gene.safe] : null;
+              const sliderMax = st ? Math.max(0.5, st.max) : 10;
+              const effMax =
+                ch.maxContrast !== null && ch.maxContrast !== undefined
+                  ? ch.maxContrast
+                  : st
+                    ? st.p99
+                    : 5;
+              const isSolo = soloChannelId === ch.id;
+              const isDimmed =
+                ch.muted || (soloChannelId !== null && soloChannelId !== ch.id);
+              const swatchRgb = getChannelRgb(ch.color, canvasTheme);
 
-          <label className="text-xs font-semibold flex items-center gap-1.5 text-textMain">
-            Slide:
-            <select
-              className="border border-borderMain rounded px-2.5 h-8 bg-panel font-normal outline-none focus:border-primary"
-              value={selectedSlide}
-              onChange={handleSlideChange}
-            >
-              <option value="__ALL__">All Slides</option>
-              {availableSlides
-                .filter((s) => s !== "__ALL__")
-                .map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-            </select>
-          </label>
+              return (
+                <div
+                  key={ch.id}
+                  className={`flex flex-col gap-2 flex-1 min-w-[250px] max-w-[320px] p-3 border rounded-lg relative shadow-xs transition-opacity ${
+                    isDimmed
+                      ? "bg-panel/50 border-borderLight opacity-60"
+                      : "bg-panel border-borderMain"
+                  }`}
+                >
+                  {/* Header: Channel # + Mute / Solo / Remove */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="w-3 h-3 rounded-full border border-slate-500 shrink-0"
+                        style={{ backgroundColor: rgbToCss(swatchRgb) }}
+                      />
+                      <h3 className="text-xs font-bold text-textMain uppercase tracking-wide">
+                        Channel {idx + 1}
+                      </h3>
+                    </div>
 
-          <label className="text-xs font-semibold flex items-center gap-1.5 text-textMain">
-            Sample:
-            <select
-              className="border border-borderMain rounded px-2.5 h-8 bg-panel font-normal outline-none disabled:opacity-50 focus:border-primary"
-              value={selectedSample}
-              onChange={(e) => setSelectedSample(e.target.value)}
-              disabled={availableSamples.length <= 1}
-            >
-              {selectedSample === "__ALL__" && (
-                <option value="__ALL__">-- Select a Sample --</option>
-              )}
-              {availableSamples
-                .filter((s) => s !== "__ALL__")
-                .map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-            </select>
-          </label>
-
-          {/* Phase 2: Filter by Cluster / Cell Type */}
-          {clusterCol && availableClusters.length > 1 && (
-            <label className="text-xs font-semibold flex items-center gap-1.5 text-textMain">
-              Cluster:
-              <select
-                className="border border-borderMain rounded px-2 h-8 bg-panel font-normal outline-none focus:border-primary max-w-[160px]"
-                value={effectiveClusterVal}
-                onChange={(e) => setClusterFilterVal(e.target.value)}
-                aria-label="Filter by Cluster"
-              >
-                {availableClusters.map((c) => (
-                  <option key={c} value={c}>
-                    {c === "All" ? "All Clusters" : c}
-                  </option>
-                ))}
-              </select>
-              <InfoTooltip {...MULTIPLEX_TOOLTIPS.cluster_filter} />
-            </label>
-          )}
-
-          {/* Dark / Light Theme Toggle */}
-          <div className="flex items-center gap-1 text-xs">
-            <div className="inline-flex rounded border border-borderMain overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setCanvasTheme("dark")}
-                className={`px-2.5 h-8 font-semibold transition-colors ${
-                  canvasTheme === "dark"
-                    ? "bg-slate-900 text-white"
-                    : "bg-panel text-textMain hover:bg-app"
-                }`}
-              >
-                Dark
-              </button>
-              <button
-                type="button"
-                onClick={() => setCanvasTheme("light")}
-                className={`px-2.5 h-8 font-semibold transition-colors ${
-                  canvasTheme === "light"
-                    ? "bg-primary text-textInverse"
-                    : "bg-panel text-textMain hover:bg-app"
-                }`}
-              >
-                Light
-              </button>
-            </div>
-            <InfoTooltip {...MULTIPLEX_TOOLTIPS.canvas_theme} />
-          </div>
-
-          <div className="ml-auto flex flex-wrap items-center gap-4 text-xs">
-            <label className="flex items-center gap-2 font-semibold text-textMuted">
-              <span>Size: {pointSize}</span>
-              <input
-                type="range"
-                min="1"
-                max="12"
-                step="0.5"
-                value={pointSize}
-                onChange={(e) => setPointSize(Number(e.target.value))}
-                className="w-20 cursor-pointer accent-primary"
-              />
-            </label>
-
-            <label className="flex items-center gap-1.5 font-semibold text-textMuted cursor-pointer hover:text-textMain">
-              <input
-                type="checkbox"
-                checked={showBackground}
-                onChange={(e) => setShowBackground(e.target.checked)}
-                className="cursor-pointer accent-primary"
-              />
-              Background
-            </label>
-
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={handleAutoContrastAll}
-                className="px-2.5 h-8 rounded border border-borderMain bg-app text-textMain hover:bg-hover font-semibold flex items-center"
-              >
-                Auto-Contrast All
-              </button>
-              <InfoTooltip {...MULTIPLEX_TOOLTIPS.auto_contrast} />
-            </div>
-
-            <button
-              type="button"
-              onClick={handleExportPng}
-              disabled={exportingPng || activeChannelSpecs.length === 0}
-              className="px-3 h-8 rounded bg-primary text-textInverse hover:bg-primary-dark font-semibold disabled:opacity-50"
-            >
-              {exportingPng ? "Exporting..." : "Export PNG"}
-            </button>
-
-            <div className="border-l border-borderMain h-6" />
-
-            <InfoModal
-              title={tabInfo.multiplex.title}
-              content={tabInfo.multiplex.content}
-            />
-          </div>
-        </div>
-
-        {/* Channel Cards */}
-        <div className="flex flex-wrap gap-3 items-stretch">
-          {channels.map((ch, idx) => {
-            const st = ch.gene ? channelStatsMap[ch.gene.safe] : null;
-            const sliderMax = st ? Math.max(0.5, st.max) : 10;
-            const effMax =
-              ch.maxContrast !== null && ch.maxContrast !== undefined
-                ? ch.maxContrast
-                : st
-                  ? st.p99
-                  : 5;
-            const isSolo = soloChannelId === ch.id;
-            const isDimmed =
-              ch.muted || (soloChannelId !== null && soloChannelId !== ch.id);
-            const swatchRgb = getChannelRgb(ch.color, canvasTheme);
-
-            return (
-              <div
-                key={ch.id}
-                className={`flex flex-col gap-2 flex-1 min-w-[250px] max-w-[320px] p-3 border rounded relative shadow-sm transition-opacity ${
-                  isDimmed
-                    ? "bg-app/50 border-borderLight opacity-60"
-                    : "bg-app border-borderMain"
-                }`}
-              >
-                {/* Header: Channel # + Mute / Solo / Remove */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className="w-3 h-3 rounded-full border border-slate-500 shrink-0"
-                      style={{ backgroundColor: rgbToCss(swatchRgb) }}
-                    />
-                    <h3 className="text-xs font-bold text-textMain uppercase tracking-wide">
-                      Channel {idx + 1}
-                    </h3>
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => updateChannel(ch.id, "muted", !ch.muted)}
-                      title={ch.muted ? "Unmute channel" : "Mute channel"}
-                      aria-label={ch.muted ? "Unmute channel" : "Mute channel"}
-                      className={`px-1.5 py-0.5 rounded text-[11px] font-bold border transition-colors ${
-                        ch.muted
-                          ? "bg-slate-200 text-slate-500 border-slate-300"
-                          : "bg-panel text-textMain border-borderMain hover:bg-hover"
-                      }`}
-                    >
-                      {ch.muted ? "🚫" : "👁"}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSoloChannelId((prev) =>
-                          prev === ch.id ? null : ch.id,
-                        )
-                      }
-                      title={isSolo ? "Exit Solo mode" : "Solo this channel"}
-                      aria-label={`Solo Channel ${idx + 1}`}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors ${
-                        isSolo
-                          ? "bg-amber-400 text-slate-950 border-amber-500"
-                          : "bg-panel text-textMuted border-borderMain hover:text-textMain"
-                      }`}
-                    >
-                      S
-                    </button>
-
-                    {idx === 0 && (
-                      <InfoTooltip {...MULTIPLEX_TOOLTIPS.mute_solo} />
-                    )}
-
-                    {channels.length > 1 && (
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => removeChannel(ch.id)}
-                        className="ml-1 text-textMuted hover:text-danger font-bold text-xs leading-none px-1"
-                        title="Remove Channel"
+                        onClick={() => updateChannel(ch.id, "muted", !ch.muted)}
+                        title={ch.muted ? "Unmute channel" : "Mute channel"}
+                        aria-label={ch.muted ? "Unmute channel" : "Mute channel"}
+                        className={`w-6 h-6 inline-flex items-center justify-center rounded border transition-colors cursor-pointer ${
+                          ch.muted
+                            ? "bg-borderLight text-textMuted border-borderMain"
+                            : "bg-panel text-textMain border-borderMain hover:border-borderDark hover:bg-app"
+                        }`}
                       >
-                        ✕
+                        {ch.muted ? (
+                          <EyeOff size={12} aria-hidden="true" />
+                        ) : (
+                          <Eye size={12} aria-hidden="true" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSoloChannelId((prev) =>
+                            prev === ch.id ? null : ch.id,
+                          )
+                        }
+                        title={isSolo ? "Exit Solo mode" : "Solo this channel"}
+                        aria-label={`Solo Channel ${idx + 1}`}
+                        className={`w-6 h-6 inline-flex items-center justify-center rounded text-[10px] font-bold border transition-colors cursor-pointer ${
+                          isSolo
+                            ? "bg-amber-400 text-slate-950 border-amber-500"
+                            : "bg-panel text-textMuted border-borderMain hover:text-textMain hover:border-borderDark"
+                        }`}
+                      >
+                        S
+                      </button>
+
+                      {idx === 0 && (
+                        <InfoTooltip {...MULTIPLEX_TOOLTIPS.mute_solo} />
+                      )}
+
+                      {channels.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeChannel(ch.id)}
+                          className="ml-0.5 text-textMuted hover:text-danger font-bold text-xs leading-none px-1 cursor-pointer"
+                          title="Remove Channel"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Gene Picker + Color Picker */}
+                  <div className="flex gap-1.5 items-center">
+                    <SearchableSelect
+                      options={genes}
+                      value={ch.gene}
+                      onChange={(val) => updateChannel(ch.id, "gene", val)}
+                      placeholder="Search gene..."
+                    />
+
+                    <select
+                      className="border border-borderMain px-1.5 h-8 rounded-md outline-none text-[11px] font-bold uppercase tracking-wider bg-panel text-textMain focus:border-borderDark"
+                      value={ch.color}
+                      onChange={(e) =>
+                        updateChannel(ch.id, "color", e.target.value)
+                      }
+                    >
+                      {Object.keys(channelColorMap).map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Gene Stats + Auto-Contrast button */}
+                  <div className="flex items-center justify-between text-[10px] text-textMuted tabular-nums">
+                    <span>
+                      {st
+                        ? `p99: ${st.p99} · max: ${st.max} (${st.nExpressed.toLocaleString()} pos)`
+                        : "Select a gene"}
+                    </span>
+                    {st && (
+                      <button
+                        type="button"
+                        onClick={() => handleAutoContrast(ch.id)}
+                        className="text-textMain font-semibold hover:underline cursor-pointer"
+                      >
+                        Auto (p99)
                       </button>
                     )}
                   </div>
+
+                  {/* Min Cutoff Slider */}
+                  <label className="text-[11px] text-textMuted flex flex-col">
+                    <span className="flex justify-between text-textMain items-center">
+                      <span className="flex items-center">
+                        Min Cutoff
+                        {idx === 0 && (
+                          <InfoTooltip {...MULTIPLEX_TOOLTIPS.min_cutoff} />
+                        )}
+                      </span>
+                      <span className="font-mono font-bold tabular-nums">
+                        {(ch.minCutoff ?? 0).toFixed(2)}
+                      </span>
+                    </span>
+                    <input
+                      type="range"
+                      min="0"
+                      max={sliderMax}
+                      step="0.05"
+                      value={ch.minCutoff ?? 0}
+                      onChange={(e) =>
+                        updateChannel(ch.id, "minCutoff", Number(e.target.value))
+                      }
+                    />
+                  </label>
+
+                  {/* Max Contrast Slider */}
+                  <label className="text-[11px] text-textMuted flex flex-col">
+                    <span className="flex justify-between text-textMain items-center">
+                      <span className="flex items-center">
+                        Max Contrast
+                        {idx === 0 && (
+                          <InfoTooltip {...MULTIPLEX_TOOLTIPS.max_contrast} />
+                        )}
+                      </span>
+                      <span className="font-mono font-bold tabular-nums">
+                        {effMax.toFixed(2)}
+                      </span>
+                    </span>
+                    <input
+                      type="range"
+                      min="0.1"
+                      max={sliderMax}
+                      step="0.05"
+                      value={Math.min(sliderMax, effMax)}
+                      onChange={(e) =>
+                        updateChannel(
+                          ch.id,
+                          "maxContrast",
+                          Number(e.target.value),
+                        )
+                      }
+                    />
+                  </label>
                 </div>
+              );
+            })}
 
-                {/* Gene Picker + Color Picker */}
-                <div className="flex gap-1.5 items-center">
-                  <SearchableSelect
-                    options={genes}
-                    value={ch.gene}
-                    onChange={(val) => updateChannel(ch.id, "gene", val)}
-                    placeholder="Search gene..."
-                  />
+            {channels.length < 5 && (
+              <button
+                type="button"
+                onClick={addChannel}
+                className="flex-1 min-w-[130px] max-w-[180px] border border-dashed border-borderDark rounded-lg flex flex-col items-center justify-center text-textMuted hover:text-textMain hover:border-ink hover:bg-panel transition-colors min-h-[130px] cursor-pointer"
+              >
+                <span className="text-xl font-bold leading-none mb-1">+</span>
+                <span className="text-xs font-semibold uppercase tracking-wide">
+                  Add Channel
+                </span>
+              </button>
+            )}
+          </div>
+        }
+      >
+        <SlideSampleFilterBar
+          slides={availableSlides}
+          selectedSlide={selectedSlide}
+          onSlideChange={handleSlideChange}
+          samples={availableSamples}
+          selectedSample={selectedSample}
+          onSampleChange={setSelectedSample}
+          allValue="__ALL__"
+          slideAriaLabel="Select multiplex slide"
+          sampleAriaLabel="Select multiplex sample"
+        />
 
-                  <select
-                    className="border border-borderMain px-1.5 h-8 rounded outline-none text-[11px] font-bold uppercase tracking-wider bg-panel text-textMain"
-                    value={ch.color}
-                    onChange={(e) =>
-                      updateChannel(ch.id, "color", e.target.value)
-                    }
-                  >
-                    {Object.keys(channelColorMap).map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Gene Stats + Auto-Contrast button */}
-                <div className="flex items-center justify-between text-[10px] text-textMuted">
-                  <span>
-                    {st
-                      ? `p99: ${st.p99} · max: ${st.max} (${st.nExpressed.toLocaleString()} pos)`
-                      : "Select a gene"}
-                  </span>
-                  {st && (
-                    <button
-                      type="button"
-                      onClick={() => handleAutoContrast(ch.id)}
-                      className="text-primary font-semibold hover:underline"
-                    >
-                      Auto (p99)
-                    </button>
-                  )}
-                </div>
-
-                {/* Min Cutoff Slider */}
-                <label className="text-[11px] text-textMuted flex flex-col">
-                  <span className="flex justify-between text-textMain items-center">
-                    <span className="flex items-center">
-                      Min Cutoff
-                      {idx === 0 && (
-                        <InfoTooltip {...MULTIPLEX_TOOLTIPS.min_cutoff} />
-                      )}
-                    </span>
-                    <span className="font-mono font-bold">
-                      {(ch.minCutoff ?? 0).toFixed(2)}
-                    </span>
-                  </span>
-                  <input
-                    type="range"
-                    min="0"
-                    max={sliderMax}
-                    step="0.05"
-                    value={ch.minCutoff ?? 0}
-                    onChange={(e) =>
-                      updateChannel(ch.id, "minCutoff", Number(e.target.value))
-                    }
-                    className="accent-primary"
-                  />
-                </label>
-
-                {/* Max Contrast Slider */}
-                <label className="text-[11px] text-textMuted flex flex-col">
-                  <span className="flex justify-between text-textMain items-center">
-                    <span className="flex items-center">
-                      Max Contrast
-                      {idx === 0 && (
-                        <InfoTooltip {...MULTIPLEX_TOOLTIPS.max_contrast} />
-                      )}
-                    </span>
-                    <span className="font-mono font-bold">
-                      {effMax.toFixed(2)}
-                    </span>
-                  </span>
-                  <input
-                    type="range"
-                    min="0.1"
-                    max={sliderMax}
-                    step="0.05"
-                    value={Math.min(sliderMax, effMax)}
-                    onChange={(e) =>
-                      updateChannel(
-                        ch.id,
-                        "maxContrast",
-                        Number(e.target.value),
-                      )
-                    }
-                    className="accent-primary"
-                  />
-                </label>
-              </div>
-            );
-          })}
-
-          {channels.length < 5 && (
-            <button
-              type="button"
-              onClick={addChannel}
-              className="flex-1 min-w-[130px] max-w-[180px] border-2 border-dashed border-borderMain rounded flex flex-col items-center justify-center text-textMuted hover:text-primary hover:border-primary hover:bg-primary-light transition min-h-[130px]"
+        {/* Phase 2: Filter by Cluster / Cell Type */}
+        {clusterCol && availableClusters.length > 1 && (
+          <label className="text-xs font-semibold flex items-center gap-1.5 text-textMain border-l border-borderMain pl-4">
+            <span className="text-textMuted">Cluster:</span>
+            <select
+              className="border border-borderMain rounded-md px-2 h-8 bg-panel font-normal outline-none focus:border-borderDark max-w-[160px]"
+              value={effectiveClusterVal}
+              onChange={(e) => setClusterFilterVal(e.target.value)}
+              aria-label="Filter by Cluster"
             >
-              <span className="text-2xl font-bold leading-none mb-1">+</span>
-              <span className="text-xs font-bold uppercase tracking-wide">
-                Add Channel
-              </span>
-            </button>
-          )}
-        </div>
-      </div>
+              {availableClusters.map((c) => (
+                <option key={c} value={c}>
+                  {c === "All" ? "All Clusters" : c}
+                </option>
+              ))}
+            </select>
+            <InfoTooltip {...MULTIPLEX_TOOLTIPS.cluster_filter} />
+          </label>
+        )}
 
+        {/* Dark / Light Theme Toggle */}
+        <div className="flex items-center gap-1 text-xs border-l border-borderMain pl-4">
+          <SegmentedControl
+            variant="neutral"
+            value={canvasTheme}
+            onChange={setCanvasTheme}
+            ariaLabel="Canvas theme"
+            options={[
+              { id: "dark", label: "Dark" },
+              { id: "light", label: "Light" },
+            ]}
+          />
+          <InfoTooltip {...MULTIPLEX_TOOLTIPS.canvas_theme} />
+        </div>
+
+        <div className="ml-auto flex flex-wrap items-center gap-2.5 text-xs">
+          <label className="flex items-center gap-1.5 font-semibold text-textMuted cursor-pointer hover:text-textMain mr-1">
+            <input
+              type="checkbox"
+              checked={showBackground}
+              onChange={(e) => setShowBackground(e.target.checked)}
+              className="cursor-pointer"
+            />
+            Background
+          </label>
+
+          <ToolbarActionButton onClick={handleAutoContrastAll}>
+            Auto-Contrast All
+          </ToolbarActionButton>
+
+          <PinToReportButton
+            disabled={activeChannelSpecs.length === 0}
+            onCapture={async () => {
+              const snap = await captureCanvasElement(
+                exportCanvasRef.current,
+                { bgColor: isLight ? "#ffffff" : "#000000" },
+              );
+              const rgbToHex = (rgb) =>
+                `#${rgb
+                  .map((c) =>
+                    Math.max(0, Math.min(255, Math.round(c)))
+                      .toString(16)
+                      .padStart(2, "0"),
+                  )
+                  .join("")}`;
+              const channelItems = activeChannelSpecs.map((spec) => ({
+                label: spec.name,
+                color: rgbToHex(spec.rgb),
+                detail: `[${spec.minCutoff.toFixed(1)}-${spec.maxContrast.toFixed(1)}]`,
+              }));
+              if (overlapLegendItem) {
+                channelItems.push({
+                  label: `Overlap (${overlapLegendItem.label})`,
+                  color: rgbToHex(overlapLegendItem.rgb),
+                });
+              }
+              const slideLabel =
+                selectedSlide === "__ALL__" ? "All" : selectedSlide;
+              const sampleLabel =
+                selectedSample === "__ALL__" ? "All" : selectedSample;
+              return {
+                sourceTab: "Multiplex Overlay",
+                title: `Multiplex: ${activeChannelSpecs.map((s) => s.name).join(" + ")}`,
+                imageDataUrl: snap.dataUrl,
+                width: snap.width,
+                height: snap.height,
+                parameters: {
+                  Slide: slideLabel,
+                  Sample: sampleLabel,
+                  Channels: String(activeChannelSpecs.length),
+                  Theme: isLight ? "Light" : "Dark",
+                },
+                stats: [
+                  {
+                    label: "Cells",
+                    value: totalMatchingCells.toLocaleString(),
+                  },
+                  {
+                    label: "Genes",
+                    value: activeChannelSpecs.map((s) => s.name).join(", "),
+                  },
+                ],
+                legend: {
+                  type: "channels",
+                  title: "Multiplex Channels (Gene & Contrast)",
+                  items: channelItems,
+                },
+              };
+            }}
+          />
+
+          <ToolbarActionButton
+            variant="primary"
+            onClick={handleExportPng}
+            loading={exportingPng}
+            disabled={activeChannelSpecs.length === 0}
+          >
+            {exportingPng ? "Exporting..." : "Export PNG"}
+          </ToolbarActionButton>
+        </div>
+      </DockedToolbar>
+
+      {/* Scrollable Canvas + Co-Expression Analytics */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 pb-16 flex flex-col gap-4">
       {/* Main WebGL Microscopy Canvas + Floating In-Plot Legend */}
       <div
         ref={plotContainerRef}
@@ -1086,7 +1162,7 @@ export default function MultiplexGeneOverlay() {
         }`}
       >
         {/* Floating In-Plot Legend */}
-        {activeChannelSpecs.length > 0 && selectedSample !== "__ALL__" && (
+        {activeChannelSpecs.length > 0 && sampleIndices.length > 0 && (
           <div
             className={`absolute top-3 left-3 z-10 rounded-lg px-3 py-2.5 border shadow-lg text-xs backdrop-blur-sm max-w-[260px] ${
               isLight
@@ -1146,41 +1222,35 @@ export default function MultiplexGeneOverlay() {
           </div>
         )}
 
-        {selectedSample === "__ALL__" ? (
-          <div className="flex items-center justify-center h-full text-textMuted bg-app">
-            <p className="p-6 text-center">
-              <span className="text-2xl block mb-2">⚠️</span>
-              Multiplex Overlay requires a specific sample to prevent coordinate
-              overlap.
-              <br />
-              Please select a specific <b>Sample</b> from the dropdown above.
-            </p>
-          </div>
-        ) : plotData && plotData !== "EMPTY" ? (
-          <Plot
-            data={plotData}
-            layout={{
-              autosize: true,
-              margin: { l: 0, r: 0, t: 0, b: 0 },
-              paper_bgcolor: isLight ? "#ffffff" : "#000000",
-              plot_bgcolor: isLight ? "#ffffff" : "#000000",
-              xaxis: { showgrid: false, zeroline: false, visible: false },
-              yaxis: {
-                showgrid: false,
-                zeroline: false,
-                visible: false,
-                scaleanchor: "x",
-                autorange: "reversed",
-              },
-              uirevision: `${selectedSample}-${canvasTheme}`,
-            }}
-            config={{ displayModeBar: true, responsive: true }}
-            useResizeHandler={true}
-            style={{ width: "100%", height: "100%" }}
+        {canvasPayload && canvasPayload !== "EMPTY" ? (
+          <MultiplexCanvas
+            positions={canvasPayload.positions}
+            colors={canvasPayload.colors}
+            count={canvasPayload.count}
+            bounds={canvasPayload.bounds}
+            isLight={isLight}
+            sampleLabels={sampleLabels}
+            showSampleLabels={
+              selectedSample === "__ALL__" && sampleLabels.length > 1
+            }
+            cellCountLabel={
+              totalMatchingCells > 0
+                ? totalMatchingCells > sampleIndices.length
+                  ? `Showing ${sampleIndices.length.toLocaleString()} of ${totalMatchingCells.toLocaleString()} cells`
+                  : `${totalMatchingCells.toLocaleString()} cells`
+                : ""
+            }
+            cellCountTitle={
+              totalMatchingCells > sampleIndices.length
+                ? "Deterministic stride sampling keeps WebGL responsive on >1.5M cell views"
+                : "Total cells rendered in the current slide/sample selection"
+            }
+            viewKey={`${selectedSlide}-${selectedSample}`}
+            exportCanvasRef={exportCanvasRef}
           />
         ) : (
           <div className="h-full flex items-center justify-center text-textMuted p-6 text-sm">
-            {plotData === "EMPTY"
+            {canvasPayload === "EMPTY"
               ? "No cells pass the current Min Cutoff thresholds (enable Background or lower Min Cutoff)."
               : "No active channels to display. Unmute a channel or select a gene."}
           </div>
@@ -1209,6 +1279,7 @@ export default function MultiplexGeneOverlay() {
           />
         </div>
       )}
+      </div>
     </div>
   );
 }

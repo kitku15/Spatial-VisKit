@@ -1,15 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../ui/PlotlyChart";
 
 import { themeColors } from "../../config/config";
 import InfoTooltip from "../ui/InfoTooltip";
+import RangeSliderField from "../ui/RangeSliderField";
+import SegmentedControl from "../ui/SegmentedControl";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 const COLOR_A = "#2563eb";
 const COLOR_B = "#dc2626";
@@ -274,44 +272,28 @@ export default function ExploratoryDEPanel({
           <div className="bg-panel border border-borderLight rounded-lg p-4 shadow-sm flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-3">
-                <div className="flex rounded border border-borderMain overflow-hidden text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => setPlotMode("volcano")}
-                    className={`px-3 py-1 cursor-pointer ${
-                      plotMode === "volcano"
-                        ? "bg-primary text-textInverse"
-                        : "bg-app text-textMuted hover:text-textMain"
-                    }`}
-                  >
-                    Volcano Plot
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPlotMode("ma")}
-                    className={`px-3 py-1 border-l border-borderMain cursor-pointer ${
-                      plotMode === "ma"
-                        ? "bg-primary text-textInverse"
-                        : "bg-app text-textMuted hover:text-textMain"
-                    }`}
-                  >
-                    MA Plot
-                  </button>
-                </div>
+                <SegmentedControl
+                  variant="neutral"
+                  size="sm"
+                  value={plotMode}
+                  onChange={setPlotMode}
+                  ariaLabel="Exploratory DE plot mode"
+                  options={[
+                    { id: "volcano", label: "Volcano Plot" },
+                    { id: "ma", label: "MA Plot" },
+                  ]}
+                />
 
-                <label className="text-xs font-semibold text-textMain flex items-center gap-2">
-                  Min |Log2FC|:{" "}
-                  <span className="font-mono w-8">{lfcThresh.toFixed(2)}</span>
-                  <input
-                    type="range"
-                    min="0.1"
-                    max="2.0"
-                    step="0.05"
-                    value={lfcThresh}
-                    onChange={(e) => setLfcThresh(Number(e.target.value))}
-                    className="w-24 accent-primary"
-                  />
-                </label>
+                <RangeSliderField
+                  label="Min |Log2FC|"
+                  value={lfcThresh}
+                  onChange={setLfcThresh}
+                  min={0.1}
+                  max={2.0}
+                  step={0.05}
+                  format={(v) => v.toFixed(2)}
+                  trackClassName="w-24"
+                />
 
                 <label className="text-xs font-semibold text-textMain flex items-center gap-1.5">
                   Max Adj. P:

@@ -4,8 +4,32 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { APP_MODE } from "../config/config";
 import { useMetadataQuery } from "./useDatasetQueries";
 
+const SPATIAL_COORD_KEYS = new Set([
+  "global",
+  "spatial",
+  "x_spatial",
+  "x_global",
+]);
+
+function isSpatialCoordKey(key, configuredSpatialKey = "") {
+  if (typeof key !== "string" || !key || key.startsWith("_")) return true;
+  const lower = key.toLowerCase();
+  const cfgLower = String(configuredSpatialKey || "").toLowerCase();
+  if (SPATIAL_COORD_KEYS.has(lower)) return true;
+  if (cfgLower && (lower === cfgLower || lower.startsWith(`${cfgLower}_`))) {
+    return true;
+  }
+  if (lower.startsWith("spatial_") || lower.startsWith("global_")) return true;
+  return false;
+}
+
 export function useMetadata(dataUrl, configB64 = "") {
-  const { data: metadataData } = useMetadataQuery(dataUrl, configB64);
+  const {
+    data: metadataData,
+    isPending: isLoadingMetadata,
+    error: metadataError,
+    refetch: refetchMetadata,
+  } = useMetadataQuery(dataUrl, configB64);
 
   const [datasetConfig, setDatasetConfig] = useState(null);
   const [allColumns, setAllColumns] = useState([]);
@@ -47,7 +71,7 @@ export function useMetadata(dataUrl, configB64 = "") {
       nList = Object.keys(cMap).sort((a, b) => Number(a) - Number(b));
 
       const actualEmbeddings = obsmKeys.filter(
-        (k) => typeof k === "string" && !k.startsWith("_"),
+        (k) => !isSpatialCoordKey(k, metadataData.spatial_key),
       );
       eList = actualEmbeddings.length > 0 ? actualEmbeddings : ["X_umap"];
     } else {
@@ -57,7 +81,10 @@ export function useMetadata(dataUrl, configB64 = "") {
         metadataData.available_embeddings.length > 0
           ? metadataData.available_embeddings
           : [{ name: "UMAP", path: "obsm/X_umap" }];
-      eList = configEmbeddings.map((e) => e.path.replace("obsm/", ""));
+      const filteredLite = configEmbeddings
+        .map((e) => e.path.replace("obsm/", ""))
+        .filter((k) => !isSpatialCoordKey(k, metadataData.spatial_key));
+      eList = filteredLite.length > 0 ? filteredLite : ["X_umap"];
     }
 
     setClusterMap(cMap);
@@ -132,6 +159,9 @@ export function useMetadata(dataUrl, configB64 = "") {
   return useMemo(
     () => ({
       datasetConfig,
+      isLoadingMetadata,
+      metadataError,
+      refetchMetadata,
       allColumns,
       availableN,
       availableR,
@@ -151,6 +181,9 @@ export function useMetadata(dataUrl, configB64 = "") {
     }),
     [
       datasetConfig,
+      isLoadingMetadata,
+      metadataError,
+      refetchMetadata,
       allColumns,
       availableN,
       availableR,

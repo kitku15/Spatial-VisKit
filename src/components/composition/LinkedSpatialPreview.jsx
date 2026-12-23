@@ -1,16 +1,12 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import Plotly from "plotly.js-dist-min";
-import factory from "react-plotly.js/factory";
+import Plot from "../ui/PlotlyChart";
 import { themeColors } from "../../config/config";
 import InfoTooltip from "../ui/InfoTooltip";
 import { COMPOSITION_TOOLTIPS } from "../../constants/compositionTooltips";
 import { useCompositionSpatialQuery } from "../../hooks/useDatasetQueries";
 
-const createPlotlyComponent =
-  typeof factory === "function" ? factory : factory.default;
-const Plot = createPlotlyComponent(Plotly);
 
 export default function LinkedSpatialPreview({
   dataUrl,

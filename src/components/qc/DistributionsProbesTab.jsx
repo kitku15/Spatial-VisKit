@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import QcPlot from "./QcPlot";
-import QcInfoTooltip from "./QcInfoTooltip";
+import InfoTooltip from "../ui/InfoTooltip";
 import { QC_TOOLTIPS } from "../../constants/qcTooltips";
 import { largeColorPalette, themeColors } from "../../config/config";
 
@@ -118,7 +118,7 @@ export default function DistributionsProbesTab({ qcSummary }) {
             <div className="bg-panel p-4 border border-borderLight rounded shadow-sm flex flex-col gap-1">
               <span className="text-xs font-bold uppercase tracking-wider text-textMuted flex items-center">
                 <span>Negative Control Probes</span>
-                <QcInfoTooltip {...QC_TOOLTIPS.dist_negprb} />
+                <InfoTooltip {...QC_TOOLTIPS.dist_negprb} />
               </span>
               <div className="text-2xl font-bold text-textMain">
                 {fmt(probes.negprobes.mean, 3)}{" "}
@@ -156,7 +156,7 @@ export default function DistributionsProbesTab({ qcSummary }) {
             <div className="bg-panel p-4 border border-borderLight rounded shadow-sm flex flex-col gap-1">
               <span className="text-xs font-bold uppercase tracking-wider text-textMuted flex items-center">
                 <span>Falsecode / Blank Probes</span>
-                <QcInfoTooltip {...QC_TOOLTIPS.dist_falsecode} />
+                <InfoTooltip {...QC_TOOLTIPS.dist_falsecode} />
               </span>
               <div className="text-2xl font-bold text-textMain">
                 {fmt(probes.falsecode.mean, 3)}{" "}
@@ -193,7 +193,7 @@ export default function DistributionsProbesTab({ qcSummary }) {
             <div className="bg-panel p-4 border border-borderLight rounded shadow-sm flex flex-col gap-1">
               <span className="text-xs font-bold uppercase tracking-wider text-textMuted flex items-center">
                 <span>Unassigned Transcripts</span>
-                <QcInfoTooltip {...QC_TOOLTIPS.dist_unassigned} />
+                <InfoTooltip {...QC_TOOLTIPS.dist_unassigned} />
               </span>
               <div className="text-2xl font-bold text-textMain">
                 {fmt(probes.unassigned.median, 3)}{" "}
@@ -220,7 +220,7 @@ export default function DistributionsProbesTab({ qcSummary }) {
             <div className="bg-panel p-4 border border-borderLight rounded shadow-sm flex flex-col gap-1">
               <span className="text-xs font-bold uppercase tracking-wider text-textMuted flex items-center">
                 <span>Segmentation Method</span>
-                <QcInfoTooltip {...QC_TOOLTIPS.dist_segmentation} />
+                <InfoTooltip {...QC_TOOLTIPS.dist_segmentation} />
               </span>
               <div className="mt-1 flex flex-col gap-1 max-h-20 overflow-y-auto text-xs">
                 {Object.entries(probes.segmentation_counts).map(
@@ -281,7 +281,7 @@ export default function DistributionsProbesTab({ qcSummary }) {
                     onClick={() => setGroupBy("by_slide")}
                     className={`px-2.5 h-8 font-semibold transition-colors ${
                       groupBy === "by_slide"
-                        ? "bg-primary text-textInverse"
+                        ? "bg-ink text-white"
                         : "bg-panel text-textMain hover:bg-app"
                     }`}
                   >
@@ -292,7 +292,7 @@ export default function DistributionsProbesTab({ qcSummary }) {
                     onClick={() => setGroupBy("by_sample")}
                     className={`px-2.5 h-8 font-semibold transition-colors ${
                       groupBy === "by_sample"
-                        ? "bg-primary text-textInverse"
+                        ? "bg-ink text-white"
                         : "bg-panel text-textMain hover:bg-app"
                     }`}
                   >
@@ -308,7 +308,7 @@ export default function DistributionsProbesTab({ qcSummary }) {
                     onClick={() => setPlotKind("violin")}
                     className={`px-2.5 h-8 font-semibold transition-colors ${
                       plotKind === "violin"
-                        ? "bg-primary text-textInverse"
+                        ? "bg-ink text-white"
                         : "bg-panel text-textMain hover:bg-app"
                     }`}
                   >
@@ -319,14 +319,14 @@ export default function DistributionsProbesTab({ qcSummary }) {
                     onClick={() => setPlotKind("box")}
                     className={`px-2.5 h-8 font-semibold transition-colors ${
                       plotKind === "box"
-                        ? "bg-primary text-textInverse"
+                        ? "bg-ink text-white"
                         : "bg-panel text-textMain hover:bg-app"
                     }`}
                   >
                     Box
                   </button>
                 </div>
-                <QcInfoTooltip {...QC_TOOLTIPS.dist_plot_mode} />
+                <InfoTooltip {...QC_TOOLTIPS.dist_plot_mode} />
               </div>
             </div>
           </div>
@@ -371,19 +371,19 @@ export default function DistributionsProbesTab({ qcSummary }) {
                 <th className="py-2 px-3 text-right">Mean</th>
                 <th className="py-2 px-3 text-right">
                   IQR (Q1–Q3)
-                  <QcInfoTooltip {...QC_TOOLTIPS.col_iqr} />
+                  <InfoTooltip {...QC_TOOLTIPS.col_iqr} />
                 </th>
                 <th className="py-2 px-3 text-right">
                   3× MAD Range
-                  <QcInfoTooltip {...QC_TOOLTIPS.col_mad} />
+                  <InfoTooltip {...QC_TOOLTIPS.col_mad} />
                 </th>
                 <th className="py-2 px-3 text-right">
                   5× MAD Range
-                  <QcInfoTooltip {...QC_TOOLTIPS.col_mad} />
+                  <InfoTooltip {...QC_TOOLTIPS.col_mad} />
                 </th>
                 <th className="py-2 pl-3 text-right">
                   % Zero
-                  <QcInfoTooltip {...QC_TOOLTIPS.col_pct_zero} />
+                  <InfoTooltip {...QC_TOOLTIPS.col_pct_zero} />
                 </th>
               </tr>
             </thead>
@@ -399,7 +399,7 @@ export default function DistributionsProbesTab({ qcSummary }) {
                     <td className="py-2 pr-3 font-semibold text-textMain">
                       <span className="inline-flex items-center">
                         {m.label}
-                        {tip && <QcInfoTooltip {...tip} />}
+                        {tip && <InfoTooltip {...tip} />}
                       </span>
                     </td>
                     <td className="py-2 px-3 text-right font-bold text-textMain">

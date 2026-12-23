@@ -6,17 +6,20 @@ export default function InfoModal({ title, content }) {
   return (
     <div className="relative inline-block">
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className={`flex items-center justify-center w-8 h-8 rounded-full transition-colors shadow-sm border z-10 relative
+        aria-expanded={isOpen}
+        aria-label={isOpen ? "Close tab info" : "Tab help & info"}
+        className={`flex items-center justify-center w-8 h-8 rounded-md transition-colors border z-10 relative cursor-pointer shrink-0
           ${
             isOpen
-              ? "bg-primary text-textInverse border-primary-dark"
-              : "bg-primary-light text-primary hover:bg-primary hover:text-textInverse border-primary-light"
+              ? "bg-ink text-white border-ink"
+              : "bg-transparent text-textMuted border-transparent hover:bg-borderLight hover:text-textMain"
           }`}
         title={isOpen ? "Close Info" : "Help & Info"}
       >
         <svg
-          className="w-5 h-5"
+          className="w-[18px] h-[18px]"
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -40,14 +43,15 @@ export default function InfoModal({ title, content }) {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 top-full mt-3 z-50 w-[400px] bg-panel rounded-lg shadow-2xl border border-borderMain flex flex-col max-h-[70vh] animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="absolute right-0 top-full mt-3 z-50 w-[min(400px,calc(100vw-2rem))] bg-panel rounded-lg shadow-2xl border border-borderMain flex flex-col max-h-[70vh] svk-pop-in">
           <div className="absolute -top-2 right-2.5 w-4 h-4 bg-app border-t border-l border-borderMain transform rotate-45 z-0"></div>
 
           <div className="flex justify-between items-center p-3 border-b border-borderLight bg-app rounded-t-lg relative z-10">
             <h2 className="text-sm font-bold text-textMain">{title}</h2>
             <button
               onClick={() => setIsOpen(false)}
-              className="text-textMuted hover:text-danger transition-colors"
+              aria-label="Close info panel"
+              className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-textMuted hover:text-danger hover:bg-danger-light transition-colors cursor-pointer"
               title="Close"
             >
               <svg
