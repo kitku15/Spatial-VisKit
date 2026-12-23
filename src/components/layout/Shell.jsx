@@ -170,6 +170,7 @@ export default function Shell({ children }) {
 
   const [isSwitcherOpen, setIsSwitcherOpen] = useState(false);
   const [localDatasets, setLocalDatasets] = useState([]);
+  const [localModeAvailable, setLocalModeAvailable] = useState(null);
   const [isLoadingLocal, setIsLoadingLocal] = useState(false);
   const [launchingKey, setLaunchingKey] = useState(null);
 
@@ -182,11 +183,15 @@ export default function Shell({ children }) {
     fetch(`${apiBase}/api/local-datasets`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (active && Array.isArray(data?.datasets)) {
+        if (!active) return;
+        setLocalModeAvailable(Boolean(data?.local_mode_available));
+        if (Array.isArray(data?.datasets)) {
           setLocalDatasets(data.datasets);
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (active) setLocalModeAvailable(false);
+      })
       .finally(() => {
         if (active) setIsLoadingLocal(false);
       });
@@ -211,9 +216,7 @@ export default function Shell({ children }) {
     const params = new URLSearchParams(window.location.search);
     params.set("mode", "lite");
     sessionStorage.setItem("byod_mode", "lite");
-    window.location.assign(
-      `${window.location.pathname}?${params.toString()}`,
-    );
+    window.location.assign(`${window.location.pathname}?${params.toString()}`);
   }, [abortAndResetQueries]);
 
   const missingFullClusters =
@@ -294,6 +297,7 @@ export default function Shell({ children }) {
         onClose={() => setIsSwitcherOpen(false)}
         initialMode={APP_MODE === "lite" ? "lite" : "full"}
         localDatasets={localDatasets}
+        localModeAvailable={localModeAvailable}
         isLoadingLocal={isLoadingLocal}
         launchingKey={launchingKey}
         onOpenLocal={handleOpenLocal}

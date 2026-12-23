@@ -302,7 +302,11 @@ def _inspect_local_zarr_summary(zarr_dir: Path, cfg: dict) -> dict:
         # Shape from X/.zattrs (sparse AnnData) or X/.zarray (dense AnnData)
         for rel in ("X/.zattrs", "X/.zarray"):
             obj = _get_json(rel)
-            if isinstance(obj, dict) and isinstance(obj.get("shape"), list) and len(obj["shape"]) == 2:
+            if (
+                isinstance(obj, dict)
+                and isinstance(obj.get("shape"), list)
+                and len(obj["shape"]) == 2
+            ):
                 n_cells = int(obj["shape"][0])
                 n_genes = int(obj["shape"][1])
                 break
@@ -330,7 +334,11 @@ def _inspect_local_zarr_summary(zarr_dir: Path, cfg: dict) -> dict:
     spatial_key = str(cfg.get("spatial_key") or "").lower()
     if {"Mean.DAPI", "Area.um2", "fov"} & col_set or spatial_key == "global":
         platform = "CosMx"
-    elif {"cell_area", "nucleus_area", "transcript_counts"} & col_set or spatial_key == "spatial":
+    elif {
+        "cell_area",
+        "nucleus_area",
+        "transcript_counts",
+    } & col_set or spatial_key == "spatial":
         platform = "Xenium"
     else:
         platform = None
@@ -343,7 +351,7 @@ def get_local_datasets():
     """Auto-discover local Module 10 dataset bundles under LOCAL_DATASETS_DIR."""
     root = get_local_datasets_root()
     if root is None:
-        return {"datasets": []}
+        return {"local_mode_available": False, "datasets": []}
 
     datasets = []
     for ds_id, ds_dir in discover_local_datasets().items():
@@ -380,7 +388,7 @@ def get_local_datasets():
             }
         )
 
-    return {"datasets": datasets}
+    return {"local_mode_available": True, "datasets": datasets}
 
 
 @app.get("/api/sample-centroids")
@@ -807,7 +815,9 @@ def get_metadata(request: Request, data_url: str, config_b64: str = None):
             or pd.api.types.is_bool_dtype(s)
         )
         # Allow discrete integer IDs like fov if low-cardinality, never floats
-        is_discrete_int = pd.api.types.is_integer_dtype(s) and not pd.api.types.is_bool_dtype(s)
+        is_discrete_int = pd.api.types.is_integer_dtype(
+            s
+        ) and not pd.api.types.is_bool_dtype(s)
         if not (is_cat_like or is_discrete_int):
             continue
         try:
@@ -1987,7 +1997,16 @@ def get_tissue3d_slide(
     """Return packed 3D Tissue Explorer buffers (XYZ with Proseg Z, UMAP, sizes, types, samples)."""
     store = _get_store(data_url)
     eff_cfg = _get_effective_config(store, config_b64)
-    cache_key = (data_url, slide, sample, category, embedding, label_col, microenv, config_b64 or "")
+    cache_key = (
+        data_url,
+        slide,
+        sample,
+        category,
+        embedding,
+        label_col,
+        microenv,
+        config_b64 or "",
+    )
     gz = tissue3d_slide_cache.get(cache_key)
     if gz is None:
         try:
@@ -2025,7 +2044,15 @@ def get_tissue3d_feature(
     """Return uint8-quantized continuous feature overlay (gene, TF, or obs column) aligned with /api/tissue3d/slide."""
     store = _get_store(data_url)
     eff_cfg = _get_effective_config(store, config_b64)
-    cache_key = (data_url, slide, sample, microenv, feature_type, feature_name, config_b64 or "")
+    cache_key = (
+        data_url,
+        slide,
+        sample,
+        microenv,
+        feature_type,
+        feature_name,
+        config_b64 or "",
+    )
     gz = tissue3d_feature_cache.get(cache_key)
     if gz is None:
         try:

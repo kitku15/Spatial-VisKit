@@ -24,6 +24,7 @@ import {
 import { API_BASE_URL } from "../../config/config";
 import { LOGO_CAT_PATH } from "./catSilhouettePath";
 import SlidingPillGroup from "../ui/SlidingPillGroup";
+import CloudLocalTunnelGuide from "../ui/CloudLocalTunnelGuide";
 import {
   SAMPLE_DATASETS,
   buildDatasetHref,
@@ -80,10 +81,12 @@ function SpatialVisKitBrand() {
 
 export default function ByodLandingMinimal() {
   const [selectedMode, setSelectedMode] = useState("full"); // "full" | "lite"
-  const [activeTab, setActiveTab] = useState("local"); // "local" | "remote" | "sample"
+  // Default to "remote" while /api/local-datasets resolves so cloud (Vercel) never flashes an empty Local tab
+  const [activeTab, setActiveTab] = useState("remote"); // "local" | "remote" | "sample"
   const [userPickedTab, setUserPickedTab] = useState(false);
 
   const [localDatasets, setLocalDatasets] = useState([]);
+  const [localModeAvailable, setLocalModeAvailable] = useState(null); // null = loading, true = local fs, false = cloud
   const [isLoadingLocal, setIsLoadingLocal] = useState(true);
   const [recentDatasets, setRecentDatasets] = useState([]);
   const [launchingKey, setLaunchingKey] = useState(null);
@@ -109,16 +112,18 @@ export default function ByodLandingMinimal() {
     fetch(`${apiBase}/api/local-datasets`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (active && Array.isArray(data?.datasets)) {
-          setLocalDatasets(data.datasets);
-          if (data.datasets.length === 0 && !userPickedTab) {
-            setActiveTab("remote");
-          }
+        if (!active) return;
+        const available = Boolean(data?.local_mode_available);
+        const list = Array.isArray(data?.datasets) ? data.datasets : [];
+        setLocalModeAvailable(available);
+        setLocalDatasets(list);
+        if (available && list.length > 0 && !userPickedTab) {
+          setActiveTab("local");
         }
       })
       .catch(() => {
-        if (active && !userPickedTab) {
-          setActiveTab("remote");
+        if (active) {
+          setLocalModeAvailable(false);
         }
       })
       .finally(() => {
@@ -524,16 +529,22 @@ export default function ByodLandingMinimal() {
                 }`}
               >
                 <HardDrive size={13} aria-hidden="true" />
-                Local Datasets
+                {localModeAvailable === false
+                  ? "Local Folder"
+                  : "Local Datasets"}
                 {isLoadingLocal ? (
                   <Loader2
                     size={11}
                     aria-hidden="true"
                     className="animate-spin text-textMuted"
                   />
-                ) : (
+                ) : localModeAvailable ? (
                   <span className="px-1.5 py-0.2 rounded-full bg-primary-light text-primary-dark text-[10px] font-bold tabular-nums">
                     {localDatasets.length}
+                  </span>
+                ) : (
+                  <span className="px-1.5 py-0.2 rounded-full bg-panel border border-borderMain text-textMuted text-[10px] font-semibold">
+                    Tunnel
                   </span>
                 )}
               </button>
@@ -698,6 +709,13 @@ export default function ByodLandingMinimal() {
                       )}
                     </div>
                   </>
+                ) : localModeAvailable === false ? (
+                  <CloudLocalTunnelGuide
+                    onSwitchToRemote={() => {
+                      setUserPickedTab(true);
+                      setActiveTab("remote");
+                    }}
+                  />
                 ) : (
                   <div className="py-8 px-6 rounded-xl border border-dashed border-borderDark bg-app text-center flex flex-col items-center">
                     <FolderOpen

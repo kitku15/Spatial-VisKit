@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { SAMPLE_DATASETS } from "../../utils/recentDatasets";
 import SlidingPillGroup from "./SlidingPillGroup";
+import CloudLocalTunnelGuide from "./CloudLocalTunnelGuide";
 
 function formatApproxCells(n) {
   if (typeof n !== "number" || !Number.isFinite(n)) return "";
@@ -29,13 +30,14 @@ export default function DatasetLoaderModal({
   initialMode = "full",
   initialTab = null,
   localDatasets = [],
+  localModeAvailable = null,
   isLoadingLocal = false,
   launchingKey = null,
   onOpenLocal,
   onOpenRemote,
 }) {
   const [mode, setMode] = useState(initialMode);
-  const [activeTab, setActiveTab] = useState("local");
+  const [activeTab, setActiveTab] = useState("remote");
   const [searchQuery, setSearchQuery] = useState("");
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
@@ -56,10 +58,18 @@ export default function DatasetLoaderModal({
     setSearchQuery("");
     if (initialTab) {
       setActiveTab(initialTab);
+    } else if (localModeAvailable === true && localDatasets.length > 0) {
+      setActiveTab("local");
     } else {
-      setActiveTab(localDatasets.length > 0 ? "local" : "remote");
+      setActiveTab("remote");
     }
-  }, [isOpen, initialMode, initialTab, localDatasets.length]);
+  }, [
+    isOpen,
+    initialMode,
+    initialTab,
+    localModeAvailable,
+    localDatasets.length,
+  ]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -201,9 +211,7 @@ export default function DatasetLoaderModal({
                   aria-pressed={isFull}
                   onClick={() => setMode("full")}
                   className={`relative z-10 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                    isFull
-                      ? "text-white"
-                      : "text-zinc-300 hover:text-white"
+                    isFull ? "text-white" : "text-zinc-300 hover:text-white"
                   }`}
                 >
                   Full Mode
@@ -213,9 +221,7 @@ export default function DatasetLoaderModal({
                   aria-pressed={!isFull}
                   onClick={() => setMode("lite")}
                   className={`relative z-10 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                    !isFull
-                      ? "text-header"
-                      : "text-zinc-300 hover:text-white"
+                    !isFull ? "text-header" : "text-zinc-300 hover:text-white"
                   }`}
                 >
                   Lite Mode
@@ -266,11 +272,15 @@ export default function DatasetLoaderModal({
                   aria-hidden="true"
                   className="animate-spin text-textMuted"
                 />
-              ) : (
+              ) : localModeAvailable ? (
                 <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-primary-light text-primary-dark text-[10px] font-bold tabular-nums">
                   {localDatasets.length}
                 </span>
-              )}
+              ) : localModeAvailable === false ? (
+                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-panel border border-borderMain text-textMuted text-[10px] font-semibold">
+                  Tunnel
+                </span>
+              ) : null}
             </button>
 
             <button
@@ -399,6 +409,11 @@ export default function DatasetLoaderModal({
                   <Loader2 size={20} className="animate-spin text-primary" />
                   <span>Scanning local datasets directory...</span>
                 </div>
+              ) : localModeAvailable === false ? (
+                <CloudLocalTunnelGuide
+                  compact
+                  onSwitchToRemote={() => setActiveTab("remote")}
+                />
               ) : (
                 <div className="flex-1 flex flex-col items-center justify-center text-center px-6 rounded-xl border border-dashed border-borderDark bg-app">
                   <FolderOpen
