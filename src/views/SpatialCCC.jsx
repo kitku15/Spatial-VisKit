@@ -2,7 +2,16 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
+import { Loader2, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Plot from "../components/ui/PlotlyChart";
+import SlideSampleFilterBar from "../components/ui/SlideSampleFilterBar";
+import DockedToolbar from "../components/ui/DockedToolbar";
+import PanelCard from "../components/ui/PanelCard";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import ToolbarActionButton from "../components/ui/ToolbarActionButton";
+import PinToReportButton from "../components/ui/PinToReportButton";
+import TabLoadingScreen from "../components/ui/TabLoadingScreen";
+import { captureSpatialContainer } from "../utils/reportCapture";
 import VitessceSpatialCCC from "../components/vitessce/VitessceSpatialCCC";
 import { SPATIAL_CCC_PREFIXES, themeColors } from "../config/config";
 import { resolveCategoryColor } from "../utils/colorUtils";
@@ -11,14 +20,13 @@ import {
   useAuxJsonQuery,
   useSpatialCccSummaryQuery,
 } from "../hooks/useDatasetQueries";
-import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
+import SearchInput from "../components/ui/SearchInput";
 import ExportImageModal, {
   CameraIcon,
 } from "../components/ui/ExportImageModal";
 import { downloadVitessceView } from "../utils/exportUtils";
 import { buildMultiplexHref } from "../utils/deepLinks";
-import { tabInfo } from "../constants/infoHelper";
 import { SPATIAL_CCC_TOOLTIPS } from "../constants/analysisTooltips";
 
 
@@ -51,6 +59,19 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
     return keys.includes("All") ? keys : ["All", ...keys];
   }, [hierarchy]);
 
+  const initializedFilterRef = useRef(false);
+  useEffect(() => {
+    if (initializedFilterRef.current) return;
+    const slides = Object.keys(hierarchy).filter((k) => k !== "All");
+    if (slides.length === 0) return;
+    const firstSlide = slides[0];
+    const samplesInSlide = hierarchy[firstSlide] || [];
+    const firstSample = samplesInSlide.length > 0 ? samplesInSlide[0] : "All";
+    setSelectedSlide(firstSlide);
+    setSelectedSample(firstSample);
+    initializedFilterRef.current = true;
+  }, [hierarchy]);
+
   const availableSamples = useMemo(() => {
     if (Object.keys(hierarchy).length === 0) return ["All"];
     if (selectedSlide === "All") {
@@ -59,22 +80,25 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
     return ["All", ...(hierarchy[selectedSlide] || [])];
   }, [selectedSlide, hierarchy]);
 
-  const handleSlideChange = (e) => {
-    setSelectedSlide(e.target.value);
+  const handleSlideChange = (nextSlide) => {
+    setSelectedSlide(nextSlide);
     setSelectedSample("All");
   };
 
   // Cached ranked Spatial CCC summary from backend
-  const { data: summaryData, isLoading: loadingSummary } =
-    useSpatialCccSummaryQuery(
-      dataUrl,
-      selectedSlide,
-      selectedSample,
-      configB64,
-    );
+  const {
+    data: summaryData,
+    isLoading: loadingSummary,
+    isFetching: fetchingSummary,
+  } = useSpatialCccSummaryQuery(
+    dataUrl,
+    selectedSlide,
+    selectedSample,
+    configB64,
+  );
 
   // Fallback column discovery from obs/.zattrs if summary is still loading
-  const { data: zattrsData } = useAuxJsonQuery(
+  const { data: zattrsData, isLoading: loadingZattrs } = useAuxJsonQuery(
     dataUrl,
     datasetConfig?.zarr_filename
       ? `${datasetConfig.zarr_filename}/obs/.zattrs`
@@ -108,6 +132,10 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
       };
     });
   }, [summaryData, zattrsData]);
+
+  const isDiscovering =
+    (loadingSummary || fetchingSummary || loadingZattrs) &&
+    allItems.length === 0;
 
   useEffect(() => {
     if (allItems.length > 0 && !selectedInteraction) {
@@ -178,27 +206,39 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
     };
   }, [activeItem, customColors, datasetConfig]);
 
-  return (
-    <div className="p-6 flex flex-col gap-4 h-full bg-app">
-      {/* Top Toolbar */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap items-end gap-4 z-20">
-        <button
-          type="button"
-          onClick={() => setShowSidebar((v) => !v)}
-          className="px-3 h-9 rounded border border-borderMain bg-app text-xs font-bold text-textMain hover:border-primary hover:text-primary"
-        >
-          {showSidebar ? "◀ Hide Ranking" : "▶ Ranked LR List"}
-        </button>
+  if (isDiscovering) {
+    return (
+      <TabLoadingScreen
+        title="Loading Spatial Mapping"
+        subtitle="Computing per-cell ligand–receptor rankings from Zarr…"
+      />
+    );
+  }
 
-        <label className="flex flex-col gap-1">
-          <span className="text-[11px] font-bold text-primary-dark uppercase tracking-wide flex items-center h-4">
-            Active Spatial Target
+  return (
+    <div className="flex flex-col h-full bg-app overflow-hidden">
+      {/* Docked Top Toolbar */}
+      <DockedToolbar>
+        <SlideSampleFilterBar
+          slides={availableSlides}
+          selectedSlide={selectedSlide}
+          onSlideChange={handleSlideChange}
+          samples={availableSamples}
+          selectedSample={selectedSample}
+          onSampleChange={setSelectedSample}
+          slideAriaLabel="Select spatial mapping slide"
+          sampleAriaLabel="Select spatial mapping sample"
+        />
+
+        <label className="flex items-center gap-2 text-xs font-semibold text-textMain border-l border-borderMain pl-4">
+          <span className="flex items-center whitespace-nowrap text-textMuted">
+            Target:
             <InfoTooltip {...SPATIAL_CCC_TOOLTIPS.target} />
           </span>
           <select
             value={selectedInteraction}
             onChange={(e) => setSelectedInteraction(e.target.value)}
-            className="border border-primary bg-primary-light text-primary-dark px-3 h-9 rounded text-xs font-bold w-60 outline-none"
+            className="border border-borderMain bg-panel text-textMain px-2.5 h-8 rounded-md text-xs font-semibold w-60 outline-none focus:border-borderDark cursor-pointer"
           >
             {allItems.map((item) => (
               <option key={item.id} value={item.id}>
@@ -208,47 +248,11 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
           </select>
         </label>
 
-        <div className="flex flex-wrap gap-3 border-l border-borderMain pl-4">
-          <label className="flex flex-col gap-1 text-textMain">
-            <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
-              Slide
-            </span>
-            <select
-              className="border border-borderMain rounded px-2.5 h-9 bg-panel text-xs outline-none focus:border-primary"
-              value={selectedSlide}
-              onChange={handleSlideChange}
-            >
-              {availableSlides.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-textMain">
-            <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
-              Sample
-            </span>
-            <select
-              className="border border-borderMain rounded px-2.5 h-9 bg-panel text-xs disabled:opacity-50 outline-none focus:border-primary"
-              value={selectedSample}
-              onChange={(e) => setSelectedSample(e.target.value)}
-              disabled={availableSamples.length <= 1}
-            >
-              {availableSamples.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <div className="ml-auto flex flex-wrap items-center gap-2 min-h-[36px]">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           {isLR && ligand && receptor && (
             <Link
               href={buildMultiplexHref([ligand, receptor])}
-              className="px-3 h-9 flex items-center text-xs font-bold rounded bg-primary text-textInverse hover:bg-primary-dark shadow-sm transition"
+              className="px-3 h-8 flex items-center text-xs font-semibold rounded-md bg-panel text-textMain border border-borderMain hover:border-borderDark hover:bg-app shadow-xs transition-colors whitespace-nowrap"
               title={`Open ${ligand} (Cyan) + ${receptor} (Magenta) in Multiplex Overlay`}
             >
               Open {ligand} + {receptor} in Multiplex →
@@ -263,14 +267,80 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
                   prev === "horizontal" ? "vertical" : "horizontal",
                 )
               }
-              className="px-2.5 h-9 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary"
+              className="px-2.5 h-8 text-xs font-semibold text-textMain bg-panel border border-borderMain rounded-md hover:border-borderDark hover:bg-app whitespace-nowrap cursor-pointer"
             >
               {layoutMode === "horizontal" ? "◫ Side-by-Side" : "⊟ Top-Bottom"}
             </button>
           )}
 
-          <button
-            type="button"
+          <PinToReportButton
+            disabled={!selectedInteraction}
+            onCapture={async () => {
+              const snap = await captureSpatialContainer(vitessceRef.current);
+              const legend = isLR
+                ? {
+                    type: "multi",
+                    title: "Color Scales",
+                    subLegends: [
+                      {
+                        type: "colorbar",
+                        title: `Interaction Score (${activeItem?.label || selectedInteraction.replace("LR_", "")})`,
+                        min: "Low",
+                        max: "High",
+                        colormap: "plasma",
+                      },
+                      {
+                        type: "colorbar",
+                        title: `Ligand (${ligand}) & Receptor (${receptor}) RNA`,
+                        min: "0",
+                        max: "High",
+                        colormap: "viridis",
+                      },
+                    ],
+                  }
+                : {
+                    type: "colorbar",
+                    title: activeItem?.label || selectedInteraction.replace("CCC_", "NMF "),
+                    min: "Low",
+                    max: "High",
+                    colormap: "plasma",
+                  };
+              return {
+                sourceTab: "Spatial Mapping (CCC)",
+                title: isLR
+                  ? `Spatial LR: ${activeItem?.label || selectedInteraction.replace("LR_", "")}`
+                  : `Spatial NMF: ${activeItem?.label || selectedInteraction}`,
+                imageDataUrl: snap.dataUrl,
+                width: snap.width,
+                height: snap.height,
+                parameters: {
+                  Target: activeItem?.label || selectedInteraction,
+                  Slide: selectedSlide || "All",
+                  Sample: selectedSample || "All",
+                  Type: isLR ? "Ligand-Receptor Pair" : "NMF Factor",
+                },
+                stats: [
+                  ...(activeItem
+                    ? [
+                        {
+                          label: "Mean Score",
+                          value: activeItem.mean_score.toFixed(3),
+                        },
+                        {
+                          label: "% Active",
+                          value: `${activeItem.pct_positive.toFixed(1)}%`,
+                        },
+                      ]
+                    : []),
+                ],
+                legend,
+              };
+            }}
+          />
+
+          <ToolbarActionButton
+            variant="primary"
+            icon={CameraIcon}
             onClick={() =>
               setExportModalState({
                 isOpen: true,
@@ -281,18 +351,11 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
                 defaultBg: "#000000",
               })
             }
-            className="flex items-center gap-1 px-2.5 h-9 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary"
           >
-            <CameraIcon />
-            Export
-          </button>
-
-          <InfoModal
-            title={tabInfo.spatialCcc?.title}
-            content={tabInfo.spatialCcc?.content}
-          />
+            Export Figure
+          </ToolbarActionButton>
         </div>
-      </div>
+      </DockedToolbar>
 
       <ExportImageModal
         isOpen={exportModalState.isOpen}
@@ -321,57 +384,68 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
         }}
       />
 
-      {/* Main Workspace: Ranked Sidebar + Vitessce */}
-      <div className="flex gap-4 flex-1 min-h-0">
-        {showSidebar && (
+      {/* Main Workspace: Ranked Sidebar + Spatial Map */}
+      <div className="p-4 flex gap-4 flex-1 min-h-0 overflow-hidden">
+        {showSidebar ? (
           <div className="w-80 shrink-0 bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col overflow-hidden">
             <div className="bg-app border-b border-borderLight p-3 flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <h3 className="font-bold text-xs text-textMain uppercase flex items-center">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-bold text-xs text-textMain uppercase flex items-center min-w-0">
                   Ranked Interactions ({filteredItems.length})
                   <InfoTooltip {...SPATIAL_CCC_TOOLTIPS.ranking} />
                 </h3>
-                <select
-                  aria-label="Sort ranked interactions"
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
-                  className="border border-borderMain bg-panel px-1.5 py-0.5 rounded text-[11px] outline-none"
-                >
-                  <option value="mean_score">Sort: Mean</option>
-                  <option value="pct_positive">Sort: % Active</option>
-                </select>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <select
+                    aria-label="Sort ranked interactions"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    className="border border-borderMain bg-panel px-1.5 py-0.5 rounded text-[11px] outline-none"
+                  >
+                    <option value="mean_score">Sort: Mean</option>
+                    <option value="pct_positive">Sort: % Active</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setShowSidebar(false)}
+                    title="Hide Ranked Interactions panel"
+                    aria-label="Hide Ranked Interactions panel"
+                    className="p-1 rounded border border-borderMain bg-panel text-textMuted hover:text-textMain hover:border-borderDark transition-colors cursor-pointer"
+                  >
+                    <PanelLeftClose size={14} />
+                  </button>
+                </div>
               </div>
               <div className="flex gap-1.5">
-                <input
-                  type="text"
+                <SearchInput
                   value={rankSearch}
-                  onChange={(e) => setRankSearch(e.target.value)}
-                  placeholder="Search pair or factor..."
-                  className="flex-1 border border-borderMain bg-panel px-2 h-7 rounded text-xs outline-none focus:border-primary"
+                  onChange={setRankSearch}
+                  placeholder="Search pair or factor…"
+                  size="sm"
+                  className="flex-1"
                 />
-                <div className="inline-flex h-7 rounded border border-borderMain overflow-hidden text-[10px] font-bold">
-                  {["ALL", "LR", "CCC"].map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setTypeFilter(t)}
-                      className={`px-1.5 h-full flex items-center ${
-                        typeFilter === t
-                          ? "bg-primary text-textInverse"
-                          : "bg-panel text-textMuted"
-                      }`}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedControl
+                  size="sm"
+                  value={typeFilter}
+                  onChange={setTypeFilter}
+                  ariaLabel="Interaction type filter"
+                  options={[
+                    { id: "ALL", label: "ALL" },
+                    { id: "LR", label: "LR" },
+                    { id: "CCC", label: "CCC" },
+                  ]}
+                />
               </div>
             </div>
 
             <div className="flex-1 overflow-y-auto divide-y divide-borderLight">
-              {loadingSummary && allItems.length === 0 ? (
+              {isDiscovering ? (
+                <div className="flex items-center gap-2 p-4 text-xs text-textMuted">
+                  <Loader2 size={14} className="animate-spin text-primary shrink-0" />
+                  <span>Loading spatial interactions &amp; rankings…</span>
+                </div>
+              ) : filteredItems.length === 0 ? (
                 <div className="p-4 text-xs text-textMuted">
-                  Computing spatial rankings...
+                  No matching interactions found.
                 </div>
               ) : (
                 filteredItems.map((item) => {
@@ -381,9 +455,9 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
                       key={item.id}
                       type="button"
                       onClick={() => setSelectedInteraction(item.id)}
-                      className={`w-full text-left px-3 py-2 transition hover:bg-primary-light/40 ${
+                      className={`w-full text-left px-3 py-2 transition-colors hover:bg-app cursor-pointer ${
                         isActive
-                          ? "bg-primary-light/80 border-l-4 border-primary"
+                          ? "bg-app border-l-[3px] border-ink"
                           : ""
                       }`}
                     >
@@ -391,7 +465,7 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
                         <span className="text-xs font-bold text-textMain truncate">
                           {item.label}
                         </span>
-                        <span className="text-[11px] font-mono font-bold text-primary shrink-0">
+                        <span className="text-[11px] font-mono font-bold text-textMain tabular-nums shrink-0">
                           {item.mean_score.toFixed(3)}
                         </span>
                       </div>
@@ -425,20 +499,43 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
               </div>
             )}
           </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShowSidebar(true)}
+            title="Show Ranked Interactions panel"
+            aria-label="Show Ranked Interactions panel"
+            className="w-9 shrink-0 bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col items-center justify-start pt-3 gap-2 text-textMuted hover:text-primary hover:border-primary transition-colors cursor-pointer"
+          >
+            <PanelLeftOpen size={15} />
+            <span className="text-[10px] font-bold uppercase tracking-wider [writing-mode:vertical-rl] rotate-180">
+              Ranked Interactions
+            </span>
+          </button>
         )}
 
         {/* Vitessce Spatial Map */}
-        <div className="flex-1 min-w-0 bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col overflow-hidden relative z-10">
-          <div className="bg-app border-b border-borderLight px-4 py-2 flex justify-between items-center z-10">
-            <h3 className="font-bold text-sm text-textMain">
-              Single-Cell Spatial Interaction Map — {activeItem?.label || ""}
-            </h3>
+        <PanelCard
+          className="flex-1 z-10"
+          title={`Single-Cell Spatial Interaction Map — ${activeItem?.label || ""}`}
+          headerRight={
             <span className="text-xs text-textMuted">
               {isLR ? "Ligand-Receptor Pair" : "NMF Communication Factor"}
             </span>
-          </div>
-          <div className="flex-1 relative" ref={vitessceRef}>
-            {!selectedInteraction ? (
+          }
+        >
+          <div className="flex-1 relative h-full" ref={vitessceRef}>
+            {isDiscovering || (allItems.length > 0 && !selectedInteraction) ? (
+              <div className="flex flex-col items-center justify-center gap-2.5 h-full text-textMuted text-sm bg-panel/60">
+                <Loader2 size={24} className="animate-spin text-primary" />
+                <span className="font-medium text-textMain">
+                  Loading spatial cell–cell communication interactions…
+                </span>
+                <span className="text-xs text-textMuted">
+                  Computing per-cell ligand–receptor rankings from Zarr
+                </span>
+              </div>
+            ) : !selectedInteraction ? (
               <div className="flex items-center justify-center h-full text-textMuted text-sm">
                 No spatial cell–cell communication data available for this
                 dataset.
@@ -455,7 +552,7 @@ export default function SpatialCCC({ datasetConfig, customColors = {} }) {
               />
             )}
           </div>
-        </div>
+        </PanelCard>
       </div>
     </div>
   );

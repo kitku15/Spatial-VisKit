@@ -6,13 +6,21 @@ import Plot from "../components/ui/PlotlyChart";
 import * as d3 from "d3";
 import { themeColors, largeColorPalette } from "../config/config";
 import VitessceCCC from "../components/vitessce/VitessceCCC";
-import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
+import DockedToolbar from "../components/ui/DockedToolbar";
+import PanelCard from "../components/ui/PanelCard";
+import RangeSliderField from "../components/ui/RangeSliderField";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import ToolbarField from "../components/ui/ToolbarField";
+import SearchInput from "../components/ui/SearchInput";
+import SlideSampleFilterBar from "../components/ui/SlideSampleFilterBar";
+import ProjectionToggle from "../components/ui/ProjectionToggle";
+import ToolbarActionButton from "../components/ui/ToolbarActionButton";
+import TabLoadingScreen from "../components/ui/TabLoadingScreen";
 import ExportImageModal from "../components/ui/ExportImageModal";
 import { downloadSvgAsPng } from "../utils/exportUtils";
 import { resolveCategoryColor } from "../utils/colorUtils";
 import { buildMultiplexHref } from "../utils/deepLinks";
-import { tabInfo } from "../constants/infoHelper";
 import { CCC_TOOLTIPS } from "../constants/analysisTooltips";
 import { useDataset, useViewer } from "../providers/viewerContext";
 import { useAuxJsonQuery, useGenesQuery } from "../hooks/useDatasetQueries";
@@ -44,11 +52,41 @@ export default function CellCellCommunication({
   const activeEmbedding = embedding || meta?.appliedEmbedding || "";
   const [vitessceViewMode, setVitessceViewMode] = useState("Spatial"); // "Spatial" | "UMAP" | "Both"
   const [isolatedCluster, setIsolatedCluster] = useState(null);
-  const { data: edgesRaw } = useAuxJsonQuery(
+
+  const hierarchy = useMemo(
+    () => datasetConfig?.hierarchy || {},
+    [datasetConfig],
+  );
+  const availableSlides = useMemo(() => {
+    const keys = Object.keys(hierarchy);
+    return keys.includes("All") ? keys : ["All", ...keys];
+  }, [hierarchy]);
+
+  const [selectedSlide, setSelectedSlide] = useState(() => {
+    const slides = Object.keys(datasetConfig?.hierarchy || {}).filter(
+      (k) => k !== "All",
+    );
+    return slides[0] || "All";
+  });
+  const [selectedSample, setSelectedSample] = useState(() => {
+    const h = datasetConfig?.hierarchy || {};
+    const slides = Object.keys(h).filter((k) => k !== "All");
+    const firstSlide = slides[0];
+    return firstSlide && h[firstSlide]?.length > 0 ? h[firstSlide][0] : "All";
+  });
+
+  const availableSamples = useMemo(() => {
+    if (Object.keys(hierarchy).length === 0) return ["All"];
+    if (selectedSlide === "All") {
+      return ["All", ...Array.from(new Set(Object.values(hierarchy).flat()))];
+    }
+    return ["All", ...(hierarchy[selectedSlide] || [])];
+  }, [selectedSlide, hierarchy]);
+  const { data: edgesRaw, isLoading: loadingEdges } = useAuxJsonQuery(
     dataUrl,
     "aux_data/cpdb_edges.json",
   );
-  const { data: microRaw } = useAuxJsonQuery(
+  const { data: microRaw, isLoading: loadingMicro } = useAuxJsonQuery(
     dataUrl,
     "aux_data/cpdb_microenvs.json",
   );
@@ -469,17 +507,47 @@ export default function CellCellCommunication({
     [selectedEdge, geneMapLower],
   );
 
+  if ((loadingEdges || loadingMicro) && !edgesRaw) {
+    return (
+      <TabLoadingScreen
+        title="Loading Cell–Cell Communication"
+        subtitle="Fetching CellPhoneDB ligand–receptor interactions and microenvironments…"
+      />
+    );
+  }
+
   return (
-    <div className="p-6 flex flex-col gap-4 h-full bg-app overflow-y-auto">
-      {/* Top Filter Toolbar (Instant Updates) */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap items-end gap-x-3 gap-y-3">
-        <label className="flex flex-col gap-1 min-w-[115px]">
-          <span className="text-[11px] font-bold tracking-wide text-textMuted uppercase flex items-center h-4">
-            Microenv
-            <InfoTooltip {...CCC_TOOLTIPS.microenv} />
-          </span>
+    <div className="flex flex-col h-full bg-app overflow-hidden">
+      {/* Docked Top Filter Toolbar (Instant Updates) */}
+      <DockedToolbar>
+        {(availableSlides.length > 1 || availableSamples.length > 1) && (
+          <SlideSampleFilterBar
+            slides={availableSlides}
+            selectedSlide={selectedSlide}
+            onSlideChange={(next) => {
+              setSelectedSlide(next);
+              setSelectedSample("All");
+            }}
+            samples={availableSamples}
+            selectedSample={selectedSample}
+            onSampleChange={setSelectedSample}
+            showSample={availableSamples.length > 1}
+            slideAriaLabel="Select communication context slide"
+            sampleAriaLabel="Select communication context sample"
+          />
+        )}
+
+        <ToolbarField
+          label="Microenv"
+          tooltip={<InfoTooltip {...CCC_TOOLTIPS.microenv} />}
+          className={
+            availableSlides.length > 1 || availableSamples.length > 1
+              ? "border-l border-borderMain pl-4 min-w-[115px]"
+              : "min-w-[115px]"
+          }
+        >
           <select
-            className="border border-borderMain px-2.5 h-9 rounded text-xs outline-none bg-panel text-textMain focus:border-primary"
+            className="border border-borderMain px-2.5 h-8 rounded-md text-xs outline-none bg-panel text-textMain focus:border-borderDark"
             value={selectedMicroenv}
             onChange={(e) => setSelectedMicroenv(e.target.value)}
           >
@@ -489,17 +557,17 @@ export default function CellCellCommunication({
               </option>
             ))}
           </select>
-        </label>
+        </ToolbarField>
 
         {/* Directed Sender -> Receiver */}
         <div className="flex flex-wrap items-end gap-1.5 border-l border-borderMain pl-3">
-          <label className="flex flex-col gap-1 min-w-[110px]">
-            <span className="text-[11px] font-bold tracking-wide text-textMuted uppercase flex items-center h-4">
-              Sender
-              <InfoTooltip {...CCC_TOOLTIPS.senderReceiver} />
-            </span>
+          <ToolbarField
+            label="Sender"
+            tooltip={<InfoTooltip {...CCC_TOOLTIPS.senderReceiver} />}
+            className="min-w-[110px]"
+          >
             <select
-              className="border border-borderMain px-2.5 h-9 rounded text-xs outline-none bg-panel text-textMain focus:border-primary"
+              className="border border-borderMain px-2.5 h-8 rounded-md text-xs outline-none bg-panel text-textMain focus:border-borderDark"
               value={selectedSender}
               onChange={(e) => setSelectedSender(e.target.value)}
             >
@@ -509,23 +577,20 @@ export default function CellCellCommunication({
                 </option>
               ))}
             </select>
-          </label>
+          </ToolbarField>
 
           <button
             type="button"
             onClick={swapSenderReceiver}
             title="Swap Sender and Receiver"
-            className="h-9 px-2 rounded border border-borderMain bg-app text-xs font-bold text-textMain hover:border-primary hover:text-primary"
+            className="h-8 px-2 rounded-md border border-borderMain bg-panel text-xs font-bold text-textMain hover:border-borderDark hover:bg-app cursor-pointer"
           >
             ⇄
           </button>
 
-          <label className="flex flex-col gap-1 min-w-[110px]">
-            <span className="text-[11px] font-bold tracking-wide text-textMuted uppercase flex items-center h-4">
-              Receiver
-            </span>
+          <ToolbarField label="Receiver" className="min-w-[110px]">
             <select
-              className="border border-borderMain px-2.5 h-9 rounded text-xs outline-none bg-panel text-textMain focus:border-primary"
+              className="border border-borderMain px-2.5 h-8 rounded-md text-xs outline-none bg-panel text-textMain focus:border-borderDark"
               value={selectedReceiver}
               onChange={(e) => setSelectedReceiver(e.target.value)}
             >
@@ -535,64 +600,48 @@ export default function CellCellCommunication({
                 </option>
               ))}
             </select>
-          </label>
+          </ToolbarField>
         </div>
 
         {/* Pair Search + Thresholds */}
-        <label className="flex flex-col gap-1 min-w-[150px]">
-          <span className="text-[11px] font-bold tracking-wide text-textMuted uppercase flex items-center h-4">
-            Search L–R Pair
-          </span>
-          <input
-            type="text"
+        <ToolbarField label="Search L–R Pair" className="min-w-[160px]">
+          <SearchInput
             value={pairSearch}
-            onChange={(e) => setPairSearch(e.target.value)}
-            placeholder="e.g. COL1A1, CD44..."
-            className="border border-borderMain px-2.5 h-9 rounded text-xs bg-panel text-textMain outline-none focus:border-primary"
+            onChange={setPairSearch}
+            placeholder="e.g. COL1A1, CD44…"
+            className="w-44"
           />
-        </label>
+        </ToolbarField>
 
         <div className="flex flex-wrap items-end gap-3 border-l border-borderMain pl-3">
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-bold tracking-wide text-textMuted uppercase flex items-center h-4">
-              Min Strength:{" "}
-              <b className="text-textMain ml-1">{minStrength.toFixed(1)}</b>
-              <InfoTooltip {...CCC_TOOLTIPS.strength} />
-            </span>
-            <div className="h-9 flex items-center">
-              <input
-                type="range"
-                min="0"
-                max={maxStrength}
-                step="0.1"
-                value={minStrength}
-                onChange={(e) => setMinStrength(Number(e.target.value))}
-                className="w-24 accent-primary cursor-pointer"
-              />
-            </div>
-          </label>
+          <RangeSliderField
+            layout="stacked"
+            label="Min Strength"
+            tooltip={<InfoTooltip {...CCC_TOOLTIPS.strength} />}
+            value={minStrength}
+            onChange={setMinStrength}
+            min={0}
+            max={maxStrength}
+            step={0.1}
+            format={(v) => v.toFixed(1)}
+            trackClassName="w-24"
+          />
 
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-bold tracking-wide text-textMuted uppercase flex items-center h-4">
-              Min Cells
-            </span>
+          <ToolbarField label="Min Cells">
             <input
               type="number"
               min="0"
               value={minCells}
               onChange={(e) => setMinCells(Number(e.target.value))}
-              className="border border-borderMain px-2 h-9 w-16 rounded text-xs bg-panel text-textMain outline-none"
+              className="border border-borderMain px-2 h-8 w-16 rounded-md text-xs bg-panel text-textMain outline-none focus:border-borderDark tabular-nums"
             />
-          </label>
+          </ToolbarField>
 
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-bold tracking-wide text-textMuted uppercase flex items-center h-4">
-              Top N
-            </span>
+          <ToolbarField label="Top N">
             <select
               value={topN}
               onChange={(e) => setTopN(Number(e.target.value))}
-              className="border border-borderMain px-2 h-9 rounded text-xs bg-panel text-textMain outline-none"
+              className="border border-borderMain px-2 h-8 rounded-md text-xs bg-panel text-textMain outline-none focus:border-borderDark tabular-nums"
             >
               <option value={20}>Top 20</option>
               <option value={30}>Top 30</option>
@@ -600,46 +649,36 @@ export default function CellCellCommunication({
               <option value={100}>Top 100</option>
               <option value={0}>All ({filteredEdges.length})</option>
             </select>
-          </label>
+          </ToolbarField>
         </div>
 
-        <div className="ml-auto flex items-center gap-2 min-h-[36px]">
-          <button
-            type="button"
+        <div className="ml-auto flex items-center gap-2 min-h-[32px]">
+          <ToolbarActionButton
             onClick={exportCsv}
             disabled={!sortedTableEdges.length}
-            className="px-3 h-9 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary transition disabled:opacity-40"
           >
             Export CSV
-          </button>
-          <InfoModal title={tabInfo.ccc.title} content={tabInfo.ccc.content} />
+          </ToolbarActionButton>
         </div>
-      </div>
+      </DockedToolbar>
 
+      {/* Scrollable Analytical Dashboard */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-16 flex flex-col gap-4">
       {/* Main Split Container */}
       <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex-1 flex flex-col min-h-[560px]">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
-            <div className="inline-flex rounded border border-borderMain overflow-hidden text-xs font-bold">
-              {[
+            <SegmentedControl
+              variant="neutral"
+              value={viewMode}
+              onChange={setViewMode}
+              ariaLabel="Interaction visualization mode"
+              options={[
                 { id: "bubble", label: "Bubble Plot" },
                 { id: "chord", label: "Chord Diagram" },
                 { id: "table", label: `Table (${filteredEdges.length})` },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setViewMode(tab.id)}
-                  className={`px-3 py-1.5 transition ${
-                    viewMode === tab.id
-                      ? "bg-primary text-textInverse"
-                      : "bg-app text-textMuted hover:bg-borderLight"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+              ]}
+            />
             <InfoTooltip {...CCC_TOOLTIPS.views} />
           </div>
 
@@ -655,26 +694,25 @@ export default function CellCellCommunication({
                 <option value="Sender">Color by Sender</option>
                 <option value="Interaction">Color by L–R Pair</option>
               </select>
-              <button
-                type="button"
+              <ToolbarActionButton
                 onClick={() => setExportModalState({ isOpen: true })}
-                className="px-3 h-8 text-xs font-bold text-textMain bg-app border border-borderMain rounded hover:border-primary hover:text-primary"
               >
                 Export PNG
-              </button>
+              </ToolbarActionButton>
             </div>
           )}
 
           {selectedEdge && (
-            <div className="flex items-center gap-2 bg-primary-light border border-primary/40 px-3 py-1 rounded text-xs">
-              <span className="font-bold text-primary-dark">
+            <div className="flex items-center gap-2 bg-app border border-borderMain px-3 py-1 rounded-md text-xs">
+              <span className="font-semibold text-textMain">
                 {selectedEdge.source} → {selectedEdge.target}:{" "}
-                {selectedEdge.interaction} ({selectedEdge.value.toFixed(2)})
+                <span className="font-mono">{selectedEdge.interaction}</span> (
+                {selectedEdge.value.toFixed(2)})
               </span>
               {selectedEdgeGenes.length > 0 && (
                 <Link
                   href={buildMultiplexHref(selectedEdgeGenes)}
-                  className="px-2 py-0.5 rounded bg-primary text-textInverse font-bold hover:bg-primary-dark"
+                  className="px-2 py-0.5 rounded bg-primary text-textInverse font-semibold hover:bg-primary-dark"
                 >
                   Inspect {selectedEdgeGenes.join(" + ")} in Multiplex →
                 </Link>
@@ -682,7 +720,7 @@ export default function CellCellCommunication({
               <button
                 type="button"
                 onClick={() => setSelectedEdge(null)}
-                className="text-textMuted hover:text-danger font-bold"
+                className="text-textMuted hover:text-danger font-bold cursor-pointer"
               >
                 ✕
               </button>
@@ -809,7 +847,7 @@ export default function CellCellCommunication({
                         <tr
                           key={`${e.source}-${e.target}-${e.interaction}-${i}`}
                           onClick={() => setSelectedEdge(e)}
-                          className="border-b border-borderLight cursor-pointer hover:bg-primary-light/40"
+                          className="border-b border-borderLight cursor-pointer hover:bg-app"
                         >
                           <td className="px-3 py-1.5 font-semibold text-textMain">
                             {e.source}
@@ -820,7 +858,7 @@ export default function CellCellCommunication({
                           <td className="px-3 py-1.5 font-mono text-textMain">
                             {e.interaction}
                           </td>
-                          <td className="px-3 py-1.5 text-right font-mono font-bold text-primary">
+                          <td className="px-3 py-1.5 text-right font-mono font-bold text-textMain tabular-nums">
                             {e.value.toFixed(3)}
                           </td>
                           <td
@@ -830,7 +868,7 @@ export default function CellCellCommunication({
                             {genes.length > 0 ? (
                               <Link
                                 href={buildMultiplexHref(genes)}
-                                className="text-[11px] font-bold text-primary hover:underline"
+                                className="text-[11px] font-semibold text-textMuted hover:text-textMain hover:underline"
                               >
                                 Multiplex →
                               </Link>
@@ -850,41 +888,35 @@ export default function CellCellCommunication({
           </div>
 
           {/* Right Panel: Spatial / UMAP Context (VitessceCCC) */}
-          <div className="flex-1 min-w-0 min-h-[420px] border border-borderLight rounded overflow-hidden flex flex-col">
-            <div className="bg-app border-b border-borderLight px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
-              <span className="text-xs font-bold text-textMain">
-                Spatial &amp; UMAP Context
-              </span>
-              <div className="inline-flex rounded border border-borderMain overflow-hidden text-[11px] font-bold">
-                {["Spatial", "UMAP", "Both"].map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setVitessceViewMode(m)}
-                    className={`px-2.5 py-0.5 transition ${
-                      vitessceViewMode === m
-                        ? "bg-primary text-textInverse"
-                        : "bg-panel text-textMuted hover:bg-borderLight"
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="flex-1 min-h-0 relative">
-              <VitessceCCC
-                n={n}
-                r={r}
-                embedding={activeEmbedding}
-                viewMode={vitessceViewMode}
-                selectedMicroenv={selectedMicroenv}
-                cellColorMap={cellColorMap}
-                isolatedCluster={isolatedCluster}
-                datasetConfig={datasetConfig}
+          <PanelCard
+            className="flex-1 min-h-[420px]"
+            title="Tissue & UMAP Context"
+            headerRight={
+              <ProjectionToggle
+                value={vitessceViewMode}
+                onChange={setVitessceViewMode}
+                showBoth
+                tissueValue="Spatial"
+                umapValue="UMAP"
+                bothValue="Both"
+                size="sm"
+                ariaLabel="Tissue and UMAP view mode"
               />
-            </div>
-          </div>
+            }
+          >
+            <VitessceCCC
+              n={n}
+              r={r}
+              embedding={activeEmbedding}
+              viewMode={vitessceViewMode}
+              selectedSlide={selectedSlide}
+              selectedSample={selectedSample}
+              selectedMicroenv={selectedMicroenv}
+              cellColorMap={cellColorMap}
+              isolatedCluster={isolatedCluster}
+              datasetConfig={datasetConfig}
+            />
+          </PanelCard>
         </div>
 
         {/* Always-Visible Cluster Color Legend (clickable to isolate a cluster in Vitessce) */}
@@ -897,7 +929,7 @@ export default function CellCellCommunication({
               <button
                 type="button"
                 onClick={() => setIsolatedCluster(null)}
-                className="text-[11px] font-bold px-2 py-0.5 rounded bg-primary text-textInverse hover:opacity-90 transition"
+                className="text-[11px] font-semibold px-2 py-0.5 rounded bg-ink text-white hover:opacity-90 transition cursor-pointer"
               >
                 Show All
               </button>
@@ -911,10 +943,10 @@ export default function CellCellCommunication({
                   onClick={() => setIsolatedCluster(isIso ? null : c.name)}
                   className={`flex items-center gap-1.5 text-xs px-2 py-0.5 rounded border transition cursor-pointer ${
                     isIso
-                      ? "bg-primary/15 border-primary text-primary font-bold ring-1 ring-primary"
+                      ? "bg-panel border-ink text-ink font-bold ring-1 ring-ink"
                       : isolatedCluster
                         ? "bg-app border-borderLight text-textMuted opacity-55 hover:opacity-100"
-                        : "bg-app border-borderLight text-textMain hover:border-primary"
+                        : "bg-app border-borderLight text-textMain hover:border-borderDark"
                   }`}
                 >
                   <span
@@ -927,6 +959,7 @@ export default function CellCellCommunication({
             })}
           </div>
         )}
+      </div>
       </div>
     </div>
   );

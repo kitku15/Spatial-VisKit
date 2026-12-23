@@ -4,12 +4,19 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import Link from "next/link";
 import Plot from "../components/ui/PlotlyChart";
 import * as d3 from "d3";
+import { Network } from "lucide-react";
 import { themeColors } from "../config/config";
-import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
+import ComparisonSelector from "../components/ui/ComparisonSelector";
+import DockedToolbar from "../components/ui/DockedToolbar";
+import PanelCard from "../components/ui/PanelCard";
+import SearchInput from "../components/ui/SearchInput";
+import ToolbarField from "../components/ui/ToolbarField";
+import ToolbarActionButton from "../components/ui/ToolbarActionButton";
+import TabLoadingScreen from "../components/ui/TabLoadingScreen";
+import TabEmptyState from "../components/ui/TabEmptyState";
 import { downloadSvgAsPng } from "../utils/exportUtils";
 import { buildMultiplexHref } from "../utils/deepLinks";
-import { tabInfo } from "../constants/infoHelper";
 import { CAUSAL_CCC_TOOLTIPS } from "../constants/analysisTooltips";
 import { useDataset } from "../providers/viewerContext";
 import { useAuxJsonQuery } from "../hooks/useDatasetQueries";
@@ -452,116 +459,143 @@ export default function ConditionsCausal() {
 
   if (loadingMeta) {
     return (
-      <div className="p-6 text-textMuted flex items-center justify-center h-full">
-        Loading Causal Network Data...
-      </div>
+      <TabLoadingScreen
+        title="Loading Causal Signaling Networks"
+        subtitle="Fetching condition-altered ligand-receptor and transcription factor networks…"
+      />
     );
   }
 
   // Graceful empty state when causal_metadata.json is missing or {}
   if (metaError || !metadata || availableComparisons.length === 0) {
     return (
-      <div className="p-6 flex flex-col gap-4 h-full bg-app">
-        <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex items-center justify-between">
-          <h2 className="text-lg font-bold text-textMain flex items-center">
-            Conditions CCC (Causal Signaling Networks)
-            <InfoTooltip {...CAUSAL_CCC_TOOLTIPS.causalNetwork} />
-          </h2>
-          <InfoModal
-            title={tabInfo.causal.title}
-            content={tabInfo.causal.content}
-          />
-        </div>
-        <div className="flex-1 bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col items-center justify-center p-10 text-center gap-3">
-          <div className="text-3xl">🧬</div>
-          <h3 className="text-base font-bold text-textMain">
-            No Significant Condition-Altered Causal Networks Found
-          </h3>
-          <p className="text-xs text-textMuted max-w-lg leading-relaxed">
-            No Sender → Receiver pairs passed both differential Ligand–Receptor
-            and downstream TF significance criteria—common in smaller targeted
-            panels.
-          </p>
-          <div className="flex gap-2 mt-2">
-            <Link
-              href={buildMultiplexHref([])}
-              className="px-3.5 py-2 rounded bg-primary-light text-primary-dark border border-primary/30 text-xs font-bold hover:bg-primary hover:text-textInverse transition"
-            >
-              Explore Genes in Multiplex →
-            </Link>
-          </div>
-        </div>
-      </div>
+      <TabEmptyState
+        icon={Network}
+        title="No Significant Condition-Altered Causal Networks Found"
+        description="No Sender → Receiver pairs passed both differential Ligand–Receptor and downstream TF significance criteria—common in smaller targeted panels."
+        moduleHint="Requires Module 8 (Cell-Cell Communication) + DEAnalysis=true"
+        action={
+          <Link
+            href={buildMultiplexHref([])}
+            className="inline-flex items-center px-3.5 h-8 rounded-md bg-primary-light text-primary-dark border border-primary/30 text-xs font-bold hover:bg-primary hover:text-textInverse transition"
+          >
+            Explore Genes in Multiplex →
+          </Link>
+        }
+      />
     );
   }
 
   return (
-    <div className="p-6 flex flex-col gap-4 h-full bg-app overflow-y-auto">
-      {/* Top Toolbar */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap items-end gap-4">
-        <label className="flex flex-col gap-1">
-          <span className="text-[11px] font-bold text-primary-dark uppercase tracking-wide flex items-center h-4">
-            Comparison
-          </span>
-          <select
-            className="border border-primary bg-primary-light text-primary-dark px-2.5 h-9 rounded outline-none w-44 text-xs font-bold"
+    <div className="flex flex-col h-full bg-app overflow-hidden">
+      {/* Docked Top Toolbar */}
+      <DockedToolbar>
+        <ToolbarField label="Comparison" primary>
+          <ComparisonSelector
+            comparisons={availableComparisons}
             value={selectedComparison}
-            onChange={(e) => {
-              const comp = e.target.value;
-              setSelectedComparison(comp);
+            onChange={(nextComp) => {
+              setSelectedComparison(nextComp);
               setFocusedNodeId(null);
               setSelectedLrPair(null);
             }}
-          >
-            {availableComparisons.map((c) => (
-              <option key={c} value={c}>
-                {c.replace("_vs_", " vs ")}
-              </option>
-            ))}
-          </select>
-        </label>
+            ariaLabel="Causal signaling comparison"
+          />
+        </ToolbarField>
 
-        <label className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 min-w-0">
           <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
-            Sender
+            Signaling Pair (Sender → Receiver)
           </span>
-          <select
-            className="border border-borderMain px-2.5 h-9 rounded outline-none w-40 bg-panel text-textMain text-xs"
-            value={effectiveSource}
-            onChange={(e) => {
-              setSelectedSource(e.target.value);
-              setFocusedNodeId(null);
-              setSelectedLrPair(null);
-            }}
-          >
-            {availableSources.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="flex flex-col gap-1">
-          <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
-            Receiver
-          </span>
-          <select
-            className="border border-borderMain px-2.5 h-9 rounded outline-none w-40 bg-panel text-textMain text-xs"
-            value={effectiveTarget}
-            onChange={(e) => {
-              setSelectedTarget(e.target.value);
-              setFocusedNodeId(null);
-              setSelectedLrPair(null);
-            }}
-          >
-            {availableTargets.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
+          {(() => {
+            const pairs = [...(metadata?.[selectedComparison] || [])].sort(
+              (a, b) =>
+                String(a.source).localeCompare(String(b.source)) ||
+                String(a.target).localeCompare(String(b.target)),
+            );
+            const activePairKey = `${effectiveSource}:::${effectiveTarget}`;
+            if (pairs.length <= 1) {
+              return (
+                <span
+                  className="px-3 h-9 inline-flex items-center gap-1.5 rounded-md border border-borderLight bg-app text-xs font-semibold text-textMuted select-none"
+                  title="Only one signaling pair available"
+                >
+                  {pairs[0] ? (
+                    <>
+                      <span>{String(pairs[0].source).replace(/_/g, " ")}</span>
+                      <span className="opacity-60">→</span>
+                      <span>{String(pairs[0].target).replace(/_/g, " ")}</span>
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </span>
+              );
+            }
+            if (pairs.length <= 12) {
+              return (
+                <div
+                  className="flex flex-wrap items-center gap-1.5"
+                  role="group"
+                  aria-label="Signaling pair"
+                >
+                  {pairs.map((p) => {
+                    const key = `${p.source}:::${p.target}`;
+                    const active = key === activePairKey;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setSelectedSource(p.source);
+                          setSelectedTarget(p.target);
+                          setFocusedNodeId(null);
+                          setSelectedLrPair(null);
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 h-8 rounded-md border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? "bg-ink text-white border-ink shadow-xs"
+                            : "bg-panel text-textMain border-borderMain hover:border-borderDark hover:bg-app"
+                        }`}
+                      >
+                        <span>{String(p.source).replace(/_/g, " ")}</span>
+                        <span className={active ? "opacity-80" : "text-textMuted"}>
+                          →
+                        </span>
+                        <span>{String(p.target).replace(/_/g, " ")}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            }
+            return (
+              <select
+                aria-label="Signaling pair"
+                className="border border-borderMain px-2.5 h-8 rounded outline-none min-w-[220px] bg-panel text-textMain text-xs font-semibold"
+                value={activePairKey}
+                onChange={(e) => {
+                  const [src, tgt] = e.target.value.split(":::");
+                  setSelectedSource(src);
+                  setSelectedTarget(tgt);
+                  setFocusedNodeId(null);
+                  setSelectedLrPair(null);
+                }}
+              >
+                {pairs.map((p) => {
+                  const key = `${p.source}:::${p.target}`;
+                  return (
+                    <option key={key} value={key}>
+                      {String(p.source).replace(/_/g, " ")} →{" "}
+                      {String(p.target).replace(/_/g, " ")}
+                    </option>
+                  );
+                })}
+              </select>
+            );
+          })()}
+        </div>
 
         {/* Stat Filters & Node Search */}
         <div className="flex flex-wrap items-end gap-2.5 border-l border-borderMain pl-4">
@@ -572,7 +606,7 @@ export default function ConditionsCausal() {
             <select
               value={maxPval}
               onChange={(e) => setMaxPval(Number(e.target.value))}
-              className="border border-borderMain bg-panel px-2 h-9 rounded text-xs"
+              className="border border-borderMain bg-panel px-2 h-8 rounded text-xs"
             >
               <option value={1}>All</option>
               <option value={0.1}>0.10</option>
@@ -590,47 +624,40 @@ export default function ConditionsCausal() {
               min="0"
               value={minAbsStat}
               onChange={(e) => setMinAbsStat(Number(e.target.value))}
-              className="border border-borderMain bg-panel px-2 h-9 w-16 rounded text-xs"
+              className="border border-borderMain bg-panel px-2 h-8 w-16 rounded text-xs tabular-nums"
             />
           </label>
-          <label className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1">
             <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
               Search Node/Gene
             </span>
-            <input
-              type="text"
+            <SearchInput
               value={nodeSearch}
-              onChange={(e) => setNodeSearch(e.target.value)}
-              placeholder="Filter LR / TF..."
-              className="border border-borderMain bg-panel px-2.5 h-9 w-36 rounded text-xs outline-none focus:border-primary"
+              onChange={setNodeSearch}
+              placeholder="Filter LR / TF…"
+              className="w-40"
             />
-          </label>
+          </div>
         </div>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2 min-h-[36px]">
-          <button
-            type="button"
-            onClick={exportCsv}
-            disabled={!causalData}
-            className="px-3 h-9 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary disabled:opacity-40"
-          >
+        <div className="ml-auto flex flex-wrap items-center gap-2 min-h-[32px]">
+          <ToolbarActionButton onClick={exportCsv} disabled={!causalData}>
             Export CSV
-          </button>
-          <InfoModal
-            title={tabInfo.causal.title}
-            content={tabInfo.causal.content}
-          />
+          </ToolbarActionButton>
         </div>
-      </div>
+      </DockedToolbar>
 
+      {/* Scrollable Analytical Dashboard */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-16 flex flex-col gap-4">
       {/* Active LR Selection Banner */}
       {selectedLrPair && (
-        <div className="bg-primary-light border border-primary/40 px-4 py-2 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-bold text-primary-dark flex flex-wrap items-center gap-2">
+        <div className="bg-panel border border-borderMain px-4 py-2 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs shadow-xs">
+          <span className="font-semibold text-textMain flex flex-wrap items-center gap-2">
             <span>
-              Selected Signal: {selectedLrPair.ligand} →{" "}
-              {selectedLrPair.receptor} (Wald = {selectedLrPair.stat.toFixed(2)}
-              , p = {selectedLrPair.pval.toExponential(2)})
+              Selected Signal: <b className="font-mono">{selectedLrPair.ligand}</b> →{" "}
+              <b className="font-mono">{selectedLrPair.receptor}</b> (Wald ={" "}
+              {selectedLrPair.stat.toFixed(2)}, p ={" "}
+              {selectedLrPair.pval.toExponential(2)})
             </span>
             {!networkNodeIds.has(selectedLrPair.receptor) && (
               <span className="px-2 py-0.5 rounded bg-warning-light text-warning-dark border border-warning/40 text-[11px] font-semibold">
@@ -667,12 +694,12 @@ export default function ConditionsCausal() {
       <div className="flex flex-col lg:flex-row gap-4 flex-1 min-h-[520px]">
         <div className="flex flex-col w-full lg:w-[38%] gap-4">
           {/* LR Dotplot */}
-          <div className="bg-panel border border-borderLight shadow-sm rounded-lg p-3 flex-1 flex flex-col min-h-[240px]">
-            <h3 className="font-bold text-sm text-textMain flex items-center justify-center mb-1">
-              Condition-Altered Signals (LR)
-              <InfoTooltip {...CAUSAL_CCC_TOOLTIPS.lrSignals} />
-            </h3>
-            <div className="flex-1 relative">
+          <PanelCard
+            className="flex-1 min-h-[240px]"
+            title="Condition-Altered Signals (LR)"
+            tooltip={<InfoTooltip {...CAUSAL_CCC_TOOLTIPS.lrSignals} />}
+            bodyClassName="p-2 flex-1 relative"
+          >
               {lrPlotData ? (
                 <Plot
                   data={lrPlotData}
@@ -700,16 +727,15 @@ export default function ConditionsCausal() {
                   No LR pairs met current filters.
                 </div>
               )}
-            </div>
-          </div>
+          </PanelCard>
 
           {/* TF Activity Bar */}
-          <div className="bg-panel border border-borderLight shadow-sm rounded-lg p-3 flex-1 flex flex-col min-h-[240px]">
-            <h3 className="font-bold text-sm text-textMain flex items-center justify-center mb-1">
-              Altered TF Activity (Receiver)
-              <InfoTooltip {...CAUSAL_CCC_TOOLTIPS.tfShifts} />
-            </h3>
-            <div className="flex-1 relative">
+          <PanelCard
+            className="flex-1 min-h-[240px]"
+            title="Altered TF Activity (Receiver)"
+            tooltip={<InfoTooltip {...CAUSAL_CCC_TOOLTIPS.tfShifts} />}
+            bodyClassName="p-2 flex-1 relative"
+          >
               {tfPlotData ? (
                 <Plot
                   data={tfPlotData}
@@ -738,19 +764,16 @@ export default function ConditionsCausal() {
                   No TF shifts met current filters.
                 </div>
               )}
-            </div>
-          </div>
+          </PanelCard>
         </div>
 
         {/* Right: D3 Causal Network */}
-        <div className="w-full lg:w-[62%] bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col overflow-hidden relative min-h-[480px]">
-          <div className="bg-app border-b border-borderLight px-4 py-2 flex flex-wrap justify-between items-center gap-2 z-10">
-            <h3 className="font-bold text-sm text-textMain flex items-center">
-              Prior Knowledge Causal Network
-              <InfoTooltip {...CAUSAL_CCC_TOOLTIPS.causalNetwork} />
-            </h3>
-
-            <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-textMuted">
+        <PanelCard
+          className="w-full lg:w-[62%] min-h-[480px]"
+          title="Prior Knowledge Causal Network"
+          tooltip={<InfoTooltip {...CAUSAL_CCC_TOOLTIPS.causalNetwork} />}
+          headerRight={
+            <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-semibold text-textMuted">
               <span className="flex items-center gap-1">
                 <span
                   className="w-2.5 h-2.5 rounded-full"
@@ -775,22 +798,21 @@ export default function ConditionsCausal() {
               <span className="border-l border-borderMain pl-2">
                 — Act · -- Inh
               </span>
-              <button
-                type="button"
+              <ToolbarActionButton
+                size="sm"
+                active={freezeLayout}
                 onClick={() => setFreezeLayout((v) => !v)}
-                className="px-2 h-7 flex items-center rounded border border-borderMain bg-panel text-textMain hover:border-primary"
               >
                 {freezeLayout ? "Unfreeze" : "Freeze"}
-              </button>
-              <button
-                type="button"
+              </ToolbarActionButton>
+              <ToolbarActionButton
+                size="sm"
                 onClick={() => zoomResetRef.current?.()}
-                className="px-2 h-7 flex items-center rounded border border-borderMain bg-panel text-textMain hover:border-primary"
               >
                 Reset Zoom
-              </button>
-              <button
-                type="button"
+              </ToolbarActionButton>
+              <ToolbarActionButton
+                size="sm"
                 onClick={() =>
                   downloadSvgAsPng({
                     svgNode: d3Container.current?.querySelector("svg"),
@@ -800,15 +822,16 @@ export default function ConditionsCausal() {
                     includeLegend: false,
                   })
                 }
-                className="px-2 h-7 flex items-center rounded border border-borderMain bg-panel text-textMain hover:border-primary"
               >
                 Export PNG
-              </button>
+              </ToolbarActionButton>
             </div>
-          </div>
-
-          <div className="flex-1 relative bg-panel" ref={d3Container} />
-        </div>
+          }
+          bodyClassName="flex-1 relative bg-panel"
+        >
+          <div className="w-full h-full" ref={d3Container} />
+        </PanelCard>
+      </div>
       </div>
     </div>
   );
