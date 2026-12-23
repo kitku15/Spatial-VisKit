@@ -122,10 +122,10 @@ export default function InfoTooltip({
             setOpen(true);
           }
         }}
-        className={`inline-flex items-center justify-center w-4 h-4 rounded-full text-[10px] font-bold leading-none border transition-colors align-middle ml-1 shrink-0 cursor-help select-none ${
+        className={`inline-flex items-center justify-center w-3.5 h-3.5 rounded-full text-[9px] font-bold leading-none border transition-[color,background-color,border-color,opacity] duration-150 align-middle ml-1 shrink-0 cursor-help select-none ${
           open
-            ? "bg-accent text-textInverse border-accent"
-            : "bg-app text-textMuted border-borderMain hover:bg-accent-light hover:text-accent hover:border-accent/40"
+            ? "opacity-100 bg-ink text-white border-ink"
+            : "opacity-50 bg-transparent text-textMuted border-borderMain hover:opacity-100 hover:text-textMain hover:border-borderDark focus-visible:opacity-100"
         } ${className}`}
       >
         ?
@@ -148,7 +148,7 @@ export default function InfoTooltip({
                 coords.placement === "top" ? "translateY(-100%)" : "none",
               zIndex: 9999,
             }}
-            className="bg-panel text-textMain border border-borderMain rounded-lg shadow-xl p-3 text-left pointer-events-auto"
+            className="bg-panel text-textMain border border-borderMain rounded-lg shadow-xl p-3 text-left pointer-events-auto svk-fade-in"
           >
             {title && (
               <div className="text-xs font-bold text-textMain mb-1.5 pb-1 border-b border-borderLight">
@@ -157,7 +157,7 @@ export default function InfoTooltip({
             )}
             {what && (
               <p className="text-[11px] leading-relaxed text-textMain mb-1.5">
-                <span className="font-semibold text-primary">What it is: </span>
+                <span className="font-semibold text-textMain">What it is: </span>
                 {what}
               </p>
             )}

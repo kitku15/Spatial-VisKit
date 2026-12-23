@@ -1,6 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ["./src/**/*.{js,jsx}"],
+  content: ["./src/**/*.{js,jsx,ts,tsx}"],
   theme: {
     extend: {
       colors: {
@@ -15,6 +15,8 @@ export default {
         textMuted: "var(--text-muted)",
         textInverse: "var(--text-inverse)",
         selpanel: "var(--bg-selpanel)",
+        ink: "var(--ink-active)",
+        track: "var(--surface-track)",
         primary: {
           DEFAULT: "var(--primary)",
           light: "var(--primary-light)",
@@ -45,6 +47,9 @@ export default {
           light: "var(--info-light)",
           dark: "var(--info-dark)",
         },
+      },
+      boxShadow: {
+        xs: "0 1px 2px 0 rgb(15 23 42 / 0.04)",
       },
     },
   },

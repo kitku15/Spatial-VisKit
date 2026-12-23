@@ -9,10 +9,11 @@ export const tabInfo = {
   interactive: {
     title: "Interactive Explorer Guide",
     content:
-      "• Spatial & UMAP: Explore the tissue map and UMAP side-by-side with synced selection.\n" +
-      "• Coloring: Use 'Color By' to color cells by Clusters, Annotations, or Metadata.\n" +
-      "• Gene Expression: Click any gene in the bottom-right list to overlay its expression heatmap.\n" +
-      "• Pie Chart Filtering: Click a slice in the composition chart to highlight only that cell type.",
+      "• Tissue & UMAP Explorer: View filled cell polygons or fast GPU dots in Tissue, UMAP, or independent Side-by-Side mode, with Color By, Gene Overlays, and Composition tabs on the right.\n" +
+      "• 3D Depth Modes: Inspect measured Proseg Z elevation on Tissue, or stack custom Compartments and Cell Types in 3D across both Tissue and UMAP.\n" +
+      "• Tissue ↔ UMAP Morph: Drag the Tissue–UMAP slider (or press U) to smoothly morph cells between Tissue and UMAP coordinates.\n" +
+      "• Sample Badges: In Slide view (Sample = All), left-click a sample badge to filter directly to that sample, or right-click it to expand per-sample cell counts.\n" +
+      "• Freehand Lasso & Single-Cell Contacts: Press L to draw a Lasso ROI (highlighted across both Tissue & UMAP and saved to Cohorts), or click any cell for its 54 µm neighbourhood and Delaunay direct contacts (press Esc to clear).",
   },
   composition: {
     title: "Composition Analysis Guide",
@@ -97,5 +98,33 @@ export const tabInfo = {
       "• Tuning: Choose a Cell Type, Database (e.g., KEGG, Reactome), and size/significance thresholds.\n" +
       "• Dual-Axis Plot: Compares Normalized Enrichment Score (NES, bars) against significance (line).\n" +
       "• Network Map: Connects pathways that share overlapping leading-edge genes.",
+  },
+  signatures: {
+    title: "Gene Signature Scoring Guide",
+    content:
+      "• Signature Scores: Visualize continuous pathway/program scores (e.g., Inflammatory, Epithelial) across tissue space or UMAP.\n" +
+      "• Analytics Tabs: Compare cluster means (Bar / Heatmap) or inspect single-cell score distributions across Clusters or Conditions (Single-Cell Violins).\n" +
+      "• Gene Inspector: Click any gene to overlay its raw expression on the map, or open the top 5 signature genes together in Multiplex Overlay.",
+  },
+  compare: {
+    title: "Custom Cohorts & ROIs Guide",
+    content:
+      "• Cohort Builder: Compare any two cell groups side-by-side — saved lasso ROIs, Slides, Samples, Conditions, GeoJSON regions, or any metadata column.\n" +
+      "• Replicate-Aware Stats: Automatically uses sample-level tests when >= 3 biological replicates exist per cohort, or exploratory cell-level tests otherwise.\n" +
+      "• Multi-Modal Tabs: Inspect differences across Composition, QC, Morphometrics, Signatures, Spatial LR, TF Activity, and Differential Expression.",
+  },
+  export: {
+    title: "Export & Figures Guide",
+    content:
+      "• Cohort & Metadata Filters: Start from a saved lasso ROI or combine categorical/numeric filters with AND/OR logic.\n" +
+      "• Data Exports: Download filtered cell metadata, expression matrices (CSV/Parquet), or reproducible Python snippets.\n" +
+      "• High-DPI Figures: Render publication-ready spatial or UMAP figures with custom legends and scale bars.",
+  },
+  colors: {
+    title: "Color Palette Guide",
+    content:
+      "• Instant Sync: Customizing any cluster or metadata color updates all interactive maps, plots, and exported figures immediately.\n" +
+      "• Presets & Overrides: Apply curated palettes to an entire category or fine-tune individual labels.\n" +
+      "• Lab Sharing: Export your palette overrides as JSON and import them on another machine to keep figures consistent.",
   },
 };

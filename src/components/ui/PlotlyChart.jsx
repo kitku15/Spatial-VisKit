@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import Plotly from "plotly.js-dist-min";
 
 /**
@@ -8,7 +8,7 @@ import Plotly from "plotly.js-dist-min";
  * Drop-in replacement for `react-plotly.js/factory` covering all props and
  * event handlers used across Spatial-VisKit.
  */
-export default function PlotlyChart({
+function PlotlyChart({
   data,
   layout,
   config,
@@ -127,3 +127,5 @@ export default function PlotlyChart({
 
   return <div ref={containerRef} className={className} style={style} />;
 }
+
+export default memo(PlotlyChart);
