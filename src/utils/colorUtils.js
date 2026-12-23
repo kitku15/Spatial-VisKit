@@ -213,3 +213,170 @@ export function hexToRgb(hex) {
   const b = parseInt(clean.slice(5, 7), 16);
   return [r, g, b];
 }
+
+export const MAJOR_GROUP_PALETTES = [
+  {
+    id: "classic_rbyg",
+    name: "Classic (Red / Blue / Yellow / Green)",
+    colors: [
+      "#DC2626", // Red
+      "#2563EB", // Blue
+      "#D97706", // Amber / Yellow
+      "#16A34A", // Green
+      "#9333EA", // Purple
+      "#0891B2", // Cyan / Teal
+      "#DB2777", // Magenta / Pink
+      "#475569", // Slate
+    ],
+  },
+  {
+    id: "okabe_major",
+    name: "Okabe-Ito",
+    colors: [
+      "#0072B2",
+      "#D55E00",
+      "#009E73",
+      "#E69F00",
+      "#CC79A7",
+      "#56B4E9",
+      "#332288",
+      "#4D4D4D",
+    ],
+  },
+  {
+    id: "npg_major",
+    name: "Nature / NPG",
+    colors: [
+      "#E64B35",
+      "#3C5488",
+      "#00A087",
+      "#E18727",
+      "#7876B1",
+      "#4DBBD5",
+      "#EE4C97",
+      "#7E6148",
+    ],
+  },
+];
+
+export function hexToHsl(hex) {
+  const [r255, g255, b255] = hexToRgb(hex);
+  const r = r255 / 255;
+  const g = g255 / 255;
+  const b = b255 / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r:
+        h = (g - b) / d + (g < b ? 6 : 0);
+        break;
+      case g:
+        h = (b - r) / d + 2;
+        break;
+      default:
+        h = (r - g) / d + 4;
+        break;
+    }
+    h *= 60;
+  }
+  return [h, s * 100, l * 100];
+}
+
+export function hslToHex(h, s, l) {
+  const hue = ((h % 360) + 360) % 360;
+  const sat = Math.max(0, Math.min(100, s)) / 100;
+  const lig = Math.max(0, Math.min(100, l)) / 100;
+  const c = (1 - Math.abs(2 * lig - 1)) * sat;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = lig - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hue < 60) {
+    r = c;
+    g = x;
+  } else if (hue < 120) {
+    r = x;
+    g = c;
+  } else if (hue < 180) {
+    g = c;
+    b = x;
+  } else if (hue < 240) {
+    g = x;
+    b = c;
+  } else if (hue < 300) {
+    r = x;
+    b = c;
+  } else {
+    r = c;
+    b = x;
+  }
+  const toHex = (v) =>
+    Math.round((v + m) * 255)
+      .toString(16)
+      .padStart(2, "0")
+      .toUpperCase();
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+/**
+ * Generate N perceptually distinct, readable shades of a lineage base color.
+ * Keeps shades away from pure white/black and adds a gentle analogous hue
+ * drift when a group has many subtypes so every cluster remains distinguishable.
+ */
+export function generateLineageShades(
+  baseHex,
+  count,
+  spread = "balanced",
+  reverse = false,
+) {
+  const clean = normalizeHex(baseHex) || "#2563EB";
+  if (count <= 0) return [];
+  if (count === 1) return [clean];
+
+  const [baseH, baseS, baseL] = hexToHsl(clean);
+  let minL;
+  let maxL;
+  let hueDrift = count >= 5 ? 14 : count >= 3 ? 8 : 4;
+
+  if (spread === "subtle") {
+    minL = Math.max(24, baseL - 15);
+    maxL = Math.min(80, baseL + 15);
+    hueDrift *= 0.5;
+  } else if (spread === "vivid") {
+    minL = 22;
+    maxL = 82;
+    hueDrift *= 1.3;
+  } else {
+    minL = 28;
+    maxL = 78;
+  }
+
+  // For yellow/amber hues (35°–68°), slightly avoid muddy dark olives
+  if (baseH >= 35 && baseH <= 68) {
+    minL = Math.max(minL, 34);
+    maxL = Math.min(84, maxL + 4);
+  }
+
+  const shades = [];
+  for (let i = 0; i < count; i++) {
+    const t = count === 1 ? 0.5 : i / (count - 1);
+    const l = maxL - t * (maxL - minL); // light -> dark
+    const h = baseH + (t - 0.5) * hueDrift;
+    // Slight saturation lift in midtones so pale/dark ends stay vibrant
+    const s =
+      baseS < 12
+        ? baseS
+        : Math.max(28, Math.min(95, baseS + (0.5 - Math.abs(t - 0.5)) * 10));
+    shades.push(hslToHex(h, s, l));
+  }
+
+  return reverse ? shades.reverse() : shades;
+}
