@@ -1,15 +1,23 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
+import { Database, FileText } from "lucide-react";
 import Plot from "../components/ui/PlotlyChart";
 import { API_BASE_URL } from "../config/config";
 import SearchableStringSelect from "../components/ui/SearchableStringSelect";
 import InfoTooltip from "../components/ui/InfoTooltip";
+import SearchInput from "../components/ui/SearchInput";
+import DockedToolbar from "../components/ui/DockedToolbar";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import ToolbarActionButton from "../components/ui/ToolbarActionButton";
+import TabLoadingScreen from "../components/ui/TabLoadingScreen";
+import PdfReportBuilder from "../components/export/PdfReportBuilder";
 import { EXPORT_TOOLTIPS } from "../constants/exportTooltips";
 import { parseVitessceCsv } from "../utils/exportUtils";
 import { useDataset, useViewer } from "../providers/viewerContext";
 import { useSelections } from "../providers/selectionContext";
 import { toCohortSpec, useCohorts } from "../providers/cohortContext";
+import { useReport } from "../providers/reportContext";
 import {
   useExportSchemaQuery,
   useGenesQuery,
@@ -164,6 +172,8 @@ export default function DataExport() {
   const { meta } = useViewer();
   const { selections: savedSelections } = useSelections();
   const { cohorts: savedCohorts } = useCohorts();
+  const { pinnedFigures } = useReport();
+  const [exportTab, setExportTab] = useState("data"); // "data" | "report"
   const spatialKey = meta?.datasetConfig?.spatial_key || "global";
 
   const { data: schema, isLoading: isSchemaLoading } = useExportSchemaQuery(
@@ -676,30 +686,68 @@ export default function DataExport() {
   const matchedCells = previewData?.matched_cells ?? totalCells;
   const pctMatched = previewData?.pct_matched ?? (totalCells > 0 ? 100 : 0);
 
+  if (isSchemaLoading && !schema) {
+    return (
+      <TabLoadingScreen
+        title="Loading Data Export & Filtering"
+        subtitle="Inspecting AnnData schema, obs columns, and embeddings…"
+      />
+    );
+  }
+
   return (
-    <div className="p-6 pb-20 flex flex-col lg:flex-row gap-6 h-full bg-app overflow-y-auto">
+    <div className="flex flex-col h-full bg-app overflow-hidden">
+      {/* Docked Mode Switcher: Data & Matrix Export vs PDF Summary Report */}
+      <DockedToolbar
+        subtabs={
+          <SegmentedControl
+            value={exportTab}
+            onChange={setExportTab}
+            variant="underline"
+            role="tablist"
+            ariaLabel="Export workspace mode"
+            options={[
+              { id: "data", label: "Data & Matrix Export", icon: Database },
+              {
+                id: "report",
+                label: "PDF Summary Report",
+                icon: FileText,
+                badge: pinnedFigures.length > 0 ? pinnedFigures.length : null,
+              },
+            ]}
+          />
+        }
+      />
+
+      {exportTab === "report" ? (
+        <div className="flex-1 min-h-0 p-5 flex flex-col overflow-hidden">
+          <PdfReportBuilder schema={schema} />
+        </div>
+      ) : (
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-20">
+        <div className="flex flex-col lg:flex-row gap-5">
       {/* LEFT COLUMN: Query Builder */}
       <div className="flex-1 min-w-0 flex flex-col gap-5">
         {/* STEP 1: SPATIAL LASSO ROI */}
-        <div className="bg-panel border border-borderLight shadow-sm rounded-lg p-5">
-          <div className="flex items-center gap-1.5 mb-2">
-            <h2 className="text-lg font-bold text-textMain">
+        <div className="bg-panel border border-borderLight shadow-xs rounded-lg p-4">
+          <div className="flex items-center gap-1.5 mb-1.5">
+            <h2 className="text-sm font-bold text-textMain">
               1. Spatial Lasso ROI (Optional)
             </h2>
             <InfoTooltip {...EXPORT_TOOLTIPS.lassoRoi} />
           </div>
 
           <p className="text-xs text-textMuted mb-3">
-            Pick a saved cohort or lasso ROI from <b>Interactive Explorer</b>,
-            or upload a Cell Sets CSV.
+            Pick a saved cohort or lasso ROI from <b>Spatial Explorer</b>, or
+            upload a Cell Sets CSV.
           </p>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <select
               aria-label="Saved Spatial Lasso Selections and Cohorts"
               value={selectedSavedId}
               onChange={(e) => handleSelectSavedLasso(e.target.value)}
-              className="border border-borderMain bg-app text-textMain px-3 h-9 rounded text-sm min-w-[260px] outline-none focus:border-primary"
+              className="border border-borderMain bg-panel text-textMain px-2.5 h-8 rounded-md text-xs min-w-[260px] outline-none focus:border-borderDark"
             >
               <option value="">
                 {savedCohorts.length + savedSelections.length > 0
@@ -729,11 +777,11 @@ export default function DataExport() {
               )}
             </select>
 
-            <span className="text-xs font-bold text-textMuted uppercase">
+            <span className="text-xs font-semibold text-textMuted uppercase">
               or
             </span>
 
-            <label className="cursor-pointer inline-flex items-center justify-center px-3.5 h-9 bg-primary-light text-primary-dark border border-primary rounded text-xs font-bold hover:bg-primary hover:text-textInverse transition shadow-sm">
+            <label className="cursor-pointer inline-flex items-center justify-center px-3 h-8 bg-panel text-textMain border border-borderMain rounded-md text-xs font-semibold hover:border-borderDark hover:bg-app transition-colors shadow-xs">
               Upload Cell Sets CSV
               <input
                 type="file"
@@ -744,15 +792,15 @@ export default function DataExport() {
             </label>
 
             {lassoCells.length > 0 && (
-              <div className="flex items-center gap-2 bg-primary-light border border-primary px-3 py-1.5 rounded text-xs">
-                <span className="text-primary-dark font-bold">
+              <div className="flex items-center gap-2 bg-app border border-borderMain px-3 h-8 rounded-md text-xs">
+                <span className="text-textMain font-semibold">
                   ROI: {lassoSourceLabel} ({lassoCells.length.toLocaleString()}{" "}
                   cells)
                 </span>
                 <button
                   type="button"
                   onClick={clearLasso}
-                  className="text-danger font-bold hover:underline ml-1"
+                  className="text-danger font-bold hover:underline ml-1 cursor-pointer"
                 >
                   ✕ Clear
                 </button>
@@ -762,11 +810,11 @@ export default function DataExport() {
         </div>
 
         {/* STEP 2: NUMERIC & CATEGORICAL FILTERS */}
-        <div className="bg-panel border border-borderLight shadow-sm rounded-lg p-5">
+        <div className="bg-panel border border-borderLight shadow-xs rounded-lg p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-1.5">
-              <h2 className="text-lg font-bold text-textMain">
-                2. Filter Cells (Categorical & Numeric QC)
+              <h2 className="text-sm font-bold text-textMain">
+                2. Filter Cells (Categorical &amp; Numeric QC)
               </h2>
               <InfoTooltip {...EXPORT_TOOLTIPS.filterOperators} />
             </div>
@@ -776,22 +824,16 @@ export default function DataExport() {
               <span className="text-xs font-semibold text-textMuted">
                 Combine rules:
               </span>
-              <div className="inline-flex rounded border border-borderMain overflow-hidden text-xs font-bold">
-                {["AND", "OR"].map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => setFilterLogic(mode)}
-                    className={`px-2.5 py-1 transition ${
-                      filterLogic === mode
-                        ? "bg-primary text-textInverse"
-                        : "bg-app text-textMuted hover:bg-borderLight"
-                    }`}
-                  >
-                    {mode}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                size="sm"
+                value={filterLogic}
+                onChange={setFilterLogic}
+                ariaLabel="Filter logic"
+                options={[
+                  { id: "AND", label: "AND" },
+                  { id: "OR", label: "OR" },
+                ]}
+              />
               <InfoTooltip {...EXPORT_TOOLTIPS.filterLogic} />
             </div>
           </div>
@@ -814,7 +856,7 @@ export default function DataExport() {
                   className="flex flex-wrap gap-2 items-center bg-app p-2.5 border border-borderMain rounded"
                 >
                   {i > 0 && (
-                    <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-primary-light text-primary-dark">
+                    <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-panel border border-borderMain text-textMain">
                       {filterLogic}
                     </span>
                   )}
@@ -942,40 +984,36 @@ export default function DataExport() {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
+            <ToolbarActionButton
               onClick={() => addFilter(false)}
               disabled={isSchemaLoading || allObsCols.length === 0}
-              className="px-3.5 h-8 bg-borderLight border border-borderMain rounded text-xs font-bold text-textMain hover:bg-borderMain transition disabled:opacity-50"
             >
               + Add Categorical Rule
-            </button>
-            <button
-              type="button"
+            </ToolbarActionButton>
+            <ToolbarActionButton
               onClick={() => addFilter(true)}
               disabled={isSchemaLoading || numericNames.length === 0}
-              className="px-3.5 h-8 bg-primary-light border border-primary/40 rounded text-xs font-bold text-primary-dark hover:bg-primary hover:text-textInverse transition disabled:opacity-50"
             >
               + Add Numeric QC Rule
-            </button>
+            </ToolbarActionButton>
             {filters.length > 0 && (
-              <button
-                type="button"
+              <ToolbarActionButton
+                variant="danger"
                 onClick={() => setFilters([])}
-                className="px-3 h-8 text-xs font-bold text-danger hover:underline ml-auto"
+                className="ml-auto"
               >
                 Clear All Rules
-              </button>
+              </ToolbarActionButton>
             )}
           </div>
         </div>
 
         {/* STEP 3: METADATA COLUMNS & COORDINATES */}
-        <div className="bg-panel border border-borderLight shadow-sm rounded-lg p-5">
+        <div className="bg-panel border border-borderLight shadow-xs rounded-lg p-4">
           <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
             <div>
-              <h2 className="text-lg font-bold text-textMain">
-                3. Select Metadata Columns & Coordinates
+              <h2 className="text-sm font-bold text-textMain">
+                3. Select Metadata Columns &amp; Coordinates
               </h2>
               <p className="text-xs text-textMuted">
                 Choose cell metadata columns ({selectedColumns.length}/
@@ -983,31 +1021,31 @@ export default function DataExport() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <input
-                type="text"
+              <SearchInput
                 value={colSearch}
-                onChange={(e) => setColSearch(e.target.value)}
-                placeholder="Search columns..."
-                className="border border-borderMain bg-app px-2.5 h-7 rounded text-xs w-40 outline-none focus:border-primary"
+                onChange={setColSearch}
+                placeholder="Search columns…"
+                size="sm"
+                className="w-40"
               />
               <button
                 type="button"
                 onClick={() => setSelectedColumns(allObsCols)}
-                className="text-xs font-bold text-primary hover:underline"
+                className="text-xs font-semibold text-textMain hover:underline cursor-pointer"
               >
                 All
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedColumns(categoricalNames)}
-                className="text-xs font-bold text-textMain hover:underline"
+                className="text-xs font-semibold text-textMuted hover:text-textMain hover:underline cursor-pointer"
               >
                 Categoricals
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedColumns([])}
-                className="text-xs font-bold text-danger hover:underline"
+                className="text-xs font-semibold text-danger hover:underline cursor-pointer"
               >
                 None
               </button>
@@ -1081,10 +1119,10 @@ export default function DataExport() {
         </div>
 
         {/* STEP 4: GENE EXPRESSION */}
-        <div className="bg-panel border border-borderLight shadow-sm rounded-lg p-5">
+        <div className="bg-panel border border-borderLight shadow-xs rounded-lg p-4">
           <div className="flex justify-between items-center mb-3">
             <div>
-              <h2 className="text-lg font-bold text-textMain">
+              <h2 className="text-sm font-bold text-textMain">
                 4. Append Gene Expression (Optional)
               </h2>
               <p className="text-xs text-textMuted">
@@ -1092,13 +1130,13 @@ export default function DataExport() {
               </p>
             </div>
             {selectedGenes.length > 0 && (
-              <button
-                type="button"
+              <ToolbarActionButton
+                variant="danger"
+                size="sm"
                 onClick={() => setSelectedGenes([])}
-                className="text-xs font-bold bg-danger-light text-danger-dark border border-danger-light px-3 h-7 rounded hover:bg-danger hover:text-textInverse transition"
               >
                 Clear Genes ({selectedGenes.length})
-              </button>
+              </ToolbarActionButton>
             )}
           </div>
 
@@ -1129,13 +1167,13 @@ export default function DataExport() {
               {selectedGenes.map((g) => (
                 <div
                   key={g}
-                  className="flex items-center gap-1.5 bg-primary-light border border-primary text-primary-dark px-2.5 py-0.5 rounded-full text-xs font-semibold"
+                  className="flex items-center gap-1.5 bg-panel border border-borderMain text-textMain px-2.5 py-0.5 rounded-md text-xs font-mono font-semibold"
                 >
                   {g}
                   <button
                     type="button"
                     onClick={() => removeGene(g)}
-                    className="hover:text-danger"
+                    className="text-textMuted hover:text-danger cursor-pointer"
                   >
                     ✕
                   </button>
@@ -1151,40 +1189,31 @@ export default function DataExport() {
         </div>
 
         {/* STEP 5: FORMAT, PSEUDOBULK & PYTHON SNIPPET */}
-        <div className="bg-panel border border-borderLight shadow-sm rounded-lg p-5">
-          <h2 className="text-lg font-bold text-textMain mb-3">
-            5. Output Format, Pseudobulk & Reproducibility
+        <div className="bg-panel border border-borderLight shadow-xs rounded-lg p-4">
+          <h2 className="text-sm font-bold text-textMain mb-3">
+            5. Output Format, Pseudobulk &amp; Reproducibility
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
             {/* Format selector */}
-            <div className="p-3 bg-app border border-borderLight rounded">
+            <div className="p-3 bg-app border border-borderLight rounded-md">
               <div className="flex items-center gap-1 mb-2">
                 <span className="text-xs font-bold text-textMain uppercase">
                   File Format
                 </span>
                 <InfoTooltip {...EXPORT_TOOLTIPS.exportFormat} />
               </div>
-              <div className="flex gap-2">
-                {[
+              <SegmentedControl
+                variant="neutral"
+                value={exportFormat}
+                onChange={setExportFormat}
+                ariaLabel="Export file format"
+                options={[
                   { id: "csv", label: "CSV (.csv)" },
                   { id: "tsv", label: "TSV (.tsv)" },
                   { id: "parquet", label: "Parquet (.parquet)" },
-                ].map((fmt) => (
-                  <button
-                    key={fmt.id}
-                    type="button"
-                    onClick={() => setExportFormat(fmt.id)}
-                    className={`flex-1 py-1.5 px-2 rounded text-xs font-bold border transition ${
-                      exportFormat === fmt.id
-                        ? "bg-primary text-textInverse border-primary"
-                        : "bg-panel text-textMain border-borderMain hover:bg-borderLight"
-                    }`}
-                  >
-                    {fmt.label}
-                  </button>
-                ))}
-              </div>
+                ]}
+              />
             </div>
 
             {/* Pseudobulk toggle */}
@@ -1250,7 +1279,7 @@ export default function DataExport() {
                 <button
                   type="button"
                   onClick={() => setShowSnippet((v) => !v)}
-                  className="text-xs font-bold text-primary hover:underline"
+                  className="text-xs font-semibold text-textMain hover:underline cursor-pointer"
                 >
                   {showSnippet
                     ? "▼ Hide Python / Scanpy Snippet"
@@ -1297,14 +1326,14 @@ export default function DataExport() {
           {/* Matched KPI Banner */}
           <div className="bg-app border border-borderLight rounded-lg p-3 mb-3">
             <div className="flex items-baseline justify-between">
-              <span className="text-xs font-bold text-textMuted uppercase">
+              <span className="text-[11px] font-semibold tracking-wider text-textMuted uppercase">
                 Matched Cells
               </span>
-              <span className="text-xs font-bold text-primary">
+              <span className="text-xs font-bold text-textMain tabular-nums">
                 {pctMatched.toFixed(1)}%
               </span>
             </div>
-            <div className="text-2xl font-extrabold text-textMain mt-0.5">
+            <div className="text-xl font-bold tracking-tight text-textMain tabular-nums mt-0.5">
               {matchedCells.toLocaleString()}
               <span className="text-xs font-normal text-textMuted ml-1.5">
                 / {totalCells.toLocaleString()}
@@ -1312,7 +1341,7 @@ export default function DataExport() {
             </div>
             <div className="w-full h-1.5 bg-borderLight rounded-full overflow-hidden mt-2">
               <div
-                className="h-full bg-primary transition-all duration-300"
+                className="h-full bg-ink transition-all duration-300"
                 style={{ width: `${Math.min(100, Math.max(0, pctMatched))}%` }}
               />
             </div>
@@ -1391,7 +1420,7 @@ export default function DataExport() {
               <span className="text-textMuted font-semibold">
                 Filter Rules:
               </span>
-              <span className="font-bold text-primary">
+              <span className="font-bold text-textMain tabular-nums">
                 {filters.length} ({filterLogic})
               </span>
             </div>
@@ -1451,6 +1480,9 @@ export default function DataExport() {
           </button>
         </div>
       </div>
+      </div>
+      </div>
+      )}
     </div>
   );
 }

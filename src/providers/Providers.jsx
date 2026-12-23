@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { APP_MODE } from "../config/config";
 import { useMetadata } from "../hooks/useMetadata";
 import { useCustomColors } from "../hooks/useCustomColors";
+import { useCustomCategories } from "../hooks/useCustomCategories";
 import ByodLanding from "../components/ByodLanding";
 import Shell from "../components/layout/Shell";
 import {
@@ -17,6 +18,7 @@ import {
 } from "./viewerContext";
 import { SelectionProvider } from "./selectionContext";
 import { CohortProvider } from "./cohortContext";
+import { ReportProvider } from "./reportContext";
 
 // Resolve ?data=&config=&mode=&title= (the "BYOD" model), persisting to
 // sessionStorage so the params survive navigation that drops the query string.
@@ -97,8 +99,35 @@ function UIProvider({ children }) {
 
 // Data & visualization coordination state shared via ViewerContext.
 function ViewerStateProvider({ dataUrl, configB64, children }) {
-  const meta = useMetadata(dataUrl, configB64);
+  const rawMeta = useMetadata(dataUrl, configB64);
   const [customColors, setCustomColors] = useCustomColors();
+  const [customCategories, { saveCustomCategory, deleteCustomCategory }] =
+    useCustomCategories();
+
+  // Inject user-defined merged categories into datasetConfig.extra_obs_sets
+  // so Spatial Explorer, TF Activity, Spatial Stats, etc. list them in Color By.
+  const meta = useMemo(() => {
+    if (!rawMeta.datasetConfig || customCategories.length === 0) return rawMeta;
+    const existingExtra = rawMeta.datasetConfig.extra_obs_sets || [];
+    const existingNames = new Set(existingExtra.map((e) => e.name));
+    const injected = customCategories
+      .filter((c) => !existingNames.has(c.name))
+      .map((c) => ({
+        name: c.name,
+        path: `obs/${c.colName}`,
+        isCustomMerged: true,
+        sourceCol: c.sourceCol,
+      }));
+    if (injected.length === 0) return rawMeta;
+    return {
+      ...rawMeta,
+      datasetConfig: {
+        ...rawMeta.datasetConfig,
+        extra_obs_sets: [...injected, ...existingExtra],
+      },
+    };
+  }, [rawMeta, customCategories]);
+
   const [globalUpdateSignal, setGlobalUpdateSignal] = useState(0);
   const [hasUnappliedChildChanges, setHasUnappliedChildChanges] =
     useState(false);
@@ -146,6 +175,9 @@ function ViewerStateProvider({ dataUrl, configB64, children }) {
       meta,
       customColors,
       setCustomColors,
+      customCategories,
+      saveCustomCategory,
+      deleteCustomCategory,
       globalUpdateSignal,
       setHasUnappliedChildChanges,
       isFullMode,
@@ -157,6 +189,9 @@ function ViewerStateProvider({ dataUrl, configB64, children }) {
       meta,
       customColors,
       setCustomColors,
+      customCategories,
+      saveCustomCategory,
+      deleteCustomCategory,
       globalUpdateSignal,
       isFullMode,
       needsUpdate,
@@ -183,9 +218,11 @@ function DatasetGate({ children }) {
     <UIProvider>
       <SelectionProvider dataUrl={dataUrl}>
         <CohortProvider dataUrl={dataUrl} configB64={configB64}>
-          <ViewerStateProvider dataUrl={dataUrl} configB64={configB64}>
-            <Shell>{children}</Shell>
-          </ViewerStateProvider>
+          <ReportProvider>
+            <ViewerStateProvider dataUrl={dataUrl} configB64={configB64}>
+              <Shell>{children}</Shell>
+            </ViewerStateProvider>
+          </ReportProvider>
         </CohortProvider>
       </SelectionProvider>
     </UIProvider>
