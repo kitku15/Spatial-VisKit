@@ -127,15 +127,15 @@ export default function CoExpressionPanel({
   const prox = stats.proximity;
 
   return (
-    <div className="bg-panel border border-borderLight shadow-sm rounded p-4 flex flex-col gap-3">
+    <div className="bg-panel border border-borderLight shadow-xs rounded-lg p-4 flex flex-col gap-3">
       {/* Header + Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-borderLight pb-2.5">
         <div className="flex items-center gap-2">
           <h3 className="font-bold text-sm text-textMain flex items-center">
             <span>
               Quantitative Co-Expression &amp; Proximity:{" "}
-              <span className="text-primary">{spec1.name}</span> ×{" "}
-              <span className="text-primary">{spec2.name}</span>
+              <span className="font-mono">{spec1.name}</span> ×{" "}
+              <span className="font-mono">{spec2.name}</span>
             </span>
             <InfoTooltip {...MULTIPLEX_TOOLTIPS.coexpr_stats} />
           </h3>
@@ -159,10 +159,10 @@ export default function CoExpressionPanel({
           <button
             type="button"
             onClick={() => setShowFacs((v) => !v)}
-            className={`px-3 h-8 rounded font-semibold border transition-colors flex items-center gap-1 ${
+            className={`px-3 h-8 rounded-md font-semibold border transition-colors flex items-center gap-1 cursor-pointer ${
               showFacs
-                ? "bg-primary text-textInverse border-primary"
-                : "bg-app text-textMain border-borderMain hover:bg-hover"
+                ? "bg-ink text-white border-ink"
+                : "bg-panel text-textMain border-borderMain hover:border-borderDark hover:bg-app"
             }`}
           >
             {showFacs ? "Hide FACS Quadrant Plot" : "Show FACS Quadrant Plot"}

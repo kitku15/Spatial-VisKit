@@ -178,6 +178,19 @@ export function downloadVitessceView({
 
     if (!panel) return alert(`Could not find canvases for: "${viewTitle}"`);
 
+    // Support our native SpatialMapCanvas WebGL2 snapshot hook
+    const spatialHost = panel.querySelector('[data-spatial-canvas="true"]');
+    if (spatialHost && typeof spatialHost.__capturePng === "function") {
+      const dataUrl = spatialHost.__capturePng();
+      const link = document.createElement("a");
+      link.download = filename.endsWith(".png") ? filename : `${filename}.png`;
+      link.href = dataUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      return;
+    }
+
     const canvases = Array.from(panel.querySelectorAll("canvas"));
     if (canvases.length === 0)
       return alert("No canvas elements found to draw.");
