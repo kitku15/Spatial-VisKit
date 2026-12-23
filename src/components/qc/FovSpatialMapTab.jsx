@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import QcPlot from "./QcPlot";
-import QcInfoTooltip from "./QcInfoTooltip";
+import InfoTooltip from "../ui/InfoTooltip";
 import { QC_TOOLTIPS } from "../../constants/qcTooltips";
 import { themeColors } from "../../config/config";
 
@@ -422,7 +422,7 @@ export default function FovSpatialMapTab({ fovSummary }) {
         <div>
           <h3 className="font-bold text-textMain text-base flex items-center">
             <span>Per-FOV Spatial QC Map ({fovSummary.n_fovs} FOVs)</span>
-            <QcInfoTooltip {...QC_TOOLTIPS.fov_tiles} />
+            <InfoTooltip {...QC_TOOLTIPS.fov_tiles} />
           </h3>
           <p className="text-xs text-textMuted">
             True-to-scale FOV footprints with per-slide neighbor Z-scores.{" "}
@@ -466,7 +466,7 @@ export default function FovSpatialMapTab({ fovSummary }) {
                 </option>
               ))}
             </select>
-            <QcInfoTooltip
+            <InfoTooltip
               {...(FOV_METRIC_TOOLTIP[effectiveMetric] ||
                 QC_TOOLTIPS.fov_tiles)}
             />
@@ -480,7 +480,7 @@ export default function FovSpatialMapTab({ fovSummary }) {
               className="accent-danger"
             />
             Outlier Outlines (|Z| ≥ 2)
-            <QcInfoTooltip {...QC_TOOLTIPS.fov_neighbor_z} />
+            <InfoTooltip {...QC_TOOLTIPS.fov_neighbor_z} />
           </label>
 
           {selectedFovKey && (
@@ -527,7 +527,7 @@ export default function FovSpatialMapTab({ fovSummary }) {
           <div>
             <h4 className="font-bold text-textMain text-sm flex items-center">
               <span>Top 20 FOVs to Inspect</span>
-              <QcInfoTooltip {...QC_TOOLTIPS.fov_table} />
+              <InfoTooltip {...QC_TOOLTIPS.fov_table} />
             </h4>
             <p className="text-[11px] text-textMuted">
               Click a row to highlight that FOV in cyan on the spatial map
@@ -566,16 +566,16 @@ export default function FovSpatialMapTab({ fovSummary }) {
                 {fovSummary.has_negprobes && (
                   <th className="py-2 px-2 text-right">
                     Neg &gt;0 %
-                    <QcInfoTooltip {...QC_TOOLTIPS.fov_neg_rate} />
+                    <InfoTooltip {...QC_TOOLTIPS.fov_neg_rate} />
                   </th>
                 )}
                 <th className="py-2 px-2 text-right">
                   Border %
-                  <QcInfoTooltip {...QC_TOOLTIPS.fov_border_pct} />
+                  <InfoTooltip {...QC_TOOLTIPS.fov_border_pct} />
                 </th>
                 <th className="py-2 pl-2 text-right">
                   Neighbor Z
-                  <QcInfoTooltip {...QC_TOOLTIPS.fov_neighbor_z} />
+                  <InfoTooltip {...QC_TOOLTIPS.fov_neighbor_z} />
                 </th>
               </tr>
             </thead>

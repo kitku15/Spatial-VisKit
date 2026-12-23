@@ -4,8 +4,14 @@ import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import Plot from "../components/ui/PlotlyChart";
 import VitessceSignature from "../components/vitessce/VitessceSignature";
-import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
+import CardHeader from "../components/ui/CardHeader";
+import DockedToolbar from "../components/ui/DockedToolbar";
+import PanelCard from "../components/ui/PanelCard";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import SlideSampleFilterBar from "../components/ui/SlideSampleFilterBar";
+import ToolbarActionButton from "../components/ui/ToolbarActionButton";
+import TabLoadingScreen from "../components/ui/TabLoadingScreen";
 import { themeColors } from "../config/config";
 import { resolveCategoryColor } from "../utils/colorUtils";
 import { SIGNATURE_TOOLTIPS } from "../constants/analysisTooltips";
@@ -40,7 +46,7 @@ export default function SignatureExplorer({
   const [violinGroupCol, setViolinGroupCol] = useState("");
   const [copiedGenes, setCopiedGenes] = useState(false);
 
-  const { data: sigMeta } = useAuxJsonQuery(
+  const { data: sigMeta, isLoading: loadingSigMeta } = useAuxJsonQuery(
     dataUrl,
     "aux_data/signature_metadata.json",
   );
@@ -288,66 +294,39 @@ export default function SignatureExplorer({
     }
   };
 
-  return (
-    <div className="p-6 flex flex-col gap-4 h-full bg-app">
-      {/* Top Toolbar */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap items-center gap-4">
-        <div className="flex items-center h-9 bg-borderLight rounded p-1">
-          {["UMAP", "Spatial"].map((m) => (
-            <button
-              key={m}
-              type="button"
-              className={`px-3.5 h-full rounded text-xs font-bold transition ${
-                viewMode === m
-                  ? "bg-panel shadow text-primary"
-                  : "text-textMuted"
-              }`}
-              onClick={() => setViewMode(m)}
-            >
-              {m}
-            </button>
-          ))}
-        </div>
+  if (loadingSigMeta && !sigMeta) {
+    return (
+      <TabLoadingScreen
+        title="Loading Gene Signature Scoring"
+        subtitle="Fetching signature metadata and cluster activity scores…"
+      />
+    );
+  }
 
-        <div className="flex flex-wrap gap-3 border-l border-borderMain pl-4">
-          <label className="text-xs font-semibold flex items-center gap-1.5 text-textMain">
-            Slide:
-            <select
-              className="border border-borderMain rounded px-2.5 h-9 bg-panel font-normal outline-none focus:border-primary"
-              value={selectedSlide}
-              onChange={handleSlideChange}
-            >
-              {availableSlides.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-xs font-semibold flex items-center gap-1.5 text-textMain">
-            Sample:
-            <select
-              className="border border-borderMain rounded px-2.5 h-9 bg-panel font-normal disabled:opacity-50 outline-none focus:border-primary"
-              value={selectedSample}
-              onChange={(e) => setSelectedSample(e.target.value)}
-              disabled={availableSamples.length <= 1}
-            >
-              {availableSamples.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+  return (
+    <div className="flex flex-col h-full bg-app overflow-hidden">
+      {/* Docked Top Toolbar */}
+      <DockedToolbar>
+        <SlideSampleFilterBar
+          slides={availableSlides}
+          selectedSlide={selectedSlide}
+          onSlideChange={(nextSlide) =>
+            handleSlideChange({ target: { value: nextSlide } })
+          }
+          samples={availableSamples}
+          selectedSample={selectedSample}
+          onSampleChange={setSelectedSample}
+          slideAriaLabel="Select signature slide"
+          sampleAriaLabel="Select signature sample"
+        />
 
         <label className="text-xs font-semibold flex items-center gap-2 border-l border-borderMain pl-4 text-textMain">
-          <span className="flex items-center">
+          <span className="flex items-center text-textMuted">
             Signature:
             <InfoTooltip {...SIGNATURE_TOOLTIPS.score} />
           </span>
           <select
-            className="border border-primary rounded px-2.5 h-9 bg-primary-light text-primary-dark font-bold outline-none cursor-pointer"
+            className="border border-borderMain rounded-md px-2.5 h-8 bg-panel text-textMain font-semibold outline-none focus:border-borderDark cursor-pointer"
             value={activeSignature}
             onChange={(e) => handleSignatureChange(e.target.value)}
           >
@@ -359,42 +338,28 @@ export default function SignatureExplorer({
           </select>
         </label>
 
-        <div className="ml-auto flex items-center gap-2">
-          <button
-            type="button"
-            onClick={exportCsv}
-            disabled={!sigMeta}
-            className="px-3 h-9 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary disabled:opacity-40"
-          >
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <ToolbarActionButton onClick={exportCsv} disabled={!sigMeta}>
             Export CSV
-          </button>
-          <InfoModal
-            title="Gene Signature Scoring Guide"
-            content={
-              "Welcome to the Gene Signature Scoring tab.\n\n" +
-              "• Signature Scores: Visualize continuous pathway/program scores (e.g., Inflammatory, Epithelial) across tissue space or UMAP.\n" +
-              "• Analytics Tabs: Compare cluster means (Bar / Heatmap) or inspect single-cell score distributions across Clusters or Conditions (Single-Cell Violins).\n" +
-              "• Gene Inspector: Click any gene to overlay its raw expression on the map, or open the top 5 signature genes together in Multiplex Overlay."
-            }
-          />
+          </ToolbarActionButton>
         </div>
-      </div>
+      </DockedToolbar>
 
       {/* Main Split Workspace */}
-      <div className="flex flex-col lg:flex-row gap-4 flex-1 min-h-0">
+      <div className="p-4 flex flex-col lg:flex-row gap-4 flex-1 min-h-0 overflow-hidden">
         {/* Left: VitessceSignature */}
         <div className="flex-1 bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col overflow-hidden min-h-[420px]">
-          <div className="bg-app border-b border-borderLight px-4 py-2 flex justify-between items-center">
-            <h3 className="font-bold text-sm text-textMain">
-              Spatial Signature Distribution —{" "}
-              {overlayFeature.type === "gene"
+          <CardHeader
+            title={`Spatial Signature Distribution — ${
+              overlayFeature.type === "gene"
                 ? `Gene: ${overlayFeature.value}`
-                : activeSignature}
-            </h3>
-          </div>
+                : activeSignature
+            }`}
+          />
           <div className="flex-1 relative">
             <VitessceSignature
               viewMode={viewMode}
+              onViewModeChange={setViewMode}
               selectedSlide={selectedSlide}
               selectedSample={selectedSample}
               n={n}
@@ -409,39 +374,27 @@ export default function SignatureExplorer({
         {/* Right: Analytics + Gene Inspector */}
         <div className="w-full lg:w-[46%] flex flex-col gap-4 min-h-0">
           {/* Top: Bar / Heatmap / Single-Cell Violin */}
-          <div className="flex-[2] bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col overflow-hidden min-h-[260px]">
-            <div className="bg-app border-b border-borderLight px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex rounded border border-borderMain overflow-hidden text-xs font-bold">
-                {[
+          <PanelCard
+            className="flex-[2] min-h-[260px]"
+            headerLeft={
+              <SegmentedControl
+                variant="neutral"
+                size="sm"
+                role="tablist"
+                value={chartTab}
+                onChange={setChartTab}
+                ariaLabel="Signature chart view"
+                options={[
                   { id: "bar", label: "Cluster Bar" },
                   { id: "heatmap", label: "Heatmap" },
                   { id: "violin", label: "Single-Cell Violins" },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setChartTab(t.id)}
-                    className={`px-2.5 py-1 transition ${
-                      chartTab === t.id
-                        ? "bg-primary text-textInverse"
-                        : "bg-panel text-textMuted hover:bg-borderLight"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2 ml-auto">
+                ]}
+              />
+            }
+            headerRight={
+              <>
                 <span
-                  className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
-                    chartTab === "heatmap" ||
-                    (chartTab === "bar" && !isBarLiveFiltered)
-                      ? "bg-panel border-borderMain text-textMuted"
-                      : isSpatialFiltered
-                        ? "bg-primary-light border-primary/30 text-primary-dark"
-                        : "bg-panel border-borderMain text-textMuted"
-                  }`}
+                  className="px-2 py-0.5 rounded text-[11px] font-semibold border bg-panel border-borderMain text-textMuted"
                   title={
                     chartTab === "heatmap"
                       ? "Precomputed across the full dataset (all slides)"
@@ -466,7 +419,7 @@ export default function SignatureExplorer({
                     aria-label="Group signature plot by"
                     value={violinGroupCol}
                     onChange={(e) => setViolinGroupCol(e.target.value)}
-                    className="border border-borderMain bg-panel px-2 h-7 rounded text-xs"
+                    className="border border-borderMain bg-panel px-2 h-7 rounded-md text-xs outline-none focus:border-borderDark"
                   >
                     {obsColumns.map((c) => (
                       <option key={c} value={c}>
@@ -475,10 +428,10 @@ export default function SignatureExplorer({
                     ))}
                   </select>
                 )}
-              </div>
-            </div>
-
-            <div className="flex-1 p-2 flex items-center justify-center min-h-0">
+              </>
+            }
+            bodyClassName="flex-1 p-2 flex items-center justify-center min-h-0"
+          >
               {chartTab === "bar" &&
                 (clusterBarData ? (
                   <Plot
@@ -564,54 +517,43 @@ export default function SignatureExplorer({
                       : `Per-cell scores for '${activeSignature}' are not available.`}
                   </span>
                 ))}
-            </div>
-          </div>
+          </PanelCard>
 
           {/* Bottom: Signature Gene Inspector */}
-          <div className="flex-1 bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col overflow-hidden min-h-[180px]">
-            <div className="bg-app border-b border-borderLight px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <h3 className="font-bold text-xs text-textMain flex items-center">
-                  Signature Genes: {activeSignature} ({measuredSigGenes.length}/
-                  {signatureGenes.length} in panel)
-                  <InfoTooltip {...SIGNATURE_TOOLTIPS.inspector} />
-                </h3>
-              </div>
-
-              <div className="flex items-center gap-1.5">
+          <PanelCard
+            className="flex-1 min-h-[180px]"
+            title={`Signature Genes: ${activeSignature} (${measuredSigGenes.length}/${signatureGenes.length} in panel)`}
+            tooltip={<InfoTooltip {...SIGNATURE_TOOLTIPS.inspector} />}
+            headerRight={
+              <>
                 {overlayFeature.type === "gene" && (
-                  <button
-                    type="button"
+                  <ToolbarActionButton
+                    size="sm"
                     onClick={() =>
                       setOverlayFeature({
                         type: "signature",
                         value: `Sig_${activeSignature}`,
                       })
                     }
-                    className="px-2.5 py-1 bg-warning text-textInverse font-bold text-[11px] rounded hover:opacity-90"
                   >
                     ← Back to Score
-                  </button>
+                  </ToolbarActionButton>
                 )}
-                <button
-                  type="button"
-                  onClick={copyGeneList}
-                  className="px-2 py-1 text-[11px] font-bold rounded border border-borderMain bg-panel hover:bg-borderLight text-textMain"
-                >
+                <ToolbarActionButton size="sm" onClick={copyGeneList}>
                   {copiedGenes ? "Copied!" : "Copy"}
-                </button>
+                </ToolbarActionButton>
                 {measuredSigGenes.length > 0 && (
                   <Link
                     href={buildMultiplexHref(measuredSigGenes.slice(0, 5))}
-                    className="px-2.5 py-1 text-[11px] font-bold rounded bg-primary text-textInverse hover:bg-primary-dark"
+                    className="px-2.5 h-7 inline-flex items-center text-[11px] font-semibold rounded-md bg-primary text-textInverse hover:bg-primary-dark transition-colors"
                   >
                     Top {Math.min(5, measuredSigGenes.length)} in Multiplex →
                   </Link>
                 )}
-              </div>
-            </div>
-
-            <div className="flex-1 p-3 overflow-y-auto">
+              </>
+            }
+            bodyClassName="flex-1 p-3 overflow-y-auto"
+          >
               <div className="flex flex-wrap gap-1.5">
                 {signatureGenes.map((gene) => {
                   const inPanel = measuredGeneSet.has(gene.toLowerCase());
@@ -631,12 +573,12 @@ export default function SignatureExplorer({
                           ? `Overlay ${gene} on map`
                           : `${gene} is not measured in this panel`
                       }
-                      className={`px-2.5 py-1 rounded border text-xs font-mono font-bold transition ${
+                      className={`px-2.5 py-1 rounded-md border text-xs font-mono font-semibold transition-colors ${
                         !inPanel
                           ? "bg-app text-textMuted border-borderLight opacity-50 cursor-not-allowed line-through"
                           : isActiveGene
-                            ? "bg-primary text-textInverse border-primary"
-                            : "bg-primary-light text-primary-dark border-primary/40 hover:bg-primary hover:text-textInverse cursor-pointer"
+                            ? "bg-ink text-white border-ink"
+                            : "bg-app text-textMain border-borderMain hover:border-borderDark hover:bg-borderLight cursor-pointer"
                       }`}
                     >
                       {gene}
@@ -644,8 +586,7 @@ export default function SignatureExplorer({
                   );
                 })}
               </div>
-            </div>
-          </div>
+          </PanelCard>
         </div>
       </div>
     </div>

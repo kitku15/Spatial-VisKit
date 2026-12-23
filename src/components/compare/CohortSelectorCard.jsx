@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import SegmentedControl from "../ui/SegmentedControl";
 
 /**
  * Compact, versatile cohort selector for either Cohort A or Cohort B.
@@ -56,46 +57,24 @@ export default function CohortSelectorCard({
         </div>
 
         {/* Source mode pills */}
-        <div className="flex rounded border border-borderMain overflow-hidden text-[11px] font-semibold">
-          <button
-            type="button"
-            onClick={() => onChange({ ...state, mode: "filter" })}
-            className={`px-2 py-1 cursor-pointer transition-colors ${
-              state.mode === "filter"
-                ? "bg-primary text-textInverse"
-                : "bg-app text-textMuted hover:text-textMain"
-            }`}
-          >
-            Metadata
-          </button>
-          <button
-            type="button"
-            onClick={() => onChange({ ...state, mode: "saved" })}
-            className={`px-2 py-1 border-l border-borderMain cursor-pointer transition-colors ${
-              state.mode === "saved"
-                ? "bg-primary text-textInverse"
-                : "bg-app text-textMuted hover:text-textMain"
-            }`}
-          >
-            Saved / Lasso
-            {hasSavedOptions
-              ? ` (${savedCohorts.length + unsavedLassos.length})`
-              : ""}
-          </button>
-          {side === "B" && (
-            <button
-              type="button"
-              onClick={() => onChange({ ...state, mode: "rest" })}
-              className={`px-2 py-1 border-l border-borderMain cursor-pointer transition-colors ${
-                state.mode === "rest"
-                  ? "bg-primary text-textInverse"
-                  : "bg-app text-textMuted hover:text-textMain"
-              }`}
-            >
-              Rest
-            </button>
-          )}
-        </div>
+        <SegmentedControl
+          size="sm"
+          value={state.mode}
+          onChange={(nextMode) => onChange({ ...state, mode: nextMode })}
+          ariaLabel={`Cohort ${side} source mode`}
+          options={[
+            { id: "filter", label: "Metadata" },
+            {
+              id: "saved",
+              label: `Saved / Lasso${
+                hasSavedOptions
+                  ? ` (${savedCohorts.length + unsavedLassos.length})`
+                  : ""
+              }`,
+            },
+            ...(side === "B" ? [{ id: "rest", label: "Rest" }] : []),
+          ]}
+        />
       </div>
 
       {/* Mode 1: Ad-hoc /obs Metadata Filter */}

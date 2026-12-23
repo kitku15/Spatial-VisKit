@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import QcPlot from "./QcPlot";
-import QcInfoTooltip from "./QcInfoTooltip";
+import InfoTooltip from "../ui/InfoTooltip";
 import { QC_TOOLTIPS } from "../../constants/qcTooltips";
 
 const CATEGORY_COLORS = {
@@ -181,7 +181,7 @@ export default function CountsPerGeneTab({ qcGenes, isLoading, isError }) {
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-bold uppercase tracking-wider text-textMuted mr-1 flex items-center">
             Gene Categories
-            <QcInfoTooltip {...QC_TOOLTIPS.genes_categories} />
+            <InfoTooltip {...QC_TOOLTIPS.genes_categories} />
           </span>
 
           <button
@@ -192,7 +192,7 @@ export default function CountsPerGeneTab({ qcGenes, isLoading, isError }) {
             }}
             className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
               categoryFilter === "All"
-                ? "bg-primary text-textInverse border-primary"
+                ? "bg-ink text-white border-ink"
                 : "bg-app text-textMain border-borderLight hover:bg-hover"
             }`}
           >
@@ -211,7 +211,7 @@ export default function CountsPerGeneTab({ qcGenes, isLoading, isError }) {
                 }}
                 className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors flex items-center gap-1.5 ${
                   active
-                    ? "bg-primary text-textInverse border-primary"
+                    ? "bg-ink text-white border-ink"
                     : "bg-app text-textMain border-borderLight hover:bg-hover"
                 }`}
               >
@@ -253,7 +253,7 @@ export default function CountsPerGeneTab({ qcGenes, isLoading, isError }) {
               <h3 className="text-sm font-bold text-textMain">
                 Counts per Gene (Log₁₀ Rank S-Curve)
               </h3>
-              <QcInfoTooltip {...QC_TOOLTIPS.genes_scurve} />
+              <InfoTooltip {...QC_TOOLTIPS.genes_scurve} />
             </div>
 
             {selectedEntry && (
@@ -357,7 +357,7 @@ export default function CountsPerGeneTab({ qcGenes, isLoading, isError }) {
               <h3 className="text-sm font-bold text-textMain">
                 Gene Rank Table
               </h3>
-              <QcInfoTooltip {...QC_TOOLTIPS.genes_rank_table} />
+              <InfoTooltip {...QC_TOOLTIPS.genes_rank_table} />
             </div>
             <span className="text-xs text-textMuted">
               {filteredAndSorted.length.toLocaleString()} genes

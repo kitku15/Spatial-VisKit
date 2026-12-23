@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import QcPlot from "./QcPlot";
-import QcInfoTooltip from "./QcInfoTooltip";
+import InfoTooltip from "../ui/InfoTooltip";
 import { QC_TOOLTIPS } from "../../constants/qcTooltips";
 import { API_BASE_URL, themeColors } from "../../config/config";
 import { resolveCategoryColor } from "../../utils/colorUtils";
@@ -524,14 +524,14 @@ export default function InteractiveThresholdsTab({
           <button
             type="button"
             onClick={() => applyPreset("mad3")}
-            className="px-3 h-8 rounded border border-primary text-primary font-semibold hover:bg-primary-light transition-colors cursor-pointer"
+            className="px-3 h-8 rounded border border-borderMain bg-panel text-textMain font-semibold hover:border-borderDark hover:bg-app transition-colors cursor-pointer"
           >
             3× MAD Preset
           </button>
           <button
             type="button"
             onClick={() => applyPreset("mad5")}
-            className="px-3 h-8 rounded border border-primary text-primary font-semibold hover:bg-primary-light transition-colors cursor-pointer"
+            className="px-3 h-8 rounded border border-borderMain bg-panel text-textMain font-semibold hover:border-borderDark hover:bg-app transition-colors cursor-pointer"
           >
             5× MAD Preset
           </button>
@@ -565,7 +565,7 @@ export default function InteractiveThresholdsTab({
             type="button"
             disabled={exporting}
             onClick={() => handleExportIds("flagged", "json")}
-            className="px-3 h-8 rounded border border-borderMain bg-panel text-textMain font-semibold hover:border-primary hover:text-primary disabled:opacity-50 cursor-pointer"
+            className="px-3 h-8 rounded border border-borderMain bg-panel text-textMain font-semibold hover:border-borderDark hover:bg-app disabled:opacity-50 cursor-pointer"
           >
             JSON + Thresholds
           </button>
@@ -586,7 +586,7 @@ export default function InteractiveThresholdsTab({
           <div className="border-b border-borderLight pb-2">
             <h3 className="font-bold text-textMain text-sm flex items-center">
               <span>Secondary QC Threshold Sliders</span>
-              <QcInfoTooltip {...QC_TOOLTIPS.int_sliders} />
+              <InfoTooltip {...QC_TOOLTIPS.int_sliders} />
             </h3>
             <p className="text-[11px] text-textMuted">
               Drag sliders to preview spatial and cluster impact in real time.
@@ -684,7 +684,7 @@ export default function InteractiveThresholdsTab({
                     ? `Provisional UMAP Sanity Check (${interactiveData.umap_key})`
                     : "Live Flagged-Cell Spatial Tissue Preview (WebGL)"}
                 </span>
-                <QcInfoTooltip {...QC_TOOLTIPS.int_spatial_preview} />
+                <InfoTooltip {...QC_TOOLTIPS.int_spatial_preview} />
               </h3>
               <p className="text-[11px] text-textMuted">
                 Retained cells in slate gray; flagged cells highlighted in red.
@@ -717,18 +717,18 @@ export default function InteractiveThresholdsTab({
                     onClick={() => setPreviewMode("spatial")}
                     className={`px-2.5 h-7 font-semibold transition-colors cursor-pointer ${
                       previewMode === "spatial"
-                        ? "bg-primary text-textInverse"
+                        ? "bg-ink text-white"
                         : "bg-panel text-textMain hover:bg-app"
                     }`}
                   >
-                    Spatial Map
+                    Tissue Map
                   </button>
                   <button
                     type="button"
                     onClick={() => setPreviewMode("umap")}
                     className={`px-2.5 h-7 font-semibold transition-colors cursor-pointer ${
                       previewMode === "umap"
-                        ? "bg-primary text-textInverse"
+                        ? "bg-ink text-white"
                         : "bg-panel text-textMain hover:bg-app"
                     }`}
                   >
@@ -818,7 +818,7 @@ export default function InteractiveThresholdsTab({
                 <span>
                   Cluster-Loss Sanity Check ({interactiveData.cluster_col})
                 </span>
-                <QcInfoTooltip {...QC_TOOLTIPS.int_cluster_loss} />
+                <InfoTooltip {...QC_TOOLTIPS.int_cluster_loss} />
               </h3>
               <p className="text-[11px] text-textMuted">
                 Percentage of cells flagged per provisional cluster (sorted
@@ -884,7 +884,7 @@ export default function InteractiveThresholdsTab({
                     }}
                     className={`px-3 h-8 font-semibold cursor-pointer ${
                       codeLang === "python"
-                        ? "bg-primary text-textInverse"
+                        ? "bg-ink text-white"
                         : "bg-panel text-textMain hover:bg-app"
                     }`}
                   >
@@ -898,7 +898,7 @@ export default function InteractiveThresholdsTab({
                     }}
                     className={`px-3 h-8 font-semibold cursor-pointer ${
                       codeLang === "r"
-                        ? "bg-primary text-textInverse"
+                        ? "bg-ink text-white"
                         : "bg-panel text-textMain hover:bg-app"
                     }`}
                   >

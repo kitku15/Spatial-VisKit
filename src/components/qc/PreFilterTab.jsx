@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import QcPlot from "./QcPlot";
-import QcInfoTooltip from "./QcInfoTooltip";
+import InfoTooltip from "../ui/InfoTooltip";
 import { QC_TOOLTIPS } from "../../constants/qcTooltips";
 import { largeColorPalette, themeColors } from "../../config/config";
 import { useDataset } from "../../providers/viewerContext";
@@ -389,7 +389,7 @@ export default function PreFilterTab({
           <h3 className="font-bold text-textMain text-sm flex items-center">
             <span>{card.title}</span>
             {CARD_TOOLTIP_MAP[card.key] && (
-              <QcInfoTooltip {...CARD_TOOLTIP_MAP[card.key]} />
+              <InfoTooltip {...CARD_TOOLTIP_MAP[card.key]} />
             )}
           </h3>
           {stats && (
@@ -403,7 +403,7 @@ export default function PreFilterTab({
               {(card.minThresh != null || card.maxThresh != null) && (
                 <span className="px-2 py-0.5 rounded bg-danger-light text-danger-dark font-semibold inline-flex items-center">
                   ~{stats.pctRemoved.toFixed(1)}% cut
-                  <QcInfoTooltip {...QC_TOOLTIPS.pre_pct_cut} />
+                  <InfoTooltip {...QC_TOOLTIPS.pre_pct_cut} />
                 </span>
               )}
             </div>
@@ -490,7 +490,7 @@ export default function PreFilterTab({
               className="accent-primary"
             />
             Log Y
-            <QcInfoTooltip {...QC_TOOLTIPS.pre_log_scale} />
+            <InfoTooltip {...QC_TOOLTIPS.pre_log_scale} />
           </label>
           <label className="flex items-center gap-1.5 cursor-pointer text-textMain font-medium">
             <input
@@ -500,7 +500,7 @@ export default function PreFilterTab({
               className="accent-primary"
             />
             Median &amp; MAD lines
-            <QcInfoTooltip {...QC_TOOLTIPS.pre_mad_lines} />
+            <InfoTooltip {...QC_TOOLTIPS.pre_mad_lines} />
           </label>
           {slideList.length > 1 && (
             <label className="flex items-center gap-1.5 cursor-pointer text-primary font-semibold">
@@ -511,7 +511,7 @@ export default function PreFilterTab({
                 className="accent-primary"
               />
               Multi-Slide Overlay
-              <QcInfoTooltip {...QC_TOOLTIPS.pre_multi_slide} />
+              <InfoTooltip {...QC_TOOLTIPS.pre_multi_slide} />
             </label>
           )}
         </div>
@@ -715,7 +715,7 @@ export default function PreFilterTab({
               <h3 className="font-bold text-textMain text-sm">
                 Region &amp; Biopsy QC Summary
               </h3>
-              <QcInfoTooltip
+              <InfoTooltip
                 title="Region & Biopsy QC Summary"
                 what="Pre- and post-filter QC metrics summarized per annotated tissue region (ROI class and biopsy ID)."
                 lookFor="Consistent % Pass QC, median transcripts, and cell density across target regions; watch for sharp drops or high control % in a single biopsy."
@@ -750,7 +750,7 @@ export default function PreFilterTab({
                     onClick={() => setRegionGrouping("class")}
                     className={`px-2.5 py-1 rounded text-[11px] font-semibold transition ${
                       effectiveRegionGrouping === "class"
-                        ? "bg-panel text-primary shadow-sm"
+                        ? "bg-panel text-ink shadow-sm"
                         : "text-textMuted hover:text-textMain"
                     }`}
                   >
@@ -761,7 +761,7 @@ export default function PreFilterTab({
                     onClick={() => setRegionGrouping("biopsy")}
                     className={`px-2.5 py-1 rounded text-[11px] font-semibold transition ${
                       effectiveRegionGrouping === "biopsy"
-                        ? "bg-panel text-primary shadow-sm"
+                        ? "bg-panel text-ink shadow-sm"
                         : "text-textMuted hover:text-textMain"
                     }`}
                   >
@@ -789,7 +789,7 @@ export default function PreFilterTab({
                   <th className="py-1.5 px-2 font-semibold text-right">
                     <span className="inline-flex items-center justify-end gap-0.5">
                       % Pass QC
-                      <QcInfoTooltip
+                      <InfoTooltip
                         title="Region QC Pass Rate"
                         what="Percentage of cells in this ROI that passed QC filtering."
                         lookFor="Most healthy regions retain 70–95% of cells."
@@ -805,7 +805,7 @@ export default function PreFilterTab({
                   <th className="py-1.5 px-2.5 font-semibold text-right">
                     <span className="inline-flex items-center justify-end gap-0.5">
                       Cells / mm²
-                      <QcInfoTooltip
+                      <InfoTooltip
                         title="Regional Cell Density"
                         what="Cell density within the annotated region (cells/mm²)."
                         lookFor="Compare across biopsies to spot sparse, torn, or densely packed compartments."

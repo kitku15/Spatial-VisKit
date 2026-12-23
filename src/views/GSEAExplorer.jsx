@@ -4,11 +4,20 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import ForceGraph2D from "react-force-graph-2d";
 import Plot from "../components/ui/PlotlyChart";
+import { Workflow } from "lucide-react";
 import * as d3 from "d3";
-import InfoModal from "../components/ui/InfoModal";
 import InfoTooltip from "../components/ui/InfoTooltip";
+import ComparisonSelector from "../components/ui/ComparisonSelector";
+import DockedToolbar from "../components/ui/DockedToolbar";
+import PanelCard from "../components/ui/PanelCard";
+import RangeSliderField from "../components/ui/RangeSliderField";
+import SearchInput from "../components/ui/SearchInput";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import ToolbarField from "../components/ui/ToolbarField";
+import ToolbarActionButton from "../components/ui/ToolbarActionButton";
+import TabLoadingScreen from "../components/ui/TabLoadingScreen";
+import TabEmptyState from "../components/ui/TabEmptyState";
 import { GSEA_TOOLTIPS } from "../constants/analysisTooltips";
-import { tabInfo } from "../constants/infoHelper";
 import { themeColors, API_BASE_URL } from "../config/config";
 import { buildMultiplexHref } from "../utils/deepLinks";
 import { useDataset } from "../providers/viewerContext";
@@ -95,7 +104,11 @@ export default function GSEAExplorer() {
   }, [plotData, rightTab]);
 
   const { dataUrl } = useDataset();
-  const { data: gseaMeta, isError: gseaMetaError } = useAuxJsonQuery(
+  const {
+    data: gseaMeta,
+    isLoading: loadingGseaMeta,
+    isError: gseaMetaError,
+  } = useAuxJsonQuery(
     dataUrl,
     "aux_data/gsea/gsea_metadata.json",
     { retry: false },
@@ -512,22 +525,38 @@ export default function GSEAExplorer() {
 
   const needsCompute = !plotData && !isComputing && Boolean(precomputedPath);
 
+  if (loadingGseaMeta && !gseaMeta) {
+    return (
+      <TabLoadingScreen
+        title="Loading Gene Set Enrichment (GSEA)"
+        subtitle="Fetching pathway databases, rankings, and enrichment results…"
+      />
+    );
+  }
+
+  if (meta === "EMPTY") {
+    return (
+      <TabEmptyState
+        icon={Workflow}
+        title="Pathway Enrichment (GSEA) Not Available"
+        description={
+          errorMsg ||
+          "Precomputed GSEA results and ranked gene tables were not found in this dataset."
+        }
+        moduleHint="Requires pipeline DEAnalysis=true + Module 10 WebVisPrep"
+      />
+    );
+  }
+
   return (
-    <div className="p-6 pb-16 flex flex-col gap-4 h-full bg-app overflow-y-auto">
-      {/* Top Toolbar */}
-      <div className="bg-panel p-4 border border-borderLight shadow-sm rounded-lg flex flex-wrap gap-3 items-end">
-        {meta === "EMPTY" ? (
-          <div className="w-full text-center text-danger font-bold p-4">
-            {errorMsg}
-          </div>
-        ) : meta ? (
+    <div className="flex flex-col h-full bg-app overflow-hidden">
+      {/* Docked Top Toolbar */}
+      <DockedToolbar>
+        {meta ? (
           <>
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
-                Cell Type
-              </span>
+            <ToolbarField label="Cell Type">
               <select
-                className="border border-borderMain px-2.5 rounded outline-none focus:border-primary w-36 bg-panel text-textMain h-9 text-sm"
+                className="border border-borderMain bg-panel text-textMain font-semibold px-2.5 rounded-md outline-none focus:border-borderDark w-36 h-8 text-xs"
                 value={selectedCellType}
                 onChange={(e) => {
                   const nextCt = e.target.value;
@@ -544,31 +573,20 @@ export default function GSEAExplorer() {
                   </option>
                 ))}
               </select>
-            </label>
+            </ToolbarField>
 
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
-                Comparison
-              </span>
-              <select
-                className="border border-borderMain px-2.5 rounded outline-none focus:border-primary w-40 bg-panel text-textMain h-9 text-sm"
+            <ToolbarField label="Comparison">
+              <ComparisonSelector
+                comparisons={meta.comparisons[selectedCellType] || []}
                 value={selectedComparison}
-                onChange={(e) => setSelectedComparison(e.target.value)}
-              >
-                {(meta.comparisons[selectedCellType] || []).map((c) => (
-                  <option key={c} value={c}>
-                    {c.replace("_vs_", " vs ")}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={setSelectedComparison}
+                ariaLabel="GSEA comparison"
+              />
+            </ToolbarField>
 
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
-                Database
-              </span>
+            <ToolbarField label="Database">
               <select
-                className="border border-borderMain px-2.5 rounded outline-none focus:border-primary w-48 bg-panel text-textMain h-9 text-sm"
+                className="border border-borderMain px-2.5 rounded-md outline-none focus:border-borderDark w-48 bg-panel text-textMain h-8 text-xs font-medium"
                 value={selectedDatabase}
                 onChange={(e) => setSelectedDatabase(e.target.value)}
               >
@@ -578,36 +596,23 @@ export default function GSEAExplorer() {
                   </option>
                 ))}
               </select>
-            </label>
+            </ToolbarField>
 
-            <div className="flex flex-col gap-1">
-              <span className="text-[11px] font-bold text-textMuted uppercase tracking-wide flex items-center h-4">
-                Direction
-              </span>
-              <div className="flex bg-panel border border-borderMain rounded overflow-hidden h-9">
-                {["UP", "BOTH", "DOWN"].map((dir) => (
-                  <button
-                    key={dir}
-                    type="button"
-                    onClick={() => setViewDirection(dir)}
-                    className={`px-2.5 text-xs font-bold transition-colors border-r last:border-r-0 border-borderMain ${
-                      viewDirection === dir
-                        ? dir === "UP"
-                          ? "bg-danger-light text-danger-dark"
-                          : dir === "DOWN"
-                            ? "bg-primary-light text-primary-dark"
-                            : "bg-textMuted text-textInverse"
-                        : "text-textMain hover:bg-borderLight"
-                    }`}
-                  >
-                    {dir}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <ToolbarField label="Direction">
+              <SegmentedControl
+                value={viewDirection}
+                onChange={setViewDirection}
+                ariaLabel="GSEA enrichment direction"
+                options={[
+                  { id: "UP", label: "UP" },
+                  { id: "BOTH", label: "BOTH" },
+                  { id: "DOWN", label: "DOWN" },
+                ]}
+              />
+            </ToolbarField>
 
             <div
-              className="hidden xl:block h-9 border-l border-borderMain mx-0.5"
+              className="hidden xl:block h-8 border-l border-borderMain mx-0.5"
               aria-hidden="true"
             />
 
@@ -620,7 +625,7 @@ export default function GSEAExplorer() {
                 type="number"
                 value={minSize}
                 onChange={(e) => setMinSize(e.target.value)}
-                className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs tabular-nums"
+                className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-8 text-xs tabular-nums"
               />
             </label>
             <label className="flex flex-col gap-1">
@@ -631,7 +636,7 @@ export default function GSEAExplorer() {
                 type="number"
                 value={maxSize}
                 onChange={(e) => setMaxSize(e.target.value)}
-                className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs tabular-nums"
+                className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-8 text-xs tabular-nums"
               />
             </label>
             <label className="flex flex-col gap-1">
@@ -643,7 +648,7 @@ export default function GSEAExplorer() {
                 step="0.01"
                 value={padjThreshold}
                 onChange={(e) => setPadjThreshold(e.target.value)}
-                className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs tabular-nums"
+                className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-8 text-xs tabular-nums"
               />
             </label>
             <label className="flex flex-col gap-1">
@@ -656,7 +661,7 @@ export default function GSEAExplorer() {
                 step="0.1"
                 value={nesThreshold}
                 onChange={(e) => setNesThreshold(e.target.value)}
-                className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-9 text-xs tabular-nums"
+                className="border border-borderMain px-2 rounded w-16 bg-panel text-textMain h-8 text-xs tabular-nums"
               />
             </label>
 
@@ -664,7 +669,7 @@ export default function GSEAExplorer() {
               type="button"
               onClick={runInteractiveGSEA}
               disabled={isComputing}
-              className="px-4 h-9 rounded text-xs font-bold shadow-sm transition-colors disabled:opacity-50 bg-primary text-textInverse hover:bg-primary-dark cursor-pointer"
+              className="px-3.5 h-8 rounded-md text-xs font-bold shadow-sm transition-colors disabled:opacity-50 bg-primary text-textInverse hover:bg-primary-dark cursor-pointer whitespace-nowrap"
             >
               {isComputing
                 ? "Computing..."
@@ -673,80 +678,62 @@ export default function GSEAExplorer() {
                   : "Run Interactive GSEA"}
             </button>
 
-            <div className="ml-auto flex items-center gap-2 h-9">
-              <button
-                type="button"
+            <div className="ml-auto flex items-center gap-2 h-8">
+              <ToolbarActionButton
                 onClick={downloadGseaCsv}
                 disabled={!sortedByAbsNes.length}
-                className="px-3 h-9 text-xs font-bold text-textMain bg-panel border border-borderMain rounded hover:border-primary hover:text-primary transition disabled:opacity-40"
               >
                 Export CSV
-              </button>
-
-              <InfoModal
-                title={tabInfo.gsea.title}
-                content={tabInfo.gsea.content}
-              />
+              </ToolbarActionButton>
             </div>
           </>
         ) : (
           <div className="text-sm text-textMuted">Loading GSEA metadata...</div>
         )}
-      </div>
+      </DockedToolbar>
 
+      {/* Scrollable Analytical Dashboard */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-16 flex flex-col gap-4">
       {/* Main Split Row */}
       <div className="flex-1 flex flex-col lg:flex-row gap-4 min-h-[460px]">
         {/* Left: NES Dotplot / Dual-Axis Bar */}
-        <div className="w-full lg:w-1/2 bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <h3 className="font-bold text-textMain text-sm flex items-center">
-              Pathway Enrichment Profile ({sortedByAbsNes.length})
-              <InfoTooltip {...GSEA_TOOLTIPS.nes} />
-            </h3>
+        <PanelCard
+          className="w-full lg:w-1/2"
+          title={`Pathway Enrichment Profile (${sortedByAbsNes.length})`}
+          tooltip={<InfoTooltip {...GSEA_TOOLTIPS.nes} />}
+          headerRight={
             <div className="flex items-center gap-2">
-              <input
-                type="text"
+              <SearchInput
                 value={pathwaySearch}
-                onChange={(e) => setPathwaySearch(e.target.value)}
-                placeholder="Filter pathway..."
-                className="border border-borderMain bg-app px-2 h-7 rounded text-xs w-32 outline-none focus:border-primary"
+                onChange={setPathwaySearch}
+                placeholder="Filter pathway…"
+                size="sm"
+                className="w-32"
               />
               <select
                 aria-label="Top pathways count"
                 value={topN}
                 onChange={(e) => setTopN(Number(e.target.value))}
-                className="border border-borderMain bg-app px-1.5 h-7 rounded text-xs outline-none"
+                className="border border-borderMain bg-panel px-1.5 h-7 rounded-md text-xs outline-none focus:border-borderDark tabular-nums"
               >
                 <option value={10}>Top 10</option>
                 <option value={15}>Top 15</option>
                 <option value={25}>Top 25</option>
               </select>
-              <div className="inline-flex rounded border border-borderMain overflow-hidden text-[11px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => setChartMode("dotplot")}
-                  className={`px-2 py-0.5 ${
-                    chartMode === "dotplot"
-                      ? "bg-primary text-textInverse"
-                      : "bg-app text-textMuted"
-                  }`}
-                >
-                  Dotplot
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChartMode("dual")}
-                  className={`px-2 py-0.5 ${
-                    chartMode === "dual"
-                      ? "bg-primary text-textInverse"
-                      : "bg-app text-textMuted"
-                  }`}
-                >
-                  Dual Bar
-                </button>
-              </div>
+              <SegmentedControl
+                size="sm"
+                value={chartMode}
+                onChange={setChartMode}
+                ariaLabel="GSEA chart mode"
+                options={[
+                  { id: "dotplot", label: "Dotplot" },
+                  { id: "dual", label: "Dual Bar" },
+                ]}
+              />
             </div>
-          </div>
+          }
+          bodyClassName="p-3 flex-1 flex flex-col min-h-0"
+        >
 
           {errorMsg && (
             <div className="bg-danger-light text-danger-dark p-3 rounded mb-3 text-xs font-bold border border-danger">
@@ -802,37 +789,30 @@ export default function GSEAExplorer() {
               {padjThreshold} &amp; |NES| ≥ {nesThreshold}.
             </div>
           )}
-        </div>
+        </PanelCard>
 
         {/* Right: Tabbed Network Map / Pathway Table */}
-        <div className="w-full lg:w-1/2 bg-panel border border-borderLight shadow-sm rounded-lg flex flex-col p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <div className="inline-flex rounded border border-borderMain overflow-hidden text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setRightTab("network")}
-                className={`px-3 py-1 transition ${
-                  rightTab === "network"
-                    ? "bg-primary text-textInverse"
-                    : "bg-app text-textMuted hover:bg-borderLight"
-                }`}
-              >
-                Enrichment Network
-              </button>
-              <button
-                type="button"
-                onClick={() => setRightTab("table")}
-                className={`px-3 py-1 transition ${
-                  rightTab === "table"
-                    ? "bg-primary text-textInverse"
-                    : "bg-app text-textMuted hover:bg-borderLight"
-                }`}
-              >
-                Pathway Table ({sortedByAbsNes.length})
-              </button>
-            </div>
-
-            {rightTab === "network" ? (
+        <PanelCard
+          className="w-full lg:w-1/2"
+          headerLeft={
+            <SegmentedControl
+              variant="neutral"
+              size="sm"
+              role="tablist"
+              value={rightTab}
+              onChange={setRightTab}
+              ariaLabel="GSEA right panel view"
+              options={[
+                { id: "network", label: "Enrichment Network" },
+                {
+                  id: "table",
+                  label: `Pathway Table (${sortedByAbsNes.length})`,
+                },
+              ]}
+            />
+          }
+          headerRight={
+            rightTab === "network" ? (
               <div className="flex items-center gap-2 text-xs">
                 <InfoTooltip {...GSEA_TOOLTIPS.network} />
                 <label className="flex items-center gap-1 text-textMuted cursor-pointer">
@@ -840,39 +820,35 @@ export default function GSEAExplorer() {
                     type="checkbox"
                     checked={showNetworkLabels}
                     onChange={(e) => setShowNetworkLabels(e.target.checked)}
-                    className="accent-primary"
                   />
                   Labels
                 </label>
-                <label className="flex items-center gap-1.5 text-textMuted font-semibold">
-                  <span>Node Size:</span>
-                  <input
-                    type="range"
-                    min="0.4"
-                    max="4.0"
-                    step="0.2"
-                    value={nodeSizeMultiplier}
-                    onChange={(e) =>
-                      setNodeSizeMultiplier(Number(e.target.value))
-                    }
-                    className="w-16 accent-primary cursor-pointer"
-                    title="Node Size"
-                  />
-                </label>
-                <button
-                  type="button"
+                <RangeSliderField
+                  label="Node Size"
+                  value={nodeSizeMultiplier}
+                  onChange={setNodeSizeMultiplier}
+                  min={0.4}
+                  max={4.0}
+                  step={0.2}
+                  format={(v) => `${v.toFixed(1)}×`}
+                  trackClassName="w-16"
+                  title="Node Size"
+                />
+                <ToolbarActionButton
+                  size="sm"
                   onClick={() => fgRef.current?.zoomToFit?.(300, 30)}
-                  className="px-2 py-0.5 rounded border border-borderMain bg-app text-[11px] font-bold hover:border-primary"
                 >
                   Reset Zoom
-                </button>
+                </ToolbarActionButton>
               </div>
             ) : (
               <span className="text-[11px] text-textMuted">
                 Click any row to inspect Leading-Edge genes
               </span>
-            )}
-          </div>
+            )
+          }
+          bodyClassName="p-3 flex-1 flex flex-col min-h-0"
+        >
 
           <div className="flex-1 min-h-0 relative" ref={graphContainerRef}>
             {isComputing ? (
@@ -899,15 +875,15 @@ export default function GSEAExplorer() {
                         <tr
                           key={row.Term}
                           onClick={() => setSelectedPathwayRow(row)}
-                          className={`border-b border-borderLight cursor-pointer hover:bg-primary-light/40 ${
-                            isSel ? "bg-primary-light/70 font-semibold" : ""
+                          className={`border-b border-borderLight cursor-pointer hover:bg-app ${
+                            isSel ? "bg-app font-semibold" : ""
                           }`}
                         >
                           <td className="px-2.5 py-1.5 text-textMain">
                             {formatPathwayName(row.Term)}
                           </td>
                           <td
-                            className={`px-2 py-1.5 text-right font-mono ${
+                            className={`px-2 py-1.5 text-right font-mono tabular-nums ${
                               row.NES >= 0
                                 ? "text-danger-dark"
                                 : "text-primary-dark"
@@ -915,16 +891,16 @@ export default function GSEAExplorer() {
                           >
                             {Number(row.NES).toFixed(2)}
                           </td>
-                          <td className="px-2 py-1.5 text-right font-mono text-textMuted">
+                          <td className="px-2 py-1.5 text-right font-mono text-textMuted tabular-nums">
                             {Math.max(
                               row["FDR q-val"] ?? 1,
                               1e-15,
                             ).toExponential(1)}
                           </td>
-                          <td className="px-2 py-1.5 text-right font-mono text-textMuted">
+                          <td className="px-2 py-1.5 text-right font-mono text-textMuted tabular-nums">
                             {row["Tag %"] || "—"}
                           </td>
-                          <td className="px-2 py-1.5 text-right font-bold text-primary">
+                          <td className="px-2 py-1.5 text-right font-bold text-textMain tabular-nums">
                             {leads.length}
                           </td>
                         </tr>
@@ -1001,20 +977,20 @@ export default function GSEAExplorer() {
               </div>
             )}
           </div>
-        </div>
+        </PanelCard>
       </div>
 
       {/* Leading-Edge Gene Inspector Drawer */}
       {selectedPathwayRow && (
         <div
           ref={leadingEdgeRef}
-          className="bg-panel border border-primary/40 shadow-md rounded-lg p-4"
+          className="bg-panel border border-borderMain shadow-xs rounded-lg p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-2 flex-wrap">
               <h4 className="font-bold text-sm text-textMain flex items-center">
                 Leading-Edge Genes:{" "}
-                <span className="text-primary ml-1">
+                <span className="ml-1">
                   {formatPathwayName(selectedPathwayRow.Term)}
                 </span>
                 <InfoTooltip {...GSEA_TOOLTIPS.leadingEdge} />
@@ -1073,7 +1049,7 @@ export default function GSEAExplorer() {
                 <Link
                   key={gene}
                   href={buildMultiplexHref([gene])}
-                  className="px-2 py-0.5 rounded bg-primary-light text-primary-dark border border-primary/30 hover:bg-primary hover:text-textInverse text-xs font-mono font-semibold transition"
+                  className="px-2 py-0.5 rounded bg-app text-textMain border border-borderMain hover:border-borderDark hover:bg-borderLight text-xs font-mono font-semibold transition-colors"
                   title={`Inspect ${gene} in Multiplex Overlay`}
                 >
                   {gene}
@@ -1087,6 +1063,7 @@ export default function GSEAExplorer() {
           )}
         </div>
       )}
+      </div>
     </div>
   );
 }

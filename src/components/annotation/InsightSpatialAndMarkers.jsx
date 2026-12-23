@@ -4,6 +4,7 @@ import { useState, useMemo } from "react";
 import Plot from "../ui/PlotlyChart";
 import { themeColors } from "../../config/config";
 import InfoTooltip from "../ui/InfoTooltip";
+import ProjectionToggle from "../ui/ProjectionToggle";
 import { ANNOTATION_TOOLTIPS } from "../../constants/annotationTooltips";
 import {
   useCompositionSpatialQuery,
@@ -112,28 +113,15 @@ export default function InsightSpatialAndMarkers({
   const hasUmap =
     Array.isArray(spatialData?.umap_x) && spatialData.umap_x.length > 0;
   const effectiveCoordMode =
-    coordMode === "umap" && hasUmap ? "umap" : "spatial";
+    hasUmap && (coordMode === "umap" || coordMode === "both")
+      ? coordMode
+      : "spatial";
 
   // Build WebGL scattergl traces for the selected Node OR Bridge (split flow!)
   const miniPlot = useMemo(() => {
     if (!spatialData?.x?.length || !mergedObs || !activeInsight) return null;
 
-    const xs =
-      effectiveCoordMode === "umap" ? spatialData.umap_x : spatialData.x;
-    const ys =
-      effectiveCoordMode === "umap" ? spatialData.umap_y : spatialData.y;
     const indices = spatialData.indices;
-
-    const bgX = [];
-    const bgY = [];
-    const fgX = [];
-    const fgY = [];
-
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-
     const isNode = activeInsight.kind === "node";
     const colA = isNode ? activeInsight.colName : activeInsight.colA;
     const colB = isNode ? null : activeInsight.colB;
@@ -142,64 +130,95 @@ export default function InsightSpatialAndMarkers({
 
     if (!arrA) return null;
 
-    for (let i = 0; i < xs.length; i++) {
-      const xi = xs[i];
-      const yi = ys[i];
-      if (xi < minX) minX = xi;
-      if (xi > maxX) maxX = xi;
-      if (yi < minY) minY = yi;
-      if (yi > maxY) maxY = yi;
-
-      const origIdx = indices[i];
-      const match = isNode
-        ? arrA[origIdx] === activeInsight.label
-        : arrA[origIdx] === activeInsight.sourceLabel &&
-          arrB?.[origIdx] === activeInsight.targetLabel;
-
-      if (match) {
-        fgX.push(xi);
-        fgY.push(yi);
-      } else {
-        bgX.push(xi);
-        bgY.push(yi);
-      }
-    }
-
-    const padX = Math.max(0.5, (maxX - minX) * 0.05);
-    const padY = Math.max(0.5, (maxY - minY) * 0.05);
     const highlightColor = isNode
       ? activeInsight.color || "#2563eb"
       : "#dc2626";
+    const fgName = isNode
+      ? activeInsight.label
+      : `${activeInsight.sourceLabel} → ${activeInsight.targetLabel}`;
+
+    const buildCoordSet = (xs, ys) => {
+      const bgX = [];
+      const bgY = [];
+      const fgX = [];
+      const fgY = [];
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+
+      for (let i = 0; i < xs.length; i++) {
+        const xi = xs[i];
+        const yi = ys[i];
+        if (xi < minX) minX = xi;
+        if (xi > maxX) maxX = xi;
+        if (yi < minY) minY = yi;
+        if (yi > maxY) maxY = yi;
+
+        const origIdx = indices[i];
+        const match = isNode
+          ? arrA[origIdx] === activeInsight.label
+          : arrA[origIdx] === activeInsight.sourceLabel &&
+            arrB?.[origIdx] === activeInsight.targetLabel;
+
+        if (match) {
+          fgX.push(xi);
+          fgY.push(yi);
+        } else {
+          bgX.push(xi);
+          bgY.push(yi);
+        }
+      }
+
+      const padX = Math.max(0.5, (maxX - minX) * 0.05);
+      const padY = Math.max(0.5, (maxY - minY) * 0.05);
+
+      return {
+        traces: [
+          {
+            type: "scattergl",
+            mode: "markers",
+            name: "Other",
+            x: bgX,
+            y: bgY,
+            hoverinfo: "skip",
+            marker: { size: 2, color: "#cbd5e1", opacity: 0.4 },
+          },
+          {
+            type: "scattergl",
+            mode: "markers",
+            name: fgName,
+            x: fgX,
+            y: fgY,
+            hoverinfo: "skip",
+            marker: { size: 3.8, color: highlightColor, opacity: 0.95 },
+          },
+        ],
+        xRange: [minX - padX, maxX + padX],
+        yRange: [minY - padY, maxY + padY],
+        nHighlighted: fgX.length,
+        nTotal: xs.length,
+      };
+    };
+
+    const spatial =
+      effectiveCoordMode === "spatial" || effectiveCoordMode === "both"
+        ? buildCoordSet(spatialData.x, spatialData.y)
+        : null;
+    const umap =
+      hasUmap && (effectiveCoordMode === "umap" || effectiveCoordMode === "both")
+        ? buildCoordSet(spatialData.umap_x, spatialData.umap_y)
+        : null;
+    const primary = spatial || umap;
+    if (!primary) return null;
 
     return {
-      traces: [
-        {
-          type: "scattergl",
-          mode: "markers",
-          name: "Other",
-          x: bgX,
-          y: bgY,
-          hoverinfo: "skip",
-          marker: { size: 2, color: "#cbd5e1", opacity: 0.4 },
-        },
-        {
-          type: "scattergl",
-          mode: "markers",
-          name: isNode
-            ? activeInsight.label
-            : `${activeInsight.sourceLabel} → ${activeInsight.targetLabel}`,
-          x: fgX,
-          y: fgY,
-          hoverinfo: "skip",
-          marker: { size: 3.8, color: highlightColor, opacity: 0.95 },
-        },
-      ],
-      xRange: [minX - padX, maxX + padX],
-      yRange: [minY - padY, maxY + padY],
-      nHighlighted: fgX.length,
-      nTotal: xs.length,
+      spatial,
+      umap,
+      nHighlighted: primary.nHighlighted,
+      nTotal: primary.nTotal,
     };
-  }, [spatialData, mergedObs, activeInsight, effectiveCoordMode]);
+  }, [spatialData, mergedObs, activeInsight, effectiveCoordMode, hasUmap]);
 
   if (!activeInsight) return null;
 
@@ -211,36 +230,26 @@ export default function InsightSpatialAndMarkers({
       <div className="flex flex-col gap-1.5">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <span className="text-[11px] font-bold uppercase tracking-wider text-textMuted flex items-center">
-            {effectiveCoordMode === "umap" ? "UMAP Preview" : "Spatial Preview"}
+            {effectiveCoordMode === "both"
+              ? "Tissue & UMAP Preview"
+              : effectiveCoordMode === "umap"
+                ? "UMAP Preview"
+                : "Tissue Preview"}
             <InfoTooltip {...ANNOTATION_TOOLTIPS.spatial_umap_preview} />
           </span>
 
           <div className="flex items-center gap-1.5">
             {hasUmap && (
-              <div className="inline-flex rounded border border-borderMain overflow-hidden text-[10px]">
-                <button
-                  type="button"
-                  onClick={() => setCoordMode("spatial")}
-                  className={`px-2 py-0.5 font-semibold ${
-                    effectiveCoordMode === "spatial"
-                      ? "bg-primary text-textInverse"
-                      : "bg-panel text-textMain hover:bg-app"
-                  }`}
-                >
-                  Spatial
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCoordMode("umap")}
-                  className={`px-2 py-0.5 font-semibold ${
-                    effectiveCoordMode === "umap"
-                      ? "bg-primary text-textInverse"
-                      : "bg-panel text-textMain hover:bg-app"
-                  }`}
-                >
-                  UMAP
-                </button>
-              </div>
+              <ProjectionToggle
+                value={effectiveCoordMode}
+                onChange={setCoordMode}
+                showBoth
+                tissueValue="spatial"
+                umapValue="umap"
+                bothValue="both"
+                size="sm"
+                ariaLabel="Preview coordinate mode"
+              />
             )}
 
             {slides.length > 1 &&
@@ -266,34 +275,108 @@ export default function InsightSpatialAndMarkers({
             <div className="h-full flex items-center justify-center text-[11px] text-textMuted">
               Loading coordinates...
             </div>
+          ) : effectiveCoordMode === "both" &&
+            miniPlot.spatial &&
+            miniPlot.umap ? (
+            <div className="grid grid-cols-2 divide-x divide-borderLight h-full w-full">
+              <div className="relative h-full w-full min-w-0">
+                <span className="pointer-events-none absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-panel/90 border border-borderLight text-[9px] font-bold text-textMain">
+                  Tissue
+                </span>
+                <Plot
+                  data={miniPlot.spatial.traces}
+                  layout={{
+                    autosize: true,
+                    showlegend: false,
+                    margin: { l: 4, r: 4, t: 4, b: 4 },
+                    xaxis: {
+                      range: miniPlot.spatial.xRange,
+                      scaleanchor: "y",
+                      scaleratio: 1,
+                      constrain: "domain",
+                      visible: false,
+                    },
+                    yaxis: {
+                      range: miniPlot.spatial.yRange,
+                      constrain: "domain",
+                      visible: false,
+                    },
+                    paper_bgcolor: "#f8fafc",
+                    plot_bgcolor: "#f8fafc",
+                    font: { color: themeColors.label, size: 10 },
+                  }}
+                  config={{ displayModeBar: false, responsive: true }}
+                  useResizeHandler={true}
+                  style={{ width: "100%", height: "100%" }}
+                />
+              </div>
+              <div className="relative h-full w-full min-w-0">
+                <span className="pointer-events-none absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-panel/90 border border-borderLight text-[9px] font-bold text-textMain">
+                  UMAP
+                </span>
+                <Plot
+                  data={miniPlot.umap.traces}
+                  layout={{
+                    autosize: true,
+                    showlegend: false,
+                    margin: { l: 4, r: 4, t: 4, b: 4 },
+                    xaxis: {
+                      range: miniPlot.umap.xRange,
+                      constrain: "domain",
+                      visible: false,
+                    },
+                    yaxis: {
+                      range: miniPlot.umap.yRange,
+                      constrain: "domain",
+                      visible: false,
+                    },
+                    paper_bgcolor: "#f8fafc",
+                    plot_bgcolor: "#f8fafc",
+                    font: { color: themeColors.label, size: 10 },
+                  }}
+                  config={{ displayModeBar: false, responsive: true }}
+                  useResizeHandler={true}
+                  style={{ width: "100%", height: "100%" }}
+                />
+              </div>
+            </div>
           ) : (
-            <Plot
-              data={miniPlot.traces}
-              layout={{
-                autosize: true,
-                showlegend: false,
-                margin: { l: 8, r: 8, t: 8, b: 8 },
-                xaxis: {
-                  range: miniPlot.xRange,
-                  scaleanchor:
-                    effectiveCoordMode === "spatial" ? "y" : undefined,
-                  scaleratio: 1,
-                  constrain: "domain",
-                  visible: false,
-                },
-                yaxis: {
-                  range: miniPlot.yRange,
-                  constrain: "domain",
-                  visible: false,
-                },
-                paper_bgcolor: "#f8fafc",
-                plot_bgcolor: "#f8fafc",
-                font: { color: themeColors.label, size: 10 },
-              }}
-              config={{ displayModeBar: false, responsive: true }}
-              useResizeHandler={true}
-              style={{ width: "100%", height: "100%" }}
-            />
+            (() => {
+              const activeSet =
+                effectiveCoordMode === "umap"
+                  ? miniPlot.umap
+                  : miniPlot.spatial;
+              if (!activeSet) return null;
+              return (
+                <Plot
+                  data={activeSet.traces}
+                  layout={{
+                    autosize: true,
+                    showlegend: false,
+                    margin: { l: 8, r: 8, t: 8, b: 8 },
+                    xaxis: {
+                      range: activeSet.xRange,
+                      scaleanchor:
+                        effectiveCoordMode === "spatial" ? "y" : undefined,
+                      scaleratio: 1,
+                      constrain: "domain",
+                      visible: false,
+                    },
+                    yaxis: {
+                      range: activeSet.yRange,
+                      constrain: "domain",
+                      visible: false,
+                    },
+                    paper_bgcolor: "#f8fafc",
+                    plot_bgcolor: "#f8fafc",
+                    font: { color: themeColors.label, size: 10 },
+                  }}
+                  config={{ displayModeBar: false, responsive: true }}
+                  useResizeHandler={true}
+                  style={{ width: "100%", height: "100%" }}
+                />
+              );
+            })()
           )}
         </div>
         {miniPlot && (

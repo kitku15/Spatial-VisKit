@@ -10,7 +10,13 @@ import { toCohortSpec, useCohorts } from "../providers/cohortContext";
 import { resolveCategoryColor } from "../utils/colorUtils";
 import CohortSelectorCard from "../components/compare/CohortSelectorCard";
 import ExploratoryDEPanel from "../components/compare/ExploratoryDEPanel";
+import DockedToolbar from "../components/ui/DockedToolbar";
 import InfoTooltip from "../components/ui/InfoTooltip";
+import KpiCard, { KpiStrip } from "../components/ui/KpiCard";
+import SearchInput from "../components/ui/SearchInput";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import ToolbarActionButton from "../components/ui/ToolbarActionButton";
+import TabLoadingScreen from "../components/ui/TabLoadingScreen";
 
 const COLOR_A = "#2563eb";
 const COLOR_B = "#dc2626";
@@ -554,30 +560,169 @@ export default function CohortCompare({ customColors = {} }) {
     return null;
   }, [meta?.datasetConfig?.sample_col, categoricalCols, annotationCol]);
 
-  return (
-    <div className="h-full overflow-y-auto p-5 flex flex-col gap-5 bg-app">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-1.5">
-            <h1 className="text-xl font-extrabold text-textMain">
-              Cohort &amp; ROI Compare
-            </h1>
-            <InfoTooltip
-              title="Cohort & ROI Compare"
-              what="Compare any two cell groups side-by-side — whether defined by drawn lasso ROIs, Slides, Samples, Conditions, GeoJSON regions, or any categorical metadata column."
-              lookFor="Statistical tests automatically adapt to biological replicate count (sample-level when >= 3 samples/cohort, exploratory cell-level otherwise). Open Statistical Settings to inspect or override any parameter."
-            />
-          </div>
-          <p className="text-xs text-textMuted mt-0.5">
-            Replicate-aware statistical comparison across cell-type composition,
-            QC, morphometrics, gene signatures, spatial LR, and TF activity.
-          </p>
-        </div>
-      </div>
+  if (schemaLoading && Object.keys(categoricalCols || {}).length === 0) {
+    return (
+      <TabLoadingScreen
+        title="Loading Cohort & ROI Compare"
+        subtitle="Loading dataset fields, saved cohorts, and comparison schema…"
+      />
+    );
+  }
 
-      {/* Cohort A vs Cohort B Builder Bar */}
-      <div className="flex flex-col gap-3">
+  return (
+    <div className="flex flex-col h-full bg-app overflow-hidden">
+      {/* Docked Scope, Statistical Settings & Underline Sub-Navigation */}
+      <DockedToolbar
+        subRow={
+          showStatsSettings ? (
+            <div className="w-full grid grid-cols-1 md:grid-cols-3 gap-4 py-1">
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] font-semibold uppercase tracking-wide text-textMuted flex items-center">
+                  Statistical Test Level
+                  <InfoTooltip
+                    title="Sample-Level vs. Cell-Level Testing"
+                    what="In single-cell/spatial studies (Squair et al. 2021; propeller, Phipson et al. 2022; limma-trend, Law et al. 2014), treating cells as independent replicates across multi-sample cohorts causes severe pseudoreplication."
+                    lookFor="Auto (recommended) uses sample-level testing (propeller for composition, limma-trend Empirical Bayes for DE, per-sample means for QC/TF) whenever both cohorts have >= 3 distinct samples, and exploratory cell-level testing for single-slide lassos."
+                  />
+                </label>
+                <select
+                  value={testLevel}
+                  onChange={(e) => setTestLevel(e.target.value)}
+                  className="border border-borderMain rounded-md px-2 h-8 text-xs bg-panel text-textMain outline-none focus:border-borderDark"
+                >
+                  <option value="auto">
+                    Auto (Sample-level if ≥3 samples/cohort)
+                  </option>
+                  <option value="sample">
+                    Sample-level Replicates (≥3 samples required)
+                  </option>
+                  <option value="cell">
+                    Cell-level (Exploratory / Single-slide)
+                  </option>
+                </select>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] font-semibold uppercase tracking-wide text-textMuted flex items-center">
+                  Continuous Metric Test (QC / Sig / LR)
+                  <InfoTooltip
+                    title="Continuous Metric Test"
+                    what="Mann-Whitney U (Wilcoxon rank-sum) with rank-biserial correlation (r) is non-parametric and robust for right-skewed counts, areas, and zero-inflated LR scores. Welch's t-test with Cohen's d compares means directly."
+                    lookFor="Effect sizes (|r| >= 0.3 or |d| >= 0.5 = medium/large) matter more than tiny p-values when cell counts are large."
+                  />
+                </label>
+                <select
+                  value={continuousTest}
+                  onChange={(e) => setContinuousTest(e.target.value)}
+                  className="border border-borderMain rounded-md px-2 h-8 text-xs bg-panel text-textMain outline-none focus:border-borderDark"
+                >
+                  <option value="mannwhitney">
+                    Mann-Whitney U + Rank-biserial r (Recommended)
+                  </option>
+                  <option value="welch">
+                    Welch&apos;s t-test + Cohen&apos;s d
+                  </option>
+                </select>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] font-semibold uppercase tracking-wide text-textMuted flex items-center">
+                  Overlapping Cells Handling
+                  <InfoTooltip
+                    title="Overlapping Cells"
+                    what="Two-sample tests require independent groups. If Cohort A and Cohort B share cells (e.g., overlapping lassos or filters), excluding overlap restores statistical independence."
+                    lookFor="Keep 'Exclude overlap' enabled for valid hypothesis tests."
+                  />
+                </label>
+                <select
+                  value={overlapMode}
+                  onChange={(e) => setOverlapMode(e.target.value)}
+                  className="border border-borderMain rounded-md px-2 h-8 text-xs bg-panel text-textMain outline-none focus:border-borderDark"
+                >
+                  <option value="exclude">
+                    Exclude overlapping cells (Recommended)
+                  </option>
+                  <option value="include">
+                    Keep overlapping cells in both groups
+                  </option>
+                </select>
+              </div>
+            </div>
+          ) : null
+        }
+        subtabs={
+          overview ? (
+            <SegmentedControl
+              value={activeSubtab}
+              onChange={setActiveSubtab}
+              variant="underline"
+              role="tablist"
+              ariaLabel="Cohort comparison sections"
+              options={subtabs}
+            />
+          ) : null
+        }
+      >
+        <label className="text-xs font-semibold text-textMain flex items-center gap-2">
+          <span className="text-textMuted">Annotation:</span>
+          <select
+            value={annotationCol}
+            onChange={(e) => {
+              setAnnotationCol(e.target.value);
+              setRestrictCluster("");
+            }}
+            className="border border-borderMain rounded-md px-2.5 h-8 text-xs bg-panel text-textMain outline-none focus:border-borderDark"
+          >
+            {Object.keys(categoricalCols).map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="text-xs font-semibold text-textMain flex items-center gap-2 border-l border-borderMain pl-4">
+          <span className="text-textMuted">Restrict to Cell Type:</span>
+          <select
+            value={restrictCluster}
+            onChange={(e) => setRestrictCluster(e.target.value)}
+            className="border border-borderMain rounded-md px-2.5 h-8 text-xs bg-panel text-textMain outline-none focus:border-borderDark"
+          >
+            <option value="">All Cell Types</option>
+            {annotationValues.map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <ToolbarActionButton
+          active={showStatsSettings}
+          onClick={() => setShowStatsSettings((v) => !v)}
+        >
+          Statistical Settings ({testLevel === "auto" ? "Auto" : testLevel},{" "}
+          {continuousTest === "mannwhitney" ? "MWU" : "Welch"})
+        </ToolbarActionButton>
+
+        <div className="ml-auto flex items-center gap-2">
+          {schemaLoading && (
+            <span className="text-xs text-textMuted">Loading fields...</span>
+          )}
+          <ToolbarActionButton
+            variant="primary"
+            onClick={() => runComparison()}
+            disabled={!canCompare}
+            loading={overviewLoading}
+          >
+            {overviewLoading ? "Comparing..." : "Compare Cohorts"}
+          </ToolbarActionButton>
+        </div>
+      </DockedToolbar>
+
+      {/* Scrollable Analytical Dashboard */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-16 flex flex-col gap-4">
+        {/* Cohort A vs Cohort B Builder Bar */}
         <div className="flex flex-wrap lg:flex-nowrap items-stretch gap-3">
           <CohortSelectorCard
             side="A"
@@ -599,7 +744,7 @@ export default function CohortCompare({ customColors = {} }) {
               onClick={handleSwap}
               disabled={stateB.mode === "rest"}
               title="Swap Cohort A and Cohort B"
-              className="px-2 py-1 text-xs font-bold rounded border border-borderMain bg-panel text-textMain hover:border-primary hover:text-primary disabled:opacity-40 cursor-pointer"
+              className="px-2 py-1 text-xs font-bold rounded-md border border-borderMain bg-panel text-textMain hover:border-borderDark hover:bg-app disabled:opacity-40 cursor-pointer"
             >
               ⇄
             </button>
@@ -616,155 +761,6 @@ export default function CohortCompare({ customColors = {} }) {
             onQuickSave={() => handleQuickSave(stateB, COLOR_B)}
           />
         </div>
-
-        {/* Shared Controls + Statistical Settings Toggle Strip */}
-        <div className="bg-panel border border-borderLight rounded-lg shadow-sm overflow-hidden">
-          <div className="px-4 py-2.5 flex flex-wrap items-center gap-4">
-            <label className="text-xs font-semibold text-textMain flex items-center gap-2">
-              Annotation Column:
-              <select
-                value={annotationCol}
-                onChange={(e) => {
-                  setAnnotationCol(e.target.value);
-                  setRestrictCluster("");
-                }}
-                className="border border-borderMain rounded px-2 h-8 text-xs bg-panel text-textMain outline-none focus:border-primary"
-              >
-                {Object.keys(categoricalCols).map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="text-xs font-semibold text-textMain flex items-center gap-2">
-              Restrict Both to Cell Type:
-              <select
-                value={restrictCluster}
-                onChange={(e) => setRestrictCluster(e.target.value)}
-                className="border border-borderMain rounded px-2 h-8 text-xs bg-panel text-textMain outline-none focus:border-primary"
-              >
-                <option value="">All Cell Types</option>
-                {annotationValues.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <button
-              type="button"
-              onClick={() => setShowStatsSettings((v) => !v)}
-              className={`px-3 h-8 text-xs font-semibold rounded border transition-colors cursor-pointer flex items-center gap-1.5 ${
-                showStatsSettings
-                  ? "bg-primary-light text-primary-dark border-primary"
-                  : "bg-app text-textMain border-borderMain hover:border-primary"
-              }`}
-            >
-              <span>Statistical Settings</span>
-              <span className="text-[10px] text-textMuted">
-                ({testLevel === "auto" ? "Auto" : testLevel},{" "}
-                {continuousTest === "mannwhitney" ? "MWU" : "Welch"})
-              </span>
-            </button>
-
-            <div className="ml-auto flex items-center gap-2">
-              {schemaLoading && (
-                <span className="text-xs text-textMuted">
-                  Loading fields...
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => runComparison()}
-                disabled={!canCompare || overviewLoading}
-                className="px-4 h-8 text-xs font-bold rounded bg-primary text-textInverse hover:bg-primary-dark disabled:opacity-40 disabled:cursor-not-allowed shadow-sm cursor-pointer"
-              >
-                {overviewLoading ? "Comparing..." : "Compare Cohorts"}
-              </button>
-            </div>
-          </div>
-
-          {/* Collapsible Statistical Settings Panel */}
-          {showStatsSettings && (
-            <div className="border-t border-borderLight bg-app/60 px-4 py-3 grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-bold uppercase tracking-wide text-textMain flex items-center">
-                  Statistical Test Level
-                  <InfoTooltip
-                    title="Sample-Level vs. Cell-Level Testing"
-                    what="In single-cell/spatial studies (Squair et al. 2021; propeller, Phipson et al. 2022; limma-trend, Law et al. 2014), treating cells as independent replicates across multi-sample cohorts causes severe pseudoreplication."
-                    lookFor="Auto (recommended) uses sample-level testing (propeller for composition, limma-trend Empirical Bayes for DE, per-sample means for QC/TF) whenever both cohorts have >= 3 distinct samples, and exploratory cell-level testing for single-slide lassos."
-                  />
-                </label>
-                <select
-                  value={testLevel}
-                  onChange={(e) => setTestLevel(e.target.value)}
-                  className="border border-borderMain rounded px-2 h-8 text-xs bg-panel text-textMain"
-                >
-                  <option value="auto">
-                    Auto (Sample-level if ≥3 samples/cohort)
-                  </option>
-                  <option value="sample">
-                    Sample-level Replicates (≥3 samples required)
-                  </option>
-                  <option value="cell">
-                    Cell-level (Exploratory / Single-slide)
-                  </option>
-                </select>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-bold uppercase tracking-wide text-textMain flex items-center">
-                  Continuous Metric Test (QC / Sig / LR)
-                  <InfoTooltip
-                    title="Continuous Metric Test"
-                    what="Mann-Whitney U (Wilcoxon rank-sum) with rank-biserial correlation (r) is non-parametric and robust for right-skewed counts, areas, and zero-inflated LR scores. Welch's t-test with Cohen's d compares means directly."
-                    lookFor="Effect sizes (|r| >= 0.3 or |d| >= 0.5 = medium/large) matter more than tiny p-values when cell counts are large."
-                  />
-                </label>
-                <select
-                  value={continuousTest}
-                  onChange={(e) => setContinuousTest(e.target.value)}
-                  className="border border-borderMain rounded px-2 h-8 text-xs bg-panel text-textMain"
-                >
-                  <option value="mannwhitney">
-                    Mann-Whitney U + Rank-biserial r (Recommended)
-                  </option>
-                  <option value="welch">
-                    Welch&apos;s t-test + Cohen&apos;s d
-                  </option>
-                </select>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-bold uppercase tracking-wide text-textMain flex items-center">
-                  Overlapping Cells Handling
-                  <InfoTooltip
-                    title="Overlapping Cells"
-                    what="Two-sample tests require independent groups. If Cohort A and Cohort B share cells (e.g., overlapping lassos or filters), excluding overlap restores statistical independence."
-                    lookFor="Keep 'Exclude overlap' enabled for valid hypothesis tests."
-                  />
-                </label>
-                <select
-                  value={overlapMode}
-                  onChange={(e) => setOverlapMode(e.target.value)}
-                  className="border border-borderMain rounded px-2 h-8 text-xs bg-panel text-textMain"
-                >
-                  <option value="exclude">
-                    Exclude overlapping cells (Recommended)
-                  </option>
-                  <option value="include">
-                    Keep overlapping cells in both groups
-                  </option>
-                </select>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
 
       {/* Error banner */}
       {overviewError && (
@@ -814,54 +810,46 @@ export default function CohortCompare({ customColors = {} }) {
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <div className="bg-panel border border-borderLight rounded-lg p-3.5 shadow-sm border-l-4 border-l-[#2563eb]">
-              <div className="text-[11px] font-bold uppercase text-textMuted truncate">
-                A: {nameA}
-              </div>
-              <div className="text-2xl font-extrabold text-textMain mt-0.5">
-                {overview.summary.cohort_a.n_cells.toLocaleString()}
-                <span className="text-xs font-normal text-textMuted ml-1.5">
-                  ({overview.summary.cohort_a.pct_total}%)
-                </span>
-              </div>
-              <div className="text-[11px] text-textMuted mt-1">
-                {overview.summary.cohort_a.n_samples} sample
-                {overview.summary.cohort_a.n_samples !== 1 ? "s" : ""}
-                {overview.summary.cohort_a.area != null
+          <KpiStrip columns={4}>
+            <KpiCard
+              accentColor={COLOR_A}
+              label={`A: ${nameA}`}
+              value={overview.summary.cohort_a.n_cells.toLocaleString()}
+              unit={`(${overview.summary.cohort_a.pct_total}%)`}
+              subtext={`${overview.summary.cohort_a.n_samples} sample${
+                overview.summary.cohort_a.n_samples !== 1 ? "s" : ""
+              }${
+                overview.summary.cohort_a.area != null
                   ? ` • ${fmtNum(overview.summary.cohort_a.area, 2)} ${overview.summary.cohort_a.area_unit}`
-                  : ""}
-                {overview.summary.cohort_a.density != null
+                  : ""
+              }${
+                overview.summary.cohort_a.density != null
                   ? ` (${fmtNum(overview.summary.cohort_a.density, 0)}/${overview.summary.cohort_a.area_unit})`
-                  : ""}
-              </div>
-            </div>
+                  : ""
+              }`}
+            />
 
-            <div className="bg-panel border border-borderLight rounded-lg p-3.5 shadow-sm border-l-4 border-l-[#dc2626]">
-              <div className="text-[11px] font-bold uppercase text-textMuted truncate">
-                B: {nameB}
-              </div>
-              <div className="text-2xl font-extrabold text-textMain mt-0.5">
-                {overview.summary.cohort_b.n_cells.toLocaleString()}
-                <span className="text-xs font-normal text-textMuted ml-1.5">
-                  ({overview.summary.cohort_b.pct_total}%)
-                </span>
-              </div>
-              <div className="text-[11px] text-textMuted mt-1">
-                {overview.summary.cohort_b.n_samples} sample
-                {overview.summary.cohort_b.n_samples !== 1 ? "s" : ""}
-                {overview.summary.cohort_b.area != null
+            <KpiCard
+              accentColor={COLOR_B}
+              label={`B: ${nameB}`}
+              value={overview.summary.cohort_b.n_cells.toLocaleString()}
+              unit={`(${overview.summary.cohort_b.pct_total}%)`}
+              subtext={`${overview.summary.cohort_b.n_samples} sample${
+                overview.summary.cohort_b.n_samples !== 1 ? "s" : ""
+              }${
+                overview.summary.cohort_b.area != null
                   ? ` • ${fmtNum(overview.summary.cohort_b.area, 2)} ${overview.summary.cohort_b.area_unit}`
-                  : ""}
-                {overview.summary.cohort_b.density != null
+                  : ""
+              }${
+                overview.summary.cohort_b.density != null
                   ? ` (${fmtNum(overview.summary.cohort_b.density, 0)}/${overview.summary.cohort_b.area_unit})`
-                  : ""}
-              </div>
-            </div>
+                  : ""
+              }`}
+            />
 
-            <div className="bg-panel border border-borderLight rounded-lg p-3.5 shadow-sm">
-              <div className="text-[11px] font-bold uppercase text-textMuted flex items-center">
-                Active Statistical Mode
+            <KpiCard
+              label="Active Statistical Mode"
+              tooltip={
                 <InfoTooltip
                   title="Active Statistical Mode"
                   what={overview.methods?.composition_test}
@@ -871,58 +859,35 @@ export default function CohortCompare({ customColors = {} }) {
                       : "Exploratory cell-level mode: rely primarily on effect sizes (Δ%, Log2FC, r, Cohen's d) rather than raw p-values."
                   }
                 />
-              </div>
-              <div className="text-sm font-extrabold text-textMain mt-1">
-                {isSampleLevel
-                  ? "Sample-Level Replicates"
-                  : "Cell-Level (Exploratory)"}
-              </div>
-              <div className="text-[11px] text-textMuted mt-1">
-                {isSampleLevel
+              }
+              value={
+                <span className="text-base">
+                  {isSampleLevel
+                    ? "Sample-Level Replicates"
+                    : "Cell-Level (Exploratory)"}
+                </span>
+              }
+              subtext={
+                isSampleLevel
                   ? `propeller arcsin-√p • n=${overview.summary.cohort_a.n_samples} vs ${overview.summary.cohort_b.n_samples}`
-                  : "Fisher / MWU • BH FDR"}
-              </div>
-            </div>
+                  : "Fisher / MWU • BH FDR"
+              }
+            />
 
-            <div className="bg-panel border border-borderLight rounded-lg p-3.5 shadow-sm">
-              <div className="text-[11px] font-bold uppercase text-textMuted">
-                Global Composition (χ²)
-              </div>
-              <div className="text-lg font-extrabold text-textMain mt-0.5">
-                {overview.composition.chi2 != null
+            <KpiCard
+              label="Global Composition (χ²)"
+              value={
+                overview.composition.chi2 != null
                   ? `χ² = ${fmtNum(overview.composition.chi2, 1)}`
-                  : "—"}
-              </div>
-              <div className="text-[11px] text-textMuted mt-1">
-                p = {fmtPval(overview.composition.chi2_pval)} •{" "}
-                {restrictCluster
+                  : "—"
+              }
+              subtext={`p = ${fmtPval(overview.composition.chi2_pval)} • ${
+                restrictCluster
                   ? `Within: ${restrictCluster}`
-                  : `${overview.composition.rows.length} groups`}
-              </div>
-            </div>
-          </div>
-
-          {/* Sub-tab Navigation */}
-          <div className="flex flex-wrap gap-1 border-b border-borderMain">
-            {subtabs.map((tab) => {
-              const active = activeSubtab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  disabled={tab.disabled}
-                  onClick={() => setActiveSubtab(tab.id)}
-                  className={`px-4 py-2 text-xs font-bold rounded-t border-b-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                    active
-                      ? "border-primary text-primary bg-panel"
-                      : "border-transparent text-textMuted hover:text-textMain hover:bg-panel/60"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
+                  : `${overview.composition.rows.length} groups`
+              }`}
+            />
+          </KpiStrip>
 
           {/* ==================== SUBTAB 1: OVERVIEW & COMPOSITION ==================== */}
           {activeSubtab === "overview" && (
@@ -1568,12 +1533,11 @@ export default function CohortCompare({ customColors = {} }) {
                       <h3 className="text-sm font-bold text-textMain">
                         All Transcription Factors ({filteredTfRows.length})
                       </h3>
-                      <input
-                        type="text"
+                      <SearchInput
                         value={tfSearch}
-                        onChange={(e) => setTfSearch(e.target.value)}
-                        placeholder="Filter TF name (e.g. STAT3, NFKB1)..."
-                        className="text-xs border border-borderMain rounded px-2.5 h-8 w-64 bg-panel text-textMain outline-none focus:border-primary"
+                        onChange={setTfSearch}
+                        placeholder="Filter TF name (e.g. STAT3, NFKB1)…"
+                        className="w-64"
                       />
                     </div>
                     <div className="overflow-x-auto max-h-80">
@@ -1729,6 +1693,7 @@ export default function CohortCompare({ customColors = {} }) {
           )}
         </>
       )}
+      </div>
     </div>
   );
 }
