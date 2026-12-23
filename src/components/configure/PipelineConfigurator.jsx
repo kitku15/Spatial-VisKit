@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -8,11 +8,15 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileCode2,
   Plus,
+  RotateCcw,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -49,6 +53,7 @@ const SECTIONS = [
   {
     id: "project",
     label: "Project & IO",
+    subtitle: "Platform (CosMx/Xenium), input folders & run name",
     guide:
       "Name your run, choose CosMx or Xenium, and point to your raw input folders or an existing .h5ad file.",
     docsUrl: DOCS.configuration,
@@ -56,6 +61,7 @@ const SECTIONS = [
   {
     id: "pipeline",
     label: "Pipeline Modules",
+    subtitle: "Choose which analysis stages to run",
     guide:
       "Toggle which scSpatial-Kit modules to execute. Only enabled modules are written to your .toml file.",
     docsUrl: DOCS.running,
@@ -63,6 +69,7 @@ const SECTIONS = [
   {
     id: "qc",
     label: "1–1b · QC & Merge",
+    subtitle: "Cell cutoffs, MAD thresholds, Proseg & ROIs",
     guide:
       "Set fixed or automatic per-sample cutoffs, optional Proseg Zarr integration, and GeoJSON ROI filtering.",
     docsUrl: DOCS.qc,
@@ -70,6 +77,7 @@ const SECTIONS = [
   {
     id: "embed",
     label: "2–3b · DimRed & Annotate",
+    subtitle: "PCA, UMAP, Leiden grids & CellTypist/ScType",
     guide:
       "Configure PCA/UMAP, Leiden clustering grids, optional scVIVA/scANVI, CellTypist/ScType, and Pseudobulk.",
     docsUrl: DOCS.dimreduc,
@@ -77,6 +85,7 @@ const SECTIONS = [
   {
     id: "spatial",
     label: "4–6 · Images, Stats & MuSpan",
+    subtitle: "Neighborhoods, Cross-PCF, Moran's I & MuSpan",
     guide:
       "Set spatial statistics subsampling, Moran's I permutations, image exports, and MuSpan cell-proximity settings.",
     docsUrl: DOCS.spatialStats,
@@ -84,6 +93,7 @@ const SECTIONS = [
   {
     id: "ccc",
     label: "7–8c · Decoupler & CCC",
+    subtitle: "TF activity, CellPhoneDB & LIANA+ signaling",
     guide:
       "Configure Decoupler transcription factor inference, CellPhoneDB, LIANA spatial NMF, and LIANA Causal networks.",
     docsUrl: DOCS.ccc,
@@ -91,6 +101,7 @@ const SECTIONS = [
   {
     id: "de",
     label: "9–9c · DE, GSEA & Sigs",
+    subtitle: "Condition DE (PyDESeq2), GSEA & gene signatures",
     guide:
       "Define condition comparisons for pseudobulk DE (PyDESeq2), GSEA pathway databases, and custom gene signatures.",
     docsUrl: DOCS.deAnalysis,
@@ -98,6 +109,7 @@ const SECTIONS = [
   {
     id: "web",
     label: "10 · Spatial-VisKit Export",
+    subtitle: "Web Zarr bundle, annotations & viewer config",
     guide:
       "Choose the primary annotation and extra metadata columns to bundle for interactive exploration in Spatial-VisKit.",
     docsUrl: DOCS.webvis,
@@ -249,14 +261,66 @@ function SectionCard({ title, subtitle, disabledNotice, children }) {
   );
 }
 
+const DRAFT_STORAGE_KEY = "svk_configurator_draft_v1";
+
+function loadSavedDraft() {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("preset")) return null;
+  try {
+    const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.config && parsed.config.project && parsed.config.modules) {
+      return parsed;
+    }
+  } catch {
+    // Ignore corrupt draft
+  }
+  return null;
+}
+
 export default function PipelineConfigurator() {
   const initialPreset = useMemo(() => getInitialPresetId(), []);
-  const [activePreset, setActivePreset] = useState(initialPreset);
-  const [config, setConfig] = useState(() => PRESETS[initialPreset].build());
+  const initialDraft = useMemo(() => loadSavedDraft(), []);
+  const [activePreset, setActivePreset] = useState(
+    initialDraft?.preset || initialPreset,
+  );
+  const [config, setConfig] = useState(
+    () => initialDraft?.config || PRESETS[initialPreset].build(),
+  );
   const [activeSection, setActiveSection] = useState("project");
   const [copied, setCopied] = useState(false);
   const [uploadStatus, setUploadStatus] = useState(null);
+  const [showPreview, setShowPreview] = useState(true);
+  const [isDirty, setIsDirty] = useState(Boolean(initialDraft));
+  const [draftSavedAt, setDraftSavedAt] = useState(
+    initialDraft?.savedAt || null,
+  );
   const fileInputRef = useRef(null);
+  const isFirstRenderRef = useRef(true);
+
+  // Auto-save draft to localStorage so edits survive accidental navigation
+  useEffect(() => {
+    if (isFirstRenderRef.current) {
+      isFirstRenderRef.current = false;
+      return undefined;
+    }
+    setIsDirty(true);
+    const timer = setTimeout(() => {
+      try {
+        const savedAt = Date.now();
+        window.localStorage.setItem(
+          DRAFT_STORAGE_KEY,
+          JSON.stringify({ preset: activePreset, config, savedAt }),
+        );
+        setDraftSavedAt(savedAt);
+      } catch {
+        // Ignore storage quota errors
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [config, activePreset]);
 
   const enabledModules = useMemo(
     () => new Set(config.pipeline.modules || []),
@@ -280,9 +344,44 @@ export default function PipelineConfigurator() {
   const applyPreset = (presetId) => {
     const preset = PRESETS[presetId];
     if (!preset) return;
+    if (
+      isDirty &&
+      !window.confirm(
+        `Load the "${preset.label}" preset? This will replace your current configuration edits.`,
+      )
+    ) {
+      return;
+    }
     setActivePreset(presetId);
     setConfig(preset.build());
     setUploadStatus(null);
+    setIsDirty(false);
+    try {
+      window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+      setDraftSavedAt(null);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const resetDraft = () => {
+    const preset = PRESETS[activePreset] || PRESETS["cosmx-full"];
+    if (
+      !window.confirm(
+        "Reset configuration to the default template and clear the saved draft?",
+      )
+    ) {
+      return;
+    }
+    setConfig(preset.build());
+    setUploadStatus(null);
+    setIsDirty(false);
+    try {
+      window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+      setDraftSavedAt(null);
+    } catch {
+      // Ignore storage errors
+    }
   };
 
   const updateRoot = (key, val) =>
@@ -402,27 +501,108 @@ export default function PipelineConfigurator() {
 
   return (
     <div className="min-h-screen bg-app text-textMain flex flex-col">
-      {/* Top Bar */}
+      {/* Top Bar — Navigation Top-Left, Document Actions Top-Right */}
       <header className="bg-header text-textInverse px-4 sm:px-6 py-3 flex flex-wrap items-center gap-3 shrink-0 border-b border-white/10">
-        <div className="flex items-center gap-2.5">
-          <img
-            src="/scspatialkit_icon.png"
-            alt="scSpatial-Kit"
-            className="h-8 w-8 rounded-full bg-white p-0.5 ring-2 ring-white object-contain"
-          />
-          <h1 className="text-base sm:text-lg font-bold">
-            scSpatial-Kit Configurator
-          </h1>
+        <div className="flex items-center gap-3">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-white/15 hover:bg-white/10 text-xs font-semibold text-zinc-200 hover:text-white transition-colors"
+            title="Return to Spatial-VisKit Hub"
+          >
+            <ArrowLeft size={14} aria-hidden="true" />
+            <span>Back to Hub</span>
+          </Link>
+          <div className="h-5 w-px bg-white/15" aria-hidden="true" />
+          <div className="flex items-center gap-2">
+            <img
+              src="/scspatialkit_icon.png"
+              alt="scSpatial-Kit"
+              className="h-7 w-7 rounded-full bg-white p-0.5 ring-1 ring-white/80 object-contain"
+            />
+            <h1 className="text-sm sm:text-base font-bold tracking-tight">
+              scSpatial-Kit Configurator
+            </h1>
+          </div>
+          {draftSavedAt && (
+            <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-medium text-zinc-300">
+              <CheckCircle2 size={11} className="text-success" aria-hidden="true" />
+              Draft saved
+            </span>
+          )}
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/20 hover:bg-white/15 text-xs font-semibold transition-colors"
+          {/* Compact Presets Dropdown (replaces full-width preset strip) */}
+          <details className="svk-popover relative">
+            <summary className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/20 hover:bg-white/15 text-xs font-semibold transition-colors cursor-pointer select-none">
+              <span>Preset: {PRESETS[activePreset]?.label || "Custom"}</span>
+              <ChevronDown size={13} aria-hidden="true" />
+            </summary>
+            <div className="absolute right-0 mt-2 w-64 rounded-xl bg-panel text-textMain border border-borderMain shadow-xl p-1.5 z-50">
+              <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-textMuted">
+                Load Starter Template
+              </div>
+              {Object.values(PRESETS).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={(e) => {
+                    applyPreset(preset.id);
+                    const details = e.currentTarget.closest("details");
+                    if (details) details.open = false;
+                  }}
+                  className={`w-full text-left px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                    activePreset === preset.id
+                      ? "bg-primary-light text-primary-dark font-bold"
+                      : "hover:bg-app text-textMain"
+                  }`}
+                >
+                  <div>{preset.label}</div>
+                  {preset.description && (
+                    <div className="text-[10px] text-textMuted font-normal mt-0.5 line-clamp-2">
+                      {preset.description}
+                    </div>
+                  )}
+                </button>
+              ))}
+              {draftSavedAt && (
+                <div className="mt-1 pt-1 border-t border-borderLight">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      resetDraft();
+                      const details = e.currentTarget.closest("details");
+                      if (details) details.open = false;
+                    }}
+                    className="w-full flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-danger-dark hover:bg-danger-light transition-colors cursor-pointer"
+                  >
+                    <RotateCcw size={12} aria-hidden="true" />
+                    Reset Saved Draft
+                  </button>
+                </div>
+              )}
+            </div>
+          </details>
+
+          <button
+            type="button"
+            onClick={() => setShowPreview((prev) => !prev)}
+            className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/20 hover:bg-white/15 text-xs font-semibold transition-colors cursor-pointer"
+            title={showPreview ? "Hide live TOML preview" : "Show live TOML preview"}
           >
-            <ArrowLeft size={14} aria-hidden="true" />
-            Home
-          </Link>
+            {showPreview ? (
+              <>
+                <EyeOff size={14} aria-hidden="true" />
+                Hide TOML
+              </>
+            ) : (
+              <>
+                <Eye size={14} aria-hidden="true" />
+                Show TOML
+              </>
+            )}
+          </button>
+
           <input
             ref={fileInputRef}
             type="file"
@@ -466,43 +646,22 @@ export default function PipelineConfigurator() {
         </div>
       </header>
 
-      {/* Presets Strip */}
-      <div className="bg-panel border-b border-borderLight px-4 sm:px-6 py-2.5 flex flex-wrap items-center gap-2">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-textMuted mr-1">
-          Starter Presets:
-        </span>
-        {Object.values(PRESETS).map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            onClick={() => applyPreset(preset.id)}
-            title={preset.description}
-            className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
-              activePreset === preset.id
-                ? "bg-primary-light text-primary-dark border-primary"
-                : "bg-app text-textMain border-borderMain hover:border-primary"
-            }`}
-          >
-            {preset.label}
-          </button>
-        ))}
-        {uploadStatus && (
-          <span
-            className={`ml-auto text-xs font-semibold px-2.5 py-1 rounded-md border ${
-              uploadStatus.ok
-                ? "bg-success-light text-success-dark border-success/30"
-                : "bg-danger-light text-danger-dark border-danger/30"
-            }`}
-          >
-            {uploadStatus.text}
-          </span>
-        )}
-      </div>
+      {uploadStatus && (
+        <div
+          className={`px-4 sm:px-6 py-2 text-xs font-semibold border-b ${
+            uploadStatus.ok
+              ? "bg-success-light text-success-dark border-success/30"
+              : "bg-danger-light text-danger-dark border-danger/30"
+          }`}
+        >
+          {uploadStatus.text}
+        </div>
+      )}
 
       {/* Main 3-Pane Workspace */}
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
         {/* Left Section Navigation */}
-        <aside className="lg:col-span-2 bg-sidebar border-b lg:border-b-0 lg:border-r border-borderMain p-3 flex lg:flex-col gap-1 overflow-x-auto">
+        <aside className="lg:col-span-3 xl:col-span-2 bg-sidebar border-b lg:border-b-0 lg:border-r border-borderMain py-3 flex lg:flex-col gap-1 overflow-x-auto">
           {SECTIONS.map((sec) => {
             const errCount = sectionErrorCounts[sec.id] || 0;
             const active = activeSection === sec.id;
@@ -510,17 +669,27 @@ export default function PipelineConfigurator() {
               <button
                 key={sec.id}
                 type="button"
+                aria-current={active ? "step" : undefined}
                 onClick={() => setActiveSection(sec.id)}
-                className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap text-left transition-colors cursor-pointer ${
+                className={`relative flex flex-col gap-0.5 pl-4 pr-3 py-2.5 text-left transition-colors duration-150 cursor-pointer shrink-0 before:content-[''] before:absolute before:left-0 before:inset-y-1 before:w-1 before:rounded-r before:bg-accent before:origin-center before:transition-[transform,opacity] before:duration-200 before:ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   active
-                    ? "bg-primary-light text-primary-dark border border-primary/30 font-bold"
-                    : "text-textMain hover:bg-borderLight border border-transparent"
+                    ? "bg-accent-light text-accent-dark before:scale-y-100 before:opacity-100"
+                    : "text-textMain hover:bg-borderLight before:scale-y-0 before:opacity-0 hover:before:scale-y-50 hover:before:opacity-40"
                 }`}
               >
-                <span>{sec.label}</span>
-                {errCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-danger text-textInverse text-[10px] font-bold tabular-nums">
-                    {errCount}
+                <span className="flex items-center justify-between gap-2 w-full">
+                  <span className="text-sm font-semibold leading-tight">
+                    {sec.label}
+                  </span>
+                  {errCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-danger text-textInverse text-[10px] font-bold tabular-nums shrink-0">
+                      {errCount}
+                    </span>
+                  )}
+                </span>
+                {sec.subtitle && (
+                  <span className="text-[11px] font-normal text-textMuted leading-snug line-clamp-2">
+                    {sec.subtitle}
                   </span>
                 )}
               </button>
@@ -529,7 +698,9 @@ export default function PipelineConfigurator() {
         </aside>
 
         {/* Center Form Panel */}
-        <main className="lg:col-span-6 p-5 overflow-y-auto flex flex-col gap-5">
+        <main
+          className={`${showPreview ? "lg:col-span-5 xl:col-span-6" : "lg:col-span-9 xl:col-span-10"} p-5 overflow-y-auto flex flex-col gap-5`}
+        >
           {/* Section Guide Banner */}
           <div className="bg-accent-light/50 border border-accent/25 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -2154,57 +2325,59 @@ export default function PipelineConfigurator() {
           </div>
         </main>
 
-        {/* Right Sticky Live TOML Preview + Validation */}
-        <aside className="lg:col-span-4 bg-panel border-t lg:border-t-0 lg:border-l border-borderMain flex flex-col min-h-[360px] lg:max-h-[calc(100vh-105px)] lg:sticky lg:top-0">
-          <div className="px-4 py-3 border-b border-borderLight flex items-center justify-between gap-2 bg-app">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-textMain">
-              <FileCode2
-                size={15}
-                className="text-primary"
-                aria-hidden="true"
-              />
-              <span>
-                config_{(config.project.analysis_name || "pipeline").trim()}
-                .toml
-              </span>
+        {/* Right Sticky Live TOML Preview + Validation (Collapsible) */}
+        {showPreview && (
+          <aside className="lg:col-span-4 bg-panel border-t lg:border-t-0 lg:border-l border-borderMain flex flex-col min-h-[360px] lg:max-h-[calc(100vh-64px)] lg:sticky lg:top-0">
+            <div className="px-4 py-3 border-b border-borderLight flex items-center justify-between gap-2 bg-app">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-textMain">
+                <FileCode2
+                  size={15}
+                  className="text-primary"
+                  aria-hidden="true"
+                />
+                <span>
+                  config_{(config.project.analysis_name || "pipeline").trim()}
+                  .toml
+                </span>
+              </div>
+              {errorsOnly.length === 0 ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-light text-success-dark text-[11px] font-bold border border-success/30">
+                  <CheckCircle2 size={12} aria-hidden="true" />
+                  Valid
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-danger-light text-danger-dark text-[11px] font-bold border border-danger/30 tabular-nums">
+                  <AlertTriangle size={12} aria-hidden="true" />
+                  {errorsOnly.length} issue{errorsOnly.length > 1 ? "s" : ""}
+                </span>
+              )}
             </div>
-            {errorsOnly.length === 0 ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-light text-success-dark text-[11px] font-bold border border-success/30">
-                <CheckCircle2 size={12} aria-hidden="true" />
-                Valid
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-danger-light text-danger-dark text-[11px] font-bold border border-danger/30 tabular-nums">
-                <AlertTriangle size={12} aria-hidden="true" />
-                {errorsOnly.length} issue{errorsOnly.length > 1 ? "s" : ""}
-              </span>
+
+            {issues.length > 0 && (
+              <div className="px-4 py-2.5 border-b border-borderLight bg-warning-light/50 flex flex-col gap-1 max-h-32 overflow-y-auto">
+                {issues.map((iss, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setActiveSection(iss.section)}
+                    className={`text-left text-[11px] font-medium flex items-start gap-1.5 cursor-pointer hover:underline ${
+                      iss.severity === "warning"
+                        ? "text-warning-dark"
+                        : "text-danger-dark"
+                    }`}
+                  >
+                    <AlertTriangle size={12} className="shrink-0 mt-0.5" />
+                    <span>{iss.message}</span>
+                  </button>
+                ))}
+              </div>
             )}
-          </div>
 
-          {issues.length > 0 && (
-            <div className="px-4 py-2.5 border-b border-borderLight bg-warning-light/50 flex flex-col gap-1 max-h-32 overflow-y-auto">
-              {issues.map((iss, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setActiveSection(iss.section)}
-                  className={`text-left text-[11px] font-medium flex items-start gap-1.5 cursor-pointer hover:underline ${
-                    iss.severity === "warning"
-                      ? "text-warning-dark"
-                      : "text-danger-dark"
-                  }`}
-                >
-                  <AlertTriangle size={12} className="shrink-0 mt-0.5" />
-                  <span>{iss.message}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          <pre className="flex-1 p-4 overflow-auto text-[11px] leading-relaxed font-mono bg-[#0f172a] text-[#e2e8f0] select-all">
-            {tomlOutput}
-          </pre>
-        </aside>
+            <pre className="flex-1 p-4 overflow-auto text-[11px] leading-relaxed font-mono bg-[#0f172a] text-[#e2e8f0] select-all">
+              {tomlOutput}
+            </pre>
+          </aside>
+        )}
       </div>
     </div>
   );
